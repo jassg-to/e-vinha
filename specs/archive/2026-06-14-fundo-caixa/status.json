@@ -1,0 +1,9 @@
+{
+  "feature": "fundo-caixa",
+  "status": "complete",
+  "current_step": 12,
+  "total_steps": 12,
+  "completed_steps": [1, 2, "2b", 3, "3b", 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  "errors": [],
+  "notes": "Todos os passos completos. Backend (1-4, 2b, 3b): vet ok, cover 83.5%, 7 integration tests PASS. Frontend (5-11): vitest 28/28, lint+check+build ok. Smoke e2e (12): fundo-caixa.test.ts PASS. Fixes colaterais: caixa.test.ts e caixa-produtos-inline.test.ts receberam exact:true para button 'Salvar' (partial match com novos botões 'Salvar inicial'/'Salvar final'). divisao.test.ts falha pre-existente (não causada por esta feature)."
+}

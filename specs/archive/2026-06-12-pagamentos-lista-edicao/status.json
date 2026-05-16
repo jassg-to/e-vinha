@@ -1,0 +1,9 @@
+{
+  "feature": "pagamentos-lista-edicao",
+  "status": "complete",
+  "current_step": 15,
+  "total_steps": 15,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  "errors": [],
+  "notes": "Fase 4 completa. Passo 15 (e2e smoke) passou: 31/32 testes verdes. O 1 falho (divisao.test.ts:188) é pre-existente na feature de divisão (arquivo não modificado por nós). Correção adicional: caixa.test.ts:194 (check-in test) atualizado para usar /almoco/caixa em vez de /reservas, corrigindo bug introduzido no commit 'pagamentos 1' (check-in foi movido pelo almoco-reservas commit)."
+}

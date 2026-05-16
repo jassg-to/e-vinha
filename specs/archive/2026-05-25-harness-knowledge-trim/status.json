@@ -1,0 +1,8 @@
+{
+  "feature": "harness-knowledge-trim",
+  "status": "complete",
+  "current_step": 15,
+  "total_steps": 15,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  "errors": []
+}

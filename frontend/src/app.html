@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: light)"
+      content="#fffbfe"
+    />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: dark)"
+      content="#1c1b1f"
+    />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("evinha:theme");
+          var theme =
+            stored === "light" || stored === "dark"
+              ? stored
+              : window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
+          document.documentElement.dataset.theme = theme;
+        } catch (e) {
+          document.documentElement.dataset.theme = "light";
+        }
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!--
+      Material Symbols subset reflects the ligatures actually used in
+      components and pages: menu, logout, close, light_mode, dark_mode,
+      home, restaurant, partner_heart, admin_panel_settings,
+      point_of_sale, edit, event, skillet, forum, warning, search, error,
+      check_circle, radio_button_unchecked, unfold_more, arrow_upward,
+      arrow_downward, expand_more, expand_less, chat, call_split, print.
+      TODO: figure out a way to calculate the URL below from usage
+    -->
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&text=home%20restaurant%20partner_heart%20admin_panel_settings%20logout%20light_mode%20dark_mode%20menu%20close%20point_of_sale%20edit%20event%20skillet%20forum%20warning%20search%20error%20check_circle%20radio_button_unchecked%20unfold_more%20arrow_upward%20arrow_downward%20expand_more%20expand_less%20chat%20call_split%20print"
+    />
+    %sveltekit.head%
+  </head>
+
+  <body data-sveltekit-preload-data="hover">
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>

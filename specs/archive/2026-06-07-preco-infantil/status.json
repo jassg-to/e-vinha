@@ -1,0 +1,9 @@
+{
+  "feature": "preco-infantil",
+  "status": "complete",
+  "current_step": 22,
+  "total_steps": 22,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, "7b", 8, 9, 10, "10-nota", 11, "11b", "11c", "12a", "12b", "12c", "12d", 13, "13b", 14],
+  "errors": [],
+  "notes": "Feature completa. Backend: vet limpo, cover 83.4% no pacote almoco sob emulador (TestIntegration_* PASS, nao SKIP). Frontend: lint+check+build limpos, vitest 89/89. e2e: 14/14 ao vivo incl. teste novo de pricing infantil independente ($10.00, nao floor $12.50). Docs: EVT-003/021/022, RSV-009 atualizados; AD-028 em STATE.md (supersede so o bullet de pricing infantil do AD-027); ROADMAP.md marcado; design.md e journeys-reservador-feijoada.yaml ganharam nota de staleness (modelo pre-AD-027, sem field-rename cego). sdd-eval (Fase 5): PASS apos remediacao de gap de teste — adicionado TestIntegration_FirstEventWithoutPrecoInfantil em service_integration_test.go (2026-06-07). Pronto para arquivar."
+}

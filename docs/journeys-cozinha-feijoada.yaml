@@ -1,0 +1,401 @@
+persona: Cozinha da Feijoada
+arquivos_lidos:
+  - docs/user-personas.md
+  - docs/business-rules/README.md
+  - docs/business-rules/auth.md
+  - docs/business-rules/controle-de-acesso.md
+  - docs/business-rules/almoco-fraterno/eventos.md
+  - docs/business-rules/almoco-fraterno/reservas.md
+  - docs/business-rules/almoco-fraterno/produtos.md
+  - docs/business-rules/almoco-fraterno/caixa.md
+
+resumo_persona: >-
+  Voluntário na cozinha do centro durante o evento da Feijoada. Opera o celular com
+  interface de alvos de toque grandes para monitorar pratos restantes, controlar
+  walk-ins e gerenciar sobremesas. Suas ações refletem em tempo real na tela do caixa
+  via Firestore. Papel técnico roles.almoco = "membro", com as mesmas permissões
+  operacionais dos outros membros — a distinção é de contexto de uso.
+
+resumo_regras:
+  - "Três pools de walk-in por tipo (tradicional_walkin_remaining, simples_walkin_remaining, vegan_walkin_remaining) editáveis pela cozinha; valor null = véspera, 0 = fechado, N = N vagas (BR-ALM-EVT-015 a BR-ALM-EVT-017)"
+  - "Ao registrar walk-in dine-in do tipo X, campo {X}_walkin_remaining decrementado em 1 em transação (BR-ALM-EVT-018)"
+  - "Registrar walk-in com pool = 0 aceito — UI avisa mas API decrementa para negativo (BR-ALM-EVT-019)"
+  - "vegan_remaining (reservas antecipadas) atualizado pela API nas transações de reserva; edição direta pela cozinha PERMITIDA (BR-ALM-EVT-020 revisada 2026-06-10 — proibição anterior era erro de spec)"
+  - "Display de pratos muda de semântica: véspera (pools null) mostra totais de todas as reservas por tipo × categoria + total geral por tipo; dia do evento (pools alocadas) mostra não chegaram + vagas walk-in — a separação dine-in/takeout acontece no dia (BR-ALM-CXA-003/004 revisadas 2026-06-10)"
+  - "Bebidas padrão copiadas do evento anterior com remaining = -1 (ilimitado); sobremesas criadas pela cozinha no dia com estoque finito (BR-ALM-PRD-002)"
+  - "Cozinha pode fechar produto (remaining = 0) ou reabrir (remaining = valor positivo) manualmente (BR-ALM-PRD-009, BR-ALM-PRD-010)"
+  - "Mudanças na cozinha refletem em tempo real na tela do caixa via onSnapshot Firestore (BR-ALM-CXA-001, BR-ALM-CXA-002)"
+
+houve_lacunas_bloqueantes: false
+total_jornadas: 13
+
+jornadas:
+  - id: J01
+    nome: Visualizar painel de preparo na véspera do evento
+    job_to_be_done: Saber quantos pratos de cada tipo preparar antes do dia do evento
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.almoco = membro
+      - Evento com reservas criadas e pools de walk-in = null (véspera)
+    pos_condicoes:
+      - Cozinha visualizou os totais de todas as reservas por tipo × categoria e o total geral por tipo como meta de preparo
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-003 (revisada 2026-06-10) — véspera (pools = null): exibe totais de todas as reservas por tipo × categoria + total geral por tipo, sem separar dine-in de takeout"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+      - regra: "BR-ALM-CXA-004 (revisada 2026-06-10) — reservas somente takeout não afetam as contagens do modo dia (não chegaram); na véspera contam normalmente"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o módulo Almoço Fraterno no celular na véspera do evento
+        expectativa: Painel da cozinha exibe os totais de todas as reservas — Σ quantidade por combinação tipo × categoria (ex. 3 vegana·adulto, 4 vegana·takeout-completo) e total geral por tipo (ex. vegana 7)
+        feature_necessaria: Painel da cozinha em modo véspera com totais por tipo × categoria e total geral por tipo
+      - passo: 2
+        acao_do_usuario: Confere os totais para planejar o preparo
+        expectativa: Totais como Σ quantidade × peso(categoria) (infantil = 0.5, mesmo peso da capacidade), dine-in e takeout incluídos; a separação dine-in/takeout só acontece no modo dia, via folha de takeout
+        feature_necessaria: Cálculo de totais por tipo × categoria sobre todas as reservas do evento
+
+  - id: J02
+    nome: Visualizar painel no dia do evento com pools alocadas
+    job_to_be_done: Monitorar pratos restantes e vagas de walk-in durante o serviço
+    tipo: happy_path
+    pre_condicoes:
+      - Pools de walk-in alocadas (≠ null) — dia do evento
+    pos_condicoes:
+      - Cozinha visualizou não chegaram por tipo e vagas walk-in disponíveis por tipo
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-003 — dia do evento (pools alocadas): exibe não chegaram e vagas walk-in por tipo"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o painel da cozinha no dia do evento (pools já definidas)
+        expectativa: Painel exibe por tipo — quantidade de não chegaram (reservas presenciais sem check-in) e vagas walk-in abertas
+        feature_necessaria: Painel da cozinha em modo dia com não chegaram e pools walk-in por tipo
+
+  - id: J03
+    nome: Definir pools de walk-in ao abrir o dia do evento
+    job_to_be_done: Determinar quantas vagas por tipo disponibilizar para walk-ins
+    tipo: happy_path
+    pre_condicoes:
+      - Pools de walk-in ainda null (modo véspera)
+      - Cozinha está pronta para iniciar o serviço
+    pos_condicoes:
+      - Pools dos três tipos definidas com valores ≥ 0; painel muda para modo dia do evento
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-EVT-015 — três campos de pool por tipo: tradicional, simples e vegan_walkin_remaining"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+      - regra: "BR-ALM-EVT-016 — null = véspera; 0 = fechado; N = N vagas"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+      - regra: "BR-ALM-EVT-017 — cozinha é a autoridade sobre as pools; tipos controlados de forma independente"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: No painel da cozinha, define os valores das pools para cada tipo
+        expectativa: Campos editáveis para tradicional_walkin_remaining, simples_walkin_remaining e vegan_walkin_remaining; alvos de toque adequados para celular
+        feature_necessaria: Controles de edição de pool por tipo com alvos de toque grandes (mobile-first)
+      - passo: 2
+        acao_do_usuario: Confirma os valores e salva
+        expectativa: Pools salvas no evento; painel muda de modo véspera para modo dia; caixa vê mudança em tempo real
+        feature_necessaria: API de atualização de pools de walk-in com sincronização Firestore em tempo real para o caixa
+
+  - id: J04
+    nome: Fechar walk-in de um tipo durante o serviço
+    job_to_be_done: Encerrar walk-ins de um tipo específico quando a comida acabou
+    tipo: happy_path
+    pre_condicoes:
+      - Pool de um tipo com N > 0
+    pos_condicoes:
+      - Pool do tipo zerada (= 0); walk-ins desse tipo fechados; caixa vê atualização em tempo real
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-EVT-017 — fechar um tipo não afeta os outros"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+      - regra: "BR-ALM-CXA-002 — mudanças nas pools sincronizadas em tempo real para o caixa"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Toca no controle do tipo desejado e define o valor como 0
+        expectativa: Pool do tipo zerada; outros tipos não afetados; caixa vê imediatamente que walk-ins desse tipo estão fechados
+        feature_necessaria: Controle de pool editável por tipo com acesso rápido ao valor 0 (botão fechar ou campo editável)
+      - passo: 2
+        acao_do_usuario: Observa o painel atualizado
+        expectativa: Tipo fechado exibe 0 ou indicador FECHADO; outros tipos com vagas ainda abertas
+        feature_necessaria: Indicador visual de pool fechada (= 0) por tipo no painel da cozinha
+
+  - id: J05
+    nome: Reabrir walk-in de um tipo fechado
+    job_to_be_done: Disponibilizar novamente vagas para um tipo que havia sido fechado
+    tipo: manutencao
+    pre_condicoes:
+      - Pool de um tipo = 0 (fechado)
+    pos_condicoes:
+      - Pool reaberta com valor positivo; caixa vê atualização em tempo real
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-EVT-017 — pools editáveis diretamente; cozinha é a autoridade"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Toca no controle do tipo fechado e define um valor positivo
+        expectativa: Pool reaberta com novo valor; caixa vê atualização em tempo real
+        feature_necessaria: Edição de pool para valor positivo a partir de estado zerado
+
+  - id: J06
+    nome: Criar sobremesa do dia com estoque limitado
+    job_to_be_done: Disponibilizar sobremesas feitas no dia com quantidade controlada
+    tipo: happy_path
+    pre_condicoes:
+      - Evento ativo
+      - Cozinha preparou sobremesas e quer controlá-las por estoque
+    pos_condicoes:
+      - Produto sobremesa criado com nome, preço e remaining = quantidade disponível
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-PRD-001 — categoria sobremesa"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+      - regra: "BR-ALM-PRD-002 — sobremesas iniciam em branco; criadas pela cozinha no dia"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+      - regra: "BR-ALM-PRD-003 — preço definido na criação; sem padrão assumido"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa a área de produtos da cozinha e clica em Nova sobremesa
+        expectativa: Formulário de criação com campos de nome, preço e quantidade (remaining)
+        feature_necessaria: Formulário de criação de produto (sobremesa) com campos de nome, preço e remaining
+      - passo: 2
+        acao_do_usuario: Preenche nome (ex.: Pudim), preço ($3.00) e quantidade (20 unidades); confirma
+        expectativa: Produto criado com remaining = 20; disponível para adição às reservas pelo caixa e pela cozinha
+        feature_necessaria: API de criação de produto com categoria = sobremesa e remaining inicial
+
+  - id: J07
+    nome: Criar bebida adicional com estoque limitado
+    job_to_be_done: Adicionar uma bebida especial do dia com quantidade controlada (diferente das ilimitadas)
+    tipo: happy_path
+    pre_condicoes:
+      - Evento ativo
+    pos_condicoes:
+      - Produto bebida criado com remaining = quantidade disponível (não -1)
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-PRD-001 — categoria bebida"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+      - regra: "BR-ALM-PRD-004 — remaining = N (N > 0) representa N unidades disponíveis"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Cria novo produto com categoria bebida e informa quantidade finita
+        expectativa: Produto criado com remaining = quantidade; decrementa ao ser adicionado às reservas
+        feature_necessaria: Criação de produto bebida com remaining finito (distinto das bebidas ilimitadas com -1)
+
+  - id: J08
+    nome: Adicionar sobremesa a reserva pela visão da cozinha
+    job_to_be_done: Registrar sobremesa para convidado específico sem precisar do caixa
+    tipo: happy_path
+    pre_condicoes:
+      - Produto sobremesa existe com remaining > 0
+      - Cozinha identificou a reserva do convidado
+    pos_condicoes:
+      - ProductItem adicionado à reserva; remaining do produto decrementado; A pagar atualizado para o caixa
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-PRD-005 — remaining decrementado em quantidade em transação Firestore"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+      - regra: "BR-ALM-PRD-006 — API rejeita adição quando remaining = 0"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+      - regra: "BR-ALM-PRD-008 — snapshot de nome e preço copiado no ProductItem para auditoria"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Busca a reserva do convidado pela visão da cozinha
+        expectativa: Lista ou busca de reservas disponível na interface da cozinha
+        feature_necessaria: Acesso a reservas do evento pela visão da cozinha (busca por nome ou lista)
+      - passo: 2
+        acao_do_usuario: Seleciona a sobremesa e confirma a adição
+        expectativa: ProductItem adicionado com snapshot de nome e preço; remaining decrementado; A pagar atualizado no sistema do caixa
+        feature_necessaria: Adição de sobremesa a reserva pela visão da cozinha com decremento transacional de remaining
+
+  - id: J09
+    nome: Fechar produto sobremesa manualmente quando estoque acaba
+    job_to_be_done: Encerrar vendas de uma sobremesa que acabou fisicamente
+    tipo: happy_path
+    pre_condicoes:
+      - Produto sobremesa com remaining > 0 (pode não ter chegado a zero ainda, mas a sobremesa fisicamente acabou)
+    pos_condicoes:
+      - Produto com remaining = 0; adições bloqueadas pela API
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-PRD-009 — cozinha pode fechar produto manualmente definindo remaining = 0"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Toca na sobremesa no painel de produtos e define remaining = 0 (ou botão Fechar)
+        expectativa: Produto marcado como esgotado; adições futuras bloqueadas pela API
+        feature_necessaria: Ação de fechar produto (remaining = 0) acessível no painel de sobremesas da cozinha
+
+  - id: J10
+    nome: Reabrir produto sobremesa fechado manualmente
+    job_to_be_done: Disponibilizar novamente sobremesa que havia sido fechada por engano ou com mais unidades
+    tipo: manutencao
+    pre_condicoes:
+      - Produto com remaining = 0 (fechado manualmente)
+    pos_condicoes:
+      - Produto reaberto com remaining = valor positivo
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-PRD-010 — cozinha pode reabrir produto definindo remaining para valor positivo"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Toca no produto fechado e define um novo valor positivo de remaining
+        expectativa: Produto reaberto; adições voltam a ser aceitas
+        feature_necessaria: Edição de remaining de produto fechado para valor positivo
+
+  - id: J11
+    nome: Observar atualização em tempo real refletida para o caixa
+    job_to_be_done: Confirmar que a mudança de pool ou estoque feita no celular chegou ao caixa sem comunicação verbal
+    tipo: happy_path
+    pre_condicoes:
+      - Caixa e cozinha operam simultaneamente; caixa com tabela aberta no desktop
+    pos_condicoes:
+      - Mudança feita pela cozinha refletida instantaneamente na tela do caixa via Firestore listener
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-001 — onSnapshot sincroniza mudanças da cozinha para o caixa em tempo real"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+      - regra: "BR-ALM-CXA-002 — campos sincronizados incluem pools de walk-in e remaining de produtos"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Cozinha zera pool de tradicional no celular
+        expectativa: Caixa vê imediatamente na tabela que walk-ins tradicionais estão fechados; sem necessidade de comunicação verbal
+        feature_necessaria: Listener onSnapshot no documento do evento para sincronização de pools e remaining em tempo real
+
+  - id: J12
+    nome: Abrir folha de preparo de takeout para impressão pela cozinha
+    job_to_be_done: Consultar lista de pedidos de marmita para preparar as embalagens
+    tipo: happy_path
+    pre_condicoes:
+      - Evento com reservas takeout cadastradas
+    pos_condicoes:
+      - Cozinha visualizou e/ou imprimiu a folha de takeout
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-007 a BR-ALM-CXA-011 — folha lista pedidos takeout com totais no cabeçalho"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa a folha de takeout pelo painel da cozinha
+        expectativa: Folha de takeout exibida com cabeçalho de totais por tipo e tabela por reserva
+        feature_necessaria: Acesso à folha de takeout pela interface da cozinha (ou compartilhada com o caixa)
+      - passo: 2
+        acao_do_usuario: Imprime a folha ou usa como referência na tela
+        expectativa: Folha impressa sem navegação ou usável no celular como consulta
+        feature_necessaria: Folha de takeout acessível em modo mobile (ou apenas via caixa no desktop)
+
+  - id: J13
+    nome: Onboarding — primeiro uso da interface da cozinha no dia do evento
+    job_to_be_done: Compreender as ações disponíveis e iniciar o controle de pratos e produtos
+    tipo: onboarding
+    pre_condicoes:
+      - Usuário com roles.almoco = membro acaba de acessar o painel da cozinha pela primeira vez
+    pos_condicoes:
+      - Cozinha conseguiu abrir o dia definindo as pools e criar as sobremesas do dia
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-003 — painel muda de semântica entre véspera e dia do evento"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o módulo Almoço Fraterno no celular
+        expectativa: Painel da cozinha exibido com alvos de toque grandes; modo véspera ativo se pools = null
+        feature_necessaria: Interface da cozinha mobile-first com alvos de toque grandes e indicação clara do modo atual
+      - passo: 2
+        acao_do_usuario: Define as pools de walk-in para abrir o dia
+        expectativa: Pools definidas; painel muda para modo dia; totais de não chegaram visíveis
+        feature_necessaria: Fluxo de abertura do dia com definição de pools e transição de modo
+      - passo: 3
+        acao_do_usuario: Cria as sobremesas do dia com nome, preço e quantidade
+        expectativa: Sobremesas criadas e disponíveis para venda pelo caixa e pela cozinha
+        feature_necessaria: Criação rápida de sobremesas via formulário mobile-first
+
+features_necessarias_consolidadas:
+  - nome: Painel da cozinha mobile-first com modo véspera e modo dia
+    descricao_funcional: >-
+      Interface com alvos de toque grandes exibindo, na véspera (pools = null), os totais de
+      todas as reservas por tipo × categoria + total geral por tipo; no dia (pools ≠ null),
+      não chegaram + vagas walk-in por tipo.
+    jornadas_afetadas: [J01, J02, J03, J13]
+    criticidade: alta
+    justificativa: Interface central da persona; dois modos com semântica distinta devem ser claros visualmente
+
+  - nome: Controles de edição de pool de walk-in por tipo
+    descricao_funcional: >-
+      Campos editáveis ou controles de incremento/decremento por tipo (tradicional, simples,
+      vegana) com alvos grandes para celular; valores null, 0 e N tratados de forma distinta.
+    jornadas_afetadas: [J03, J04, J05]
+    criticidade: alta
+    justificativa: Core da coordenação cozinha-caixa; autoridade da cozinha sobre walk-ins (BR-ALM-EVT-017)
+
+  - nome: Sincronização em tempo real via Firestore onSnapshot para o caixa
+    descricao_funcional: >-
+      Listener onSnapshot no documento do evento que sincroniza pools de walk-in e
+      remaining de produtos entre cozinha (celular) e caixa (desktop) sem reload.
+    jornadas_afetadas: [J03, J04, J05, J11]
+    criticidade: alta
+    justificativa: Requisito BR-ALM-CXA-001 e BR-ALM-CXA-002; elimina necessidade de comunicação verbal durante o serviço
+
+  - nome: Formulário de criação de produto (sobremesa e bebida especial)
+    descricao_funcional: >-
+      Formulário mobile com campos de nome, categoria (sobremesa/bebida), preço e remaining;
+      sobremesas criadas no dia com remaining finito; bebidas especiais com remaining finito.
+    jornadas_afetadas: [J06, J07, J13]
+    criticidade: alta
+    justificativa: Sobremesas são criadas pela cozinha no dia do evento (BR-ALM-PRD-002); sem isso não há controle de estoque
+
+  - nome: Controles de estoque de produto (fechar e reabrir)
+    descricao_funcional: >-
+      Ação de fechar produto (remaining = 0) e reabrir (remaining = valor positivo)
+      acessível no painel de sobremesas com um toque; bloqueio de adições quando fechado.
+    jornadas_afetadas: [J09, J10]
+    criticidade: media
+    justificativa: Requisito BR-ALM-PRD-009 e BR-ALM-PRD-010; necessário para controle operacional da cozinha
+
+  - nome: Adição de sobremesa a reserva pela visão da cozinha
+    descricao_funcional: >-
+      Busca de reserva por nome na interface da cozinha e adição de ProductItem com
+      decremento transacional de remaining e snapshot de auditoria.
+    jornadas_afetadas: [J08]
+    criticidade: media
+    justificativa: Permite que a cozinha registre sobremesas sem depender do caixa; mantém remaining sincronizado
+
+  - nome: Folha de takeout acessível pela interface da cozinha
+    descricao_funcional: >-
+      Link ou botão na interface da cozinha para acessar a folha de preparo de takeout;
+      pode ser a mesma página da folha do caixa, acessível também no celular.
+    jornadas_afetadas: [J12]
+    criticidade: media
+    justificativa: Cozinha precisa da lista de pedidos para preparar as embalagens; acesso mobile é útil
+
+  - nome: Indicadores visuais de pool fechada e em overbooking
+    descricao_funcional: >-
+      Por tipo, exibe indicador FECHADO quando pool = 0 e indicador de negativo quando
+      walk-ins foram aceitos além da pool definida.
+    jornadas_afetadas: [J04]
+    criticidade: media
+    justificativa: Feedback visual imediato sobre o estado dos walk-ins no painel da cozinha
+
+inconsistencias_encontradas: []
+
+premissas_assumidas:
+  - id: P01
+    descricao: A interface da cozinha é uma view dedicada dentro do módulo Almoço Fraterno, não uma tela separada — o mesmo usuário pode alternar entre a visão da cozinha e a do caixa se tiver acesso
+    impacto: J01, J02, J08, J12, J13
+    pergunta_relacionada: V01
+  - id: P02
+    descricao: A adição de sobremesa pela cozinha busca a reserva por nome via a mesma tabela de reservas do caixa ou uma versão simplificada para mobile
+    impacto: J08
+    pergunta_relacionada: V02
+  - id: P03
+    descricao: A folha de preparo de takeout é acessível tanto pelo caixa (desktop) quanto pela cozinha (celular); não é exclusiva de um dos dois
+    impacto: J12
+    pergunta_relacionada: V03
+  - id: P04
+    descricao: Os controles de edição de pool são campos numéricos editáveis diretamente, não seletores com valores pré-definidos
+    impacto: J03, J04, J05
+    pergunta_relacionada: V04
+
+proximos_passos:
+  - "Painel da cozinha com modo véspera e modo dia (J01, J02) — interface central; prioridade máxima"
+  - "Controles de edição de pool por tipo com sincronização em tempo real (J03, J04, J05, J11) — coordenação cozinha-caixa sem comunicação verbal"
+  - "Formulário de criação de sobremesa (J06, J13) — necessário para controle de estoque no dia do evento"
+  - "Controles de fechar e reabrir produto (J09, J10) — gestão operacional durante o serviço"
+  - "Adição de sobremesa à reserva pela cozinha (J08) — desacoplamento da operação entre cozinha e caixa"

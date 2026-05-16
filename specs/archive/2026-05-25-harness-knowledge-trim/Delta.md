@@ -1,0 +1,43 @@
+# Delta: harness-knowledge-trim
+
+> Specification delta — o que muda relativo ao sistema atual.
+> Brownfield: esta fase reorganiza documentação existente (`CLAUDE.md`, `conventions/`, `STATE.md`). Sem mudança de código, tooling, CI ou hooks.
+
+## ADDED
+
+Itens entirely novos introduzidos por esta fase.
+
+- **`CLAUDE.md` — seção "Onde encontrar o quê"** (~10 linhas): índice semântico em bullets mapeando domínio → arquivo de `conventions/`. Substitui a navegação implícita "leia o arquivo inteiro e infira".
+- **`CLAUDE.md` — seção "Invariantes que sangraram"** (~25 linhas): consolidação explícita dos 3-4 padrões que vieram de incidentes reais (Admin SDK + emulator vars, Vite env precedence, mut+audit atômico, adapter-static). Hoje esses padrões existem dispersos em "Padrões críticos > Backend/Frontend" e "Tooling do repositório" sem destaque categórico.
+- **`conventions/frontend-svelte.md` — `## 1. Estrutura de rotas`** (renumerar §1-6 atuais → §2-7): árvore de diretórios `src/lib/` + `src/routes/` migrada do `CLAUDE.md`. Novo conteúdo para o arquivo, mesmo conteúdo movido do `CLAUDE.md`.
+- **`conventions/backend-go.md` — `## 1. Estrutura de pacotes/módulos`** (renumerar atual §1 → §2, etc.): árvore `backend/cmd/server/main.go` + `internal/{config,firebase,middleware,<domain>}` migrada do `CLAUDE.md` "Estrutura de pacotes — Backend". **Adicionado pós-Critic** após verificação de que `§2` atual ("Camadas — handler/service/types") cobre só responsabilidades de camada, não a árvore de pacotes. Conteúdo migrado, não duplicado.
+- **`conventions/backend-go.md` — `## 4. Permissões — checagem antes de qualquer I/O`** (numeração indicativa; Architect decide colocação fina): rule pattern migrado do `CLAUDE.md` "Permissões — checagem antes de qualquer I/O". **Adicionado pós-Critic** após verificação de que `§3` atual ("actorUID & callerRole") cobre só UID provenance, não a regra "service retorna 403 antes de qualquer Firestore I/O". A consequência testável (`testing.md §1`) sobrevive; o padrão backend ganha casa própria em `backend-go.md`.
+- **`specs/STATE.md` — AD-020**: registro arquitetural da decisão do trim; supersedes AD-017; marca harness completo.
+- **`specs/STATE.md` — Quick Task**: linha datada `2026-05-25 — Fase D do harness concluída (...) — harness completo`.
+
+## MODIFIED
+
+Itens existentes cujo comportamento ou conteúdo muda.
+
+- **`CLAUDE.md` — Header da ponte**: hoje lista 4 cross-refs em formato `- Convenções: caminho`. **Permanece em estilo similar**, mas reforça que `conventions/X.md` é canônico para o domínio X (a frase "este arquivo é a ponte" sobrevive; "se uma feature wins localmente, considere atualizar este arquivo" pode ser revista para refletir que o canônico agora é diferente em cada domínio).
+- **`CLAUDE.md` — "Stack e identidade"**: mantém ~15 linhas; pode condensar bullets se algum item for redundante.
+- **`CLAUDE.md` — "Estrutura de pacotes — Backend"**: hoje ~15 linhas com árvore + 4 convenções de camada. **Substituído por** uma linha em "Onde encontrar o quê" apontando para `conventions/backend-go.md §1` (estrutura) + `§3` (camadas). **Correção pós-Critic:** a versão original deste Delta afirmava "já está em `backend-go.md §2`" — falso. O §2 atual cobre só responsabilidades de camada (handler/service/types), não a árvore `cmd/server` + `internal/*`. A árvore é migrada para nova `## 1. Estrutura de pacotes/módulos` em `backend-go.md` ANTES do trim do `CLAUDE.md` (simetria com a migração frontend; "move before delete" aplicado consistentemente em ambos os lados).
+- **`CLAUDE.md` — "Estrutura de rotas — Frontend"**: hoje ~20 linhas com árvore. **Migrado** para `conventions/frontend-svelte.md` como nova seção (ver ADDED); aqui vira uma linha em "Onde encontrar o quê" apontando para `conventions/frontend-svelte.md §0`.
+- **`CLAUDE.md` — "Padrões críticos > Backend"** (escritas atômicas, permissões, PATCH, CORS, config — ~50 linhas hoje): **escritas atômicas** sobrevive condensada na nova seção "Invariantes que sangraram" (porque incidente real de audit órfão é o argumento de inclusão). **PATCH, CORS, config** viram cross-refs para `conventions/backend-go.md` (seções pós-renumeração que o Architect/Coder definem). **Permissões — checagem antes de qualquer I/O** é migrada para uma nova seção em `backend-go.md` (ver entrada em ADDED). **Correção pós-Critic:** a versão original mapeava "Permissões" para `backend-go.md §3`, mas o §3 atual cobre só UID provenance (`actorUID` vem do middleware, não do body) — não a regra "service retorna 403 antes de Firestore I/O". Os dois padrões são distintos; ambos passam a conviver em `backend-go.md` após a migração.
+- **`CLAUDE.md` — "Padrões críticos > Frontend"** (logout, guards, defesa em profundidade, fallback, stores — ~30 linhas hoje): **guards reativos** podem sobreviver inline em "Invariantes que sangraram" se Architect decidir (incidente: usuário preso em /espera + build server-side quebra); demais viram cross-refs para `conventions/frontend-svelte.md §3, §2, §4, §5, §6`. Decisão fina de qual sobrevive vs. cross-ref fica para Architect dentro do orçamento de "3-4 invariantes" — Liz confirmou 4 candidatos (Admin SDK emulator vars, Vite env, mut+audit, adapter-static), guards reativos é um 5º possível se a contagem permitir.
+- **`CLAUDE.md` — "Testes"** (~25 linhas hoje): vira cross-ref para `conventions/testing.md`. Inteiramente removido do `CLAUDE.md`.
+- **`CLAUDE.md` — "Tooling do repositório"** (lint frontend, svelte.config.js, justfile, Vite env, emuladores — ~60 linhas hoje): **adapter-static permanente** sobrevive em "Invariantes que sangraram" (incidente real implícito: SSR forçaria session cookies + Admin SDK no frontend; custo). **Vite env precedence** sobrevive em "Invariantes que sangraram" (incidente: login não funciona). **Admin SDK + emulator vars** sobrevive em "Invariantes que sangraram" (incidente: writes silenciosos em prod). Lint frontend, justfile, `.prettierignore` viram cross-refs para `conventions/tooling.md` e `conventions/firebase.md`.
+- **`CLAUDE.md` — "CI/CD — invariantes"** (~30 linhas hoje): vira cross-ref para `conventions/git-workflow.md` + `conventions/firebase.md` (Bootstrap manual). Inteiramente removido do `CLAUDE.md` exceto possivelmente a tabela de branches→environments se Liz/Architect decidir que é "índice" e não detalhe.
+- **`CLAUDE.md` — "Convenções gerais"** (~10 linhas): **permanece quase como está** (pt-BR, datas, papéis, spec divergence, meta-regra `CLAUDE.md vs Architect.md`). Possivelmente condensar a meta-regra à luz do novo arranjo (agora `conventions/X.md` é canônico, não `CLAUDE.md`).
+- **`conventions/README.md` — seção "Formato esperado"**: linha "Se uma seção diverge do `CLAUDE.md`, o `CLAUDE.md` é canônico até trimming explícito (AD-017)" **substituída por** "`conventions/X.md` é canônica para o domínio X. `CLAUDE.md` é canônico apenas para stack, índice, invariantes que sangraram em incidente e convenções gerais cross-domain. AD-020 (2026-05-25) consolidou esse arranjo."
+- **`specs/STATE.md` — AD-017**: ganha linha `Superseded by AD-020 em 2026-05-25` no campo de origem (formato já documentado no header do STATE.md).
+- **`specs/STATE.md` — "Próxima entrada disponível"**: atualizado de `AD-020, B-001, L-001` para `AD-021, B-001, L-001`.
+
+## REMOVED
+
+Itens que deixam de existir.
+
+- **`CLAUDE.md` — duplicação literal de regras já cobertas em `conventions/`**: escritas atômicas (long form), permissões antes de I/O, PATCH `json.RawMessage`, CORS detalhado, config fail-fast, logout ordem, guards reativos detalhados (se ficar como cross-ref), defesa em profundidade UI, fallback manual de listener, stores Svelte, testes backend regra de ouro, testes middleware, testes vitest, lint frontend detalhado, justfile recipes detalhadas, Vite env precedence detalhada (se ficar inline mas condensada), emuladores Firebase Java detalhada (se ficar inline mas condensada), CI/CD deploy dual authentication detalhada, preview channel URL pattern detalhado, prefix dos preview channels detalhado. **Total**: ~150 linhas de detalhamento que migram para discovery via cross-ref.
+- **`CLAUDE.md` — meta-regra "Se uma regra aqui conflita com uma feature específica, a feature wins **localmente** — mas considere atualizar este arquivo se a divergência for permanente"**: revista à luz do novo arranjo. Provavelmente reformulada para apontar que regra cross-domain vai para `CLAUDE.md`, regra de domínio vai para `conventions/X.md` (decisão fina do Architect).
+- **`conventions/README.md` — ressalva "CLAUDE.md é canônico até trimming explícito (AD-017)"**: removida (substituída — ver MODIFIED).
+- **Nada do código, tooling, CI, hooks, agents, skills, procedures é removido** — esta fase é doc-only.

@@ -1,0 +1,8 @@
+{
+  "feature": "reservas-tela-correcoes",
+  "status": "complete",
+  "current_step": 6,
+  "total_steps": 6,
+  "completed_steps": [1, 2, 3, 4, 5, 6],
+  "errors": []
+}

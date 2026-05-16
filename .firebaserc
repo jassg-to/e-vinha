@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "test": "test-evinha",
+    "prod": "evinha-6fc89"
+  }
+}

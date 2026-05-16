@@ -1,0 +1,13 @@
+{
+  "feature": "bootstrap",
+  "status": "complete",
+  "current_step": 40,
+  "total_steps": 40,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, "16b", 17, "17b", 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, "35b", 36, "37a", "37b"],
+  "errors": [],
+  "eval_report": "EvalReport.md",
+  "eval_verdict": "PARTIAL PASS",
+  "amendments_recorded": true,
+  "amendments_date": "2026-05-23",
+  "amendments_summary": "Architect.md e tasks.md reconciliados com o código entregue: CORS_DEV_SUFFIX→CORS_PREVIEW_PREFIX (A1); InjectCallerInfo middleware + getUserDoc helper (A2); deploy.yaml dividido em dev.yaml+prod.yaml (A3); mise.toml+JDK21 (A4); justfile recipes api+all (A5); refreshUserDoc (A6); vite coverage include corrigido (A7); +layout.svelte branches colapsadas (A8). Ver seção 'Post-Implementation Amendments' do Architect.md."
+}

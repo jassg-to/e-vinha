@@ -1,0 +1,11 @@
+build/
+.svelte-kit/
+coverage/
+node_modules/
+package-lock.json
+*.d.ts
+
+# Artefatos gerados pelo Playwright (gitignorados) — não checar formatação
+test-results/
+playwright-report/
+e2e/.auth/

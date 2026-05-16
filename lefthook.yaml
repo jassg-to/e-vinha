@@ -1,0 +1,39 @@
+# Split de responsabilidades:
+#   pre-commit → barato, determinístico, por-arquivo (formata + lint + segredos nos staged). Roda em segundos.
+#   pre-push   → caro, projeto inteiro (vet, type-check) + o que é intrinsecamente de push.
+# Formatadores rodam em fix-mode (-w / --fix) e re-staged via stage_fixed: corrigem em vez de só reclamar.
+# Sequencial (sem parallel) para evitar corrida no .git/index.lock entre os stage_fixed.
+
+pre-commit:
+  commands:
+    gofmt:
+      root: "backend/"
+      glob: "*.go"
+      run: gofmt -w {staged_files}
+      stage_fixed: true
+    frontend-format:
+      root: "frontend/"
+      glob: "*.{js,ts,svelte,json,css,scss,html,md,yaml,yml}"
+      run: npx --no-install prettier --write {staged_files}
+      stage_fixed: true
+    frontend-lint:
+      root: "frontend/"
+      glob: "*.{js,ts,svelte}"
+      run: npx --no-install eslint --fix {staged_files}
+      stage_fixed: true
+    secrets:
+      run: gitleaks protect --staged --redact --no-banner
+    conflicts:
+      run: git diff --cached --check
+
+pre-push:
+  parallel: true
+  commands:
+    archive-gate-mirror:
+      run: node .claude/hooks/lefthook-prepush-archive-gate.mjs {push_files}
+    go-vet:
+      root: "backend/"
+      run: go vet ./...
+    frontend-check:
+      root: "frontend/"
+      run: npm run check

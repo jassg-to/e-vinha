@@ -1,0 +1,524 @@
+persona: Reservador do Atendimento Fraterno
+arquivos_lidos:
+  - docs/user-personas.md
+  - docs/business-rules/README.md
+  - docs/business-rules/auth.md
+  - docs/business-rules/controle-de-acesso.md
+  - docs/business-rules/atendimento-fraterno/agendamentos.md
+  - docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+  - docs/business-rules/atendimento-fraterno/servicos-mensais.md
+
+resumo_persona: >-
+  Voluntário ou coordenador que agenda consultas para pessoas que buscam atendimento
+  fraterno antes das sessões de quarta-feira. Opera de casa ou durante a semana via
+  celular ou computador, com papel técnico roles.atendimento = "membro" (ou "atendente").
+  Não pode prescrever passes nem encaminhar para serviços mensais — gerencia apenas
+  os agendamentos no calendário semanal e o registro de walk-ins.
+
+resumo_regras:
+  - "Sessões ocorrem toda quarta-feira; agendamentos regulares exigem data quarta e slot fixo em 18:10, 18:35, 19:00 ou 19:30 (BR-AF-AGD-001, BR-AF-AGD-002)"
+  - "Cada combinação (date, slot) comporta no máximo 2 agendamentos com status ≠ cancelado; API rejeita excedente (BR-AF-AGD-003)"
+  - "Agendamentos emergenciais (isEmergency = true) aceitam qualquer data, sem slot, criados direto como 'realizado' (BR-AF-AGD-005)"
+  - "Walk-ins não exigem slot, aceitam qualquer dia da semana e datas até 15 dias no passado (BR-AF-AGD-004)"
+  - "Registros com actualVolunteerUid definido entram em travamento 24 horas após a data do atendimento — durante o mesmo dia qualquer membro pode editar; após 24h somente o actualVolunteer (BR-AF-AGD-013)"
+  - "Autocomplete de nome/telefone agrega dados de Agendamento e PasseSessao via GET /contatos/lookup?q= (BR-AF-AGD-021)"
+  - "Ao remarcar, sistema oferece atalho para formulário pré-preenchido com nome e telefone (BR-AF-AGD-010)"
+  - "Acesso exige Google OAuth e roles.atendimento definido; usuários sem papel caem na tela de espera (BR-AUTH-001, BR-ACL-007)"
+
+houve_lacunas_bloqueantes: false
+total_jornadas: 15
+
+jornadas:
+  - id: J01
+    nome: Criar agendamento regular para quarta-feira
+    job_to_be_done: Agendar consulta de pessoa que solicitou atendimento na sessão semanal
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.atendimento definido
+      - Existe ao menos um slot com vaga na quarta-feira desejada
+    pos_condicoes:
+      - Agendamento criado com status = agendado
+      - Slot reservado (contador do slot incrementado de forma consistente)
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-001 — data deve ser quarta-feira"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-002 — slot deve ser 18:10, 18:35, 19:00 ou 19:30"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-003 — máximo 2 agendamentos não-cancelados por (date, slot)"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa o módulo Atendimento Fraterno
+        expectativa: Sistema exibe lista de agendamentos futuros com botão de criação visível
+        feature_necessaria: Tela principal do módulo AF com lista de agendamentos futuros e CTA de novo agendamento
+      - passo: 2
+        acao_do_usuario: Clica em Novo agendamento
+        expectativa: Formulário abre com campos de nome, telefone, data e slot
+        feature_necessaria: Formulário de criação de agendamento
+      - passo: 3
+        acao_do_usuario: Digita o nome da pessoa no campo de nome
+        expectativa: Dropdown de autocomplete aparece com pares (nome, telefone) de registros anteriores
+        feature_necessaria: Autocomplete de contatos via /contatos/lookup com busca incremental
+      - passo: 4
+        acao_do_usuario: Seleciona sugestão do autocomplete ou preenche manualmente nome e telefone
+        expectativa: Campos nome e telefone preenchidos; UI exibe preview do link WhatsApp se aplicável
+        feature_necessaria: Autocomplete com preenchimento automático e heurística de link WhatsApp
+      - passo: 5
+        acao_do_usuario: Seleciona a data desejada no seletor de data
+        expectativa: Seletor restringe apenas quartas-feiras como datas válidas; indica disponibilidade por slot
+        feature_necessaria: Seletor de data restrito a quartas-feiras com indicador de vagas por slot
+      - passo: 6
+        acao_do_usuario: Seleciona o slot disponível (ex. 18:35)
+        expectativa: Slots com vaga ficam selecionáveis; slots cheios ficam desabilitados ou marcados
+        feature_necessaria: Seletor de slot com indicador visual de lotação (0, 1 ou 2 vagas ocupadas)
+      - passo: 7
+        acao_do_usuario: Confirma o agendamento
+        expectativa: Agendamento criado com status = agendado; linha aparece na lista de agendamentos futuros
+        feature_necessaria: API de criação de agendamento com validação transacional de capacidade de slot
+
+  - id: J02
+    nome: Criar agendamento emergencial para qualquer data
+    job_to_be_done: Registrar atendimento emergencial realizado fora do calendário regular das sessões
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.atendimento definido
+    pos_condicoes:
+      - Agendamento criado com isEmergency = true e status = realizado
+      - Se actualVolunteerUid informado, registro entrará em travamento 24h após a data do atendimento
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-005 — emergencial aceita qualquer data, sem slot, status = realizado"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-006 — actualVolunteerUid opcional; se informado deve ser atendente e aplica travamento"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Clica em Novo agendamento e ativa toggle Emergencial
+        expectativa: Formulário adapta — campo de data aceita qualquer dia; campo slot desaparece; status exibido como realizado
+        feature_necessaria: Toggle de modo emergencial no formulário de agendamento
+      - passo: 2
+        acao_do_usuario: Preenche nome, telefone e data do atendimento
+        expectativa: Campos aceitos sem restrição de dia da semana
+        feature_necessaria: Formulário de agendamento em modo emergencial
+      - passo: 3
+        acao_do_usuario: Opcionalmente seleciona o atendente que conduziu no campo actualVolunteer
+        expectativa: Campo exibe somente usuários com roles.atendimento = atendente
+        feature_necessaria: Seletor de actualVolunteer filtrado por papel atendente
+      - passo: 4
+        acao_do_usuario: Confirma o agendamento
+        expectativa: Registro criado com isEmergency = true, status = realizado; se actualVolunteer informado, registro travado
+        feature_necessaria: API de criação de agendamento emergencial
+
+  - id: J03
+    nome: Verificar disponibilidade de slots antes de propor horário
+    job_to_be_done: Confirmar horário disponível com a pessoa antes de criar o agendamento
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.atendimento definido
+    pos_condicoes:
+      - Usuário tem informação clara de quais slots têm vagas nas próximas semanas
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-003 — máximo 2 agendamentos por (date, slot)"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Navega para a lista de agendamentos futuros
+        expectativa: Lista exibe sessões futuras agrupadas por quarta com indicadores de vagas por slot
+        feature_necessaria: Visão de agendamentos futuros com ocupação de slots por data
+      - passo: 2
+        acao_do_usuario: Navega entre semanas para encontrar slot disponível
+        expectativa: Sistema mostra semanas futuras com vagas claramente identificadas (1 ou 2 vagas)
+        feature_necessaria: Navegação temporal (por semana) na lista de agendamentos
+
+  - id: J04
+    nome: Usar autocomplete para encontrar pessoa já cadastrada
+    job_to_be_done: Agilizar preenchimento do formulário reaproveitando dados de atendimento anterior
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.atendimento definido
+      - Pessoa já tem histórico de agendamento ou passe no sistema
+    pos_condicoes:
+      - Campos nome e telefone preenchidos com dados existentes sem digitação manual
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-021 — autocomplete agrega Agendamento e PasseSessao via /contatos/lookup?q="
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Digita início do nome ou número de telefone no formulário
+        expectativa: Dropdown de sugestões exibe pares (nome, telefone) de registros anteriores
+        feature_necessaria: Busca incremental via /contatos/lookup com exibição de sugestões em dropdown
+      - passo: 2
+        acao_do_usuario: Seleciona a sugestão correta
+        expectativa: Nome e telefone preenchidos automaticamente; UI exibe preview do link WhatsApp se aplicável
+        feature_necessaria: Preenchimento automático do formulário a partir da seleção do autocomplete
+
+  - id: J05
+    nome: Editar data e slot de agendamento existente
+    job_to_be_done: Remarcar agendamento para data ou horário diferente a pedido da pessoa
+    tipo: manutencao
+    pre_condicoes:
+      - Agendamento existe com status ≠ realizado (ou sem actualVolunteerUid)
+      - Novo slot tem vaga disponível
+    pos_condicoes:
+      - Agendamento atualizado com nova data e slot; validação de capacidade reaplicada
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-017 — qualquer membro AF pode editar agendamentos com status ≠ realizado"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-019 — editar date/slot reaplica validação de capacidade de slot"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Localiza agendamento na lista e clica em editar
+        expectativa: Formulário de edição abre com dados atuais preenchidos
+        feature_necessaria: Ação de edição de agendamento acessível na lista
+      - passo: 2
+        acao_do_usuario: Altera a data para nova quarta-feira e seleciona novo slot
+        expectativa: Seletor exibe disponibilidade atualizada; slot cheio fica desabilitado
+        feature_necessaria: Seletor de data/slot com revalidação de capacidade em edição
+      - passo: 3
+        acao_do_usuario: Confirma a edição
+        expectativa: Agendamento atualizado; se slot estiver cheio API rejeita com mensagem de erro
+        feature_necessaria: API de edição de agendamento com revalidação transacional de slot
+
+  - id: J06
+    nome: Corrigir nome ou telefone de agendamento existente
+    job_to_be_done: Atualizar dados cadastrais incorretos de um agendamento
+    tipo: manutencao
+    pre_condicoes:
+      - Agendamento existe e não está travado para este usuário
+    pos_condicoes:
+      - Nome e/ou telefone atualizados no agendamento
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-017 — qualquer membro AF pode editar agendamentos não travados"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-020 — UI aplica heurística de país e link WhatsApp ao salvar telefone"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o formulário de edição do agendamento
+        expectativa: Campos de nome e telefone editáveis
+        feature_necessaria: Formulário de edição parcial de agendamento
+      - passo: 2
+        acao_do_usuario: Corrige o dado e salva
+        expectativa: Dado atualizado; link WhatsApp recalculado conforme novo telefone
+        feature_necessaria: API de edição de agendamento e atualização de link WhatsApp
+
+  - id: J07
+    nome: Cancelar agendamento antes da sessão
+    job_to_be_done: Remover agendamento quando pessoa desiste ou não pode comparecer
+    tipo: manutencao
+    pre_condicoes:
+      - Agendamento com status ≠ realizado ou sem actualVolunteerUid
+    pos_condicoes:
+      - Status = cancelado; slot liberado para novo agendamento
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-017 — qualquer membro AF pode cancelar agendamentos não travados"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-018 — cancelamento deve exibir diálogo de confirmação"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Clica em cancelar no agendamento
+        expectativa: Diálogo de confirmação exibido com nome da pessoa e data/horário
+        feature_necessaria: Diálogo de confirmação de cancelamento
+      - passo: 2
+        acao_do_usuario: Confirma o cancelamento no diálogo
+        expectativa: Status atualizado para cancelado; slot liberado; linha desaparece da lista de ativos
+        feature_necessaria: API de cancelamento de agendamento com liberação transacional de slot
+
+  - id: J08
+    nome: Remarcar agendamento usando atalho de novo agendamento
+    job_to_be_done: Formalizar remarcação e criar novo agendamento em um fluxo único
+    tipo: manutencao
+    pre_condicoes:
+      - Agendamento com status ≠ realizado
+    pos_condicoes:
+      - Agendamento original com status = remarcado; novo agendamento criado com dados pré-preenchidos
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-010 — ao marcar remarcado, sistema oferece atalho para novo formulário pré-preenchido"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Altera o status do agendamento para remarcado
+        expectativa: Status atualizado; CTA Criar novo agendamento para esta pessoa aparece
+        feature_necessaria: Transição de status para remarcado com CTA contextual de novo agendamento
+      - passo: 2
+        acao_do_usuario: Clica no CTA de novo agendamento
+        expectativa: Formulário de criação abre com nome e telefone da pessoa pré-preenchidos
+        feature_necessaria: Formulário de novo agendamento pré-preenchido a partir do remarcado
+      - passo: 3
+        acao_do_usuario: Seleciona nova data e slot e confirma
+        expectativa: Novo agendamento criado com status = agendado; histórico de remarcação preservado
+        feature_necessaria: Criação de agendamento com dados pré-preenchidos
+
+  - id: J09
+    nome: Registrar walk-in de AF durante a sessão
+    job_to_be_done: Incluir na lista do dia pessoa que chegou sem agendamento prévio
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.atendimento definido
+      - Sessão do dia ativa ou data até 15 dias no passado
+    pos_condicoes:
+      - Walk-in criado com status = walk-in e exibido na lista de check-in da sessão
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-004 — walk-ins não exigem slot; aceitam qualquer dia e até 15 dias no passado"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-PSS-002 — ação Walk-in AF na lista de check-in cria Agendamento com status = walk-in"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Na lista de check-in do dia, clica em Walk-in AF
+        expectativa: Mini-formulário abre solicitando nome e telefone
+        feature_necessaria: Botão Walk-in AF na lista de check-in da sessão
+      - passo: 2
+        acao_do_usuario: Preenche nome (telefone opcional) e confirma
+        expectativa: Walk-in criado com status = walk-in; aparece na lista de check-in do dia
+        feature_necessaria: Criação rápida de walk-in AF com mínimo de campos
+
+  - id: J10
+    nome: Tentativa de criar agendamento com slot esgotado
+    job_to_be_done: Criar agendamento quando todos os horários do slot escolhido já estão ocupados
+    tipo: edge_case
+    pre_condicoes:
+      - Slot desejado já tem 2 agendamentos não-cancelados
+    pos_condicoes:
+      - Criação bloqueada; usuário orientado a escolher outro slot ou data
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-003 — API rejeita criação que violaria limite de 2 por (date, slot)"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Seleciona data e tenta escolher slot já cheio
+        expectativa: Slot aparece desabilitado ou com indicador de lotação; usuário não consegue selecioná-lo
+        feature_necessaria: Indicador visual de slot cheio no seletor de slot
+      - passo: 2
+        acao_do_usuario: Se a UI permitir tentar de outra forma, submete o formulário
+        expectativa: API rejeita; mensagem de erro orienta a escolher outro slot
+        feature_necessaria: Tratamento de erro de capacidade de slot com mensagem de orientação
+
+  - id: J11
+    nome: Tentativa de criar agendamento regular em dia não-quarta
+    job_to_be_done: Tentar criar agendamento em data inválida sem ativar modo emergencial
+    tipo: edge_case
+    pre_condicoes:
+      - Usuário autenticado com roles.atendimento definido
+      - Modo emergencial não ativo
+    pos_condicoes:
+      - Criação bloqueada; usuário informado da restrição
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-001 — data deve ser quarta-feira exceto quando isEmergency = true"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Tenta selecionar uma segunda ou qualquer dia não-quarta no seletor de data
+        expectativa: Dias não-quarta ficam desabilitados no calendário; seleção impossível
+        feature_necessaria: Seletor de data com restrição a quartas-feiras para modo regular
+
+  - id: J12
+    nome: Tentativa de editar agendamento travado após janela de 24h
+    job_to_be_done: Editar agendamento marcado como realizado por outro atendente há mais de 24h
+    tipo: edge_case
+    pre_condicoes:
+      - Agendamento com status = realizado e actualVolunteerUid de outro atendente
+      - Usuário logado não é o actualVolunteer do agendamento
+      - Já se passaram mais de 24h desde a data do agendamento (janela de travamento em vigor)
+    pos_condicoes:
+      - Edição bloqueada; usuário informado que o registro está travado
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-013 — travamento entra em vigor 24h após a data do agendamento; após esse prazo somente o actualVolunteer pode editar"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Localiza agendamento travado na lista (atendimento ocorreu há mais de 24h)
+        expectativa: Ícone ou rótulo indica que o registro está travado; botão de edição desabilitado
+        feature_necessaria: Indicador visual de agendamento travado na lista com bloqueio de edição
+
+  - id: J13
+    nome: Onboarding — primeiro acesso ao módulo AF após aprovação
+    job_to_be_done: Iniciar uso do módulo assim que acesso for concedido pelo Admin
+    tipo: onboarding
+    pre_condicoes:
+      - Usuário estava na tela de espera aguardando aprovação
+      - Admin acabou de atribuir roles.atendimento
+    pos_condicoes:
+      - Usuário acessou o módulo AF e compreende as principais ações disponíveis
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AUTH-011 — SPA navega automaticamente para nav hub ao detectar mudança em roles via Firestore listener"
+        arquivo_origem: docs/business-rules/auth.md
+      - regra: "BR-ACL-007 — roles.atendimento = membro concede acesso ao módulo AF"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Estava na tela de espera; Admin atribui roles.atendimento
+        expectativa: SPA detecta mudança via onSnapshot e navega automaticamente para o nav hub sem reload
+        feature_necessaria: Listener Firestore em users/{uid} para detecção de mudança de roles e navegação automática
+      - passo: 2
+        acao_do_usuario: No nav hub, clica no módulo Atendimento Fraterno
+        expectativa: Módulo abre na lista de agendamentos futuros (estado vazio ou com agendamentos existentes)
+        feature_necessaria: Nav hub com módulos disponíveis conforme roles do usuário
+      - passo: 3
+        acao_do_usuario: Explora a interface e cria o primeiro agendamento
+        expectativa: Fluxo de criação é acessível e os campos principais são claros
+        feature_necessaria: Interface de criação de agendamento com indicações contextuais
+
+  - id: J14
+    nome: Visualizar lista de agendamentos futuros e navegar entre semanas
+    job_to_be_done: Ter visibilidade do calendário de agendamentos para coordenar a agenda das sessões
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.atendimento definido
+    pos_condicoes:
+      - Usuário visualizou agendamentos de múltiplas sessões futuras
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-003 — capacidade de slot (máx 2) deve ser visível na lista para planejamento"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa a tela principal do módulo AF
+        expectativa: Lista exibe agendamentos futuros agrupados por sessão (data) com slots e nomes
+        feature_necessaria: Lista de agendamentos futuros agrupada por sessão semanal
+      - passo: 2
+        acao_do_usuario: Navega para sessões das próximas semanas
+        expectativa: Agendamentos futuros exibidos com vagas disponíveis por slot
+        feature_necessaria: Navegação temporal por semana na lista de agendamentos
+      - passo: 3
+        acao_do_usuario: Clica em um agendamento para ver detalhes
+        expectativa: Detalhes exibidos — nome, telefone, slot, status e link WhatsApp se disponível
+        feature_necessaria: Visualização de detalhes de agendamento (drawer ou tela de detalhe)
+
+  - id: J15
+    nome: Criar agendamento com número de telefone brasileiro
+    job_to_be_done: Agendar para pessoa cujo contato é um número brasileiro com DDD
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.atendimento definido
+    pos_condicoes:
+      - Agendamento criado; link WhatsApp gerado com prefixo +55
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-020 — número com 11 dígitos infere Brasil +55 e exibe link WhatsApp"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Preenche o campo telefone com número de 11 dígitos (DDD + número)
+        expectativa: UI detecta padrão brasileiro e exibe preview do link WhatsApp com prefixo +55
+        feature_necessaria: Heurística de inferência de país no campo telefone com preview de link WhatsApp
+      - passo: 2
+        acao_do_usuario: Confirma o agendamento
+        expectativa: Agendamento salvo; link WhatsApp +55 aparece no detalhe do agendamento
+        feature_necessaria: Renderização de link WhatsApp conforme padrão de telefone (BR-AF-AGD-020)
+
+features_necessarias_consolidadas:
+  - nome: Formulário de criação e edição de agendamento
+    descricao_funcional: >-
+      Formulário com campos nome, telefone, data, slot e toggle emergencial.
+      Valida quarta-feira para modo regular, exibe slots fixos e verifica capacidade antes do submit.
+    jornadas_afetadas: [J01, J02, J05, J06, J07, J08, J09, J10, J11]
+    criticidade: alta
+    justificativa: Core da persona; sem ele nenhuma operação de agendamento é possível
+
+  - nome: Seletor de data restrito a quartas com indicador de vagas por slot
+    descricao_funcional: >-
+      Componente de calendário que desabilita dias não-quarta para modo regular e exibe
+      ocupação (0/1/2) para cada slot nos dias disponíveis.
+    jornadas_afetadas: [J01, J03, J05, J10, J11]
+    criticidade: alta
+    justificativa: Regras BR-AF-AGD-001 e BR-AF-AGD-003 devem ser refletidas visualmente para evitar submits rejeitados
+
+  - nome: Autocomplete de contatos via /contatos/lookup
+    descricao_funcional: >-
+      Campo de busca incremental que consulta GET /contatos/lookup?q= e sugere pares
+      (nome, telefone) de agendamentos e passes anteriores.
+    jornadas_afetadas: [J01, J04]
+    criticidade: alta
+    justificativa: Agiliza preenchimento e garante consistência de dados entre sessões
+
+  - nome: Lista de agendamentos futuros com navegação semanal
+    descricao_funcional: >-
+      Visão principal do módulo exibindo agendamentos agrupados por sessão com slots,
+      nomes, status e contagem de vagas, com navegação entre semanas.
+    jornadas_afetadas: [J01, J03, J14]
+    criticidade: alta
+    justificativa: Primeira tela da persona; orienta toda decisão de reserva
+
+  - nome: Indicador visual de agendamento travado na lista
+    descricao_funcional: >-
+      Ícone ou rótulo na linha do agendamento indicando travamento por actualVolunteer,
+      ativo somente após 24h da data do atendimento; botões de edição e cancelamento
+      desabilitados para outros usuários fora da janela de graça.
+    jornadas_afetadas: [J12]
+    criticidade: media
+    justificativa: Evita tentativas de edição frustradas para usuários sem permissão; janela de 24h permite correções no mesmo dia
+
+  - nome: CTA de remarcação com formulário pré-preenchido
+    descricao_funcional: >-
+      Ao trocar status para remarcado, exibe botão que abre formulário de novo
+      agendamento com nome e telefone da pessoa já preenchidos.
+    jornadas_afetadas: [J08]
+    criticidade: media
+    justificativa: Requisito explícito BR-AF-AGD-010; reduz atrito operacional na remarcação
+
+  - nome: Botão Walk-in AF na lista de check-in
+    descricao_funcional: >-
+      Ação rápida na lista de check-in que cria agendamento com status = walk-in
+      sem slot, com formulário mínimo (nome obrigatório, telefone opcional).
+    jornadas_afetadas: [J09]
+    criticidade: alta
+    justificativa: Operação frequente durante a sessão; deve ser acessível com um toque
+
+  - nome: Heurística de inferência de país e link WhatsApp no campo telefone
+    descricao_funcional: >-
+      Lógica na UI que detecta formato do número e exibe link clicável para WhatsApp
+      com prefixo correto (+1 Canadá ou +55 Brasil) ou link do Instagram para @handle.
+    jornadas_afetadas: [J01, J04, J14, J15]
+    criticidade: media
+    justificativa: Facilita comunicação com atendidos; requisito explícito BR-AF-AGD-020
+
+  - nome: Diálogo de confirmação de cancelamento de agendamento
+    descricao_funcional: >-
+      Modal com nome da pessoa e data do agendamento, solicitando confirmação
+      explícita antes de executar o cancelamento.
+    jornadas_afetadas: [J07]
+    criticidade: alta
+    justificativa: Requisito obrigatório BR-AF-AGD-018; previne cancelamentos acidentais
+
+  - nome: Listener Firestore em users/{uid} para detecção de mudança de roles
+    descricao_funcional: >-
+      SPA mantém onSnapshot no documento do usuário autenticado e navega
+      automaticamente para o nav hub quando roles é atualizado pelo Admin.
+    jornadas_afetadas: [J13]
+    criticidade: alta
+    justificativa: Requisito BR-AUTH-011; experiência de onboarding sem reload de página
+
+  - nome: Toggle de modo emergencial no formulário de agendamento
+    descricao_funcional: >-
+      Controle no formulário que ativa modo emergencial — libera qualquer data,
+      remove slot, fixa status como realizado e exibe seletor de actualVolunteer.
+    jornadas_afetadas: [J02]
+    criticidade: media
+    justificativa: Cobre caso de uso documentado na persona e nas regras BR-AF-AGD-005 e BR-AF-AGD-006
+
+inconsistencias_encontradas: []
+
+premissas_assumidas:
+  - id: P01
+    descricao: A lista de agendamentos futuros é a tela principal do módulo AF; não existe dashboard separado como padrão de entrada
+    impacto: J03, J13, J14
+    pergunta_relacionada: V01
+  - id: P02
+    descricao: O autocomplete usa debounce (busca após 2-3 caracteres digitados) para não sobrecarregar o endpoint /contatos/lookup
+    impacto: J01, J04
+    pergunta_relacionada: V02
+  - id: P03
+    descricao: Slots com 2 agendamentos aparecem desabilitados no seletor do formulário antes do submit — usuário não precisa tentar para descobrir que está cheio
+    impacto: J01, J10
+    pergunta_relacionada: V03
+  - id: P04
+    descricao: A lista de check-in da sessão do dia e a lista de agendamentos futuros são telas distintas dentro do mesmo módulo AF
+    impacto: J09, J14
+    pergunta_relacionada: V04
+
+proximos_passos:
+  - "Formulário de criação de agendamento (J01) — core absoluto da persona; prioridade máxima"
+  - "Lista de agendamentos futuros com disponibilidade de slots (J03, J14) — orienta toda decisão antes da criação"
+  - "Autocomplete de contatos (J01, J04) — reduz atrito e melhora consistência de dados históricos"
+  - "Botão Walk-in AF na lista de check-in (J09) — operação frequente na sessão semanal"
+  - "Indicador visual de slots cheios no seletor de data (J10, J11) — previne erros antes do submit"

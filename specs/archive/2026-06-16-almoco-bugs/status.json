@@ -1,0 +1,10 @@
+{
+  "feature": "almoco-bugs",
+  "status": "complete",
+  "current_step": 17,
+  "total_steps": 17,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+  "deferred_steps": [],
+  "errors": [],
+  "notes": "Todos os 17 passos completos. EvalReport.md: PASS (9/9 critérios). Passo 16 (fechamento no STATE + remoção de G2 do ROADMAP) executado pós-eval. Sensores: lint/check/build limpos, Vitest 284/284, e2e 9/9 dos arquivos tocados ao vivo. Pronto para arquivar."
+}

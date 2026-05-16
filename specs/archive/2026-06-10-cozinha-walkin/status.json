@@ -1,0 +1,9 @@
+{
+  "feature": "cozinha-walkin",
+  "status": "complete",
+  "current_step": 19,
+  "total_steps": 19,
+  "completed_steps": [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19],
+  "errors": [],
+  "notes": "Verificado 2026-06-10: go vet limpo; 55 TestIntegration_* PASS com emulador; 196 Vitest PASS; npm run lint+check+build OK; 27/27 e2e Playwright PASS. firestore.rules deployed to test-evinha."
+}

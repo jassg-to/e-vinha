@@ -1,0 +1,149 @@
+# Reusable deploy workflow — sequência única de validação + publicação,
+# parametrizada por GitHub Environment. Chamada por test.yaml (push em `test`,
+# environment `test`) e prod.yaml (push em `main`, environment `prod`).
+#
+# O job `deploy` declara `environment: ${{ inputs.environment }}` — é isso que
+# faz o GitHub resolver os secrets/variables do ambiente selecionado. Os callers
+# passam `secrets: inherit` (sem isso o reusable não recebe secrets do caller).
+#
+# Bootstrap (criar projeto, SA única, GitHub Environments, secrets/variables):
+# ver .claude/procedures/GITHUB_ENVIRONMENTS.md.
+
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: 'GitHub Environment alvo (test ou prod)'
+        required: true
+        type: string
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: backend/go.sum
+
+      - name: Go vet
+        run: go vet ./...
+        working-directory: backend
+
+      - name: Go build
+        run: go build ./...
+        working-directory: backend
+
+      - name: Go test
+        run: go test ./...
+        working-directory: backend
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Lint
+        run: npm run lint
+        working-directory: frontend
+
+      - name: Svelte check
+        run: npm run check
+        working-directory: frontend
+
+      - name: Test
+        run: npm test
+        working-directory: frontend
+
+  deploy:
+    name: Deploy
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REGION: northamerica-northeast2
+      SERVICE: evinha-api
+      REGISTRY: northamerica-northeast2-docker.pkg.dev/${{ vars.FIREBASE_PROJECT_ID }}/evinha/api
+    steps:
+      - uses: actions/checkout@v4
+
+      # Auth único: a mesma chave (DEPLOY_SA_KEY) alimenta o gcloud auth, o
+      # `firebase deploy` (via ADC) e o `firebaseServiceAccount` do hosting.
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.DEPLOY_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
+
+      - name: Build and push backend image
+        run: |
+          docker build -t ${{ env.REGISTRY }}:${{ github.sha }} backend/
+          docker push ${{ env.REGISTRY }}:${{ github.sha }}
+
+      - name: Deploy backend to Cloud Run
+        run: |
+          gcloud run deploy ${{ env.SERVICE }} \
+            --image ${{ env.REGISTRY }}:${{ github.sha }} \
+            --region ${{ env.REGION }} \
+            --project ${{ vars.FIREBASE_PROJECT_ID }} \
+            --set-env-vars FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID }},FRONTEND_ORIGINS=${{ vars.FRONTEND_ORIGINS }},CORS_PREVIEW_PREFIX=${{ vars.CORS_PREVIEW_PREFIX }} \
+            --allow-unauthenticated \
+            --quiet
+
+      - name: Deploy Firestore rules and indexes
+        run: |
+          npm install -g firebase-tools@15.10.0
+          firebase deploy --only firestore:rules,firestore:indexes --project ${{ vars.FIREBASE_PROJECT_ID }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      # As 8 VITE_* são TODAS obrigatórias aqui: `npm run build` é `vite build`
+      # sem `--mode`, que cai no default `production` e carregaria `.env.production`
+      # (evinha-6fc89/prod) como base. O bloco env: vence o arquivo base; omitir
+      # qualquer uma reabre o vazamento do valor de prod no build de `test`.
+      - name: Build frontend
+        run: npm run build
+        working-directory: frontend
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_USE_FIREBASE_EMULATOR: 'false'
+
+      - name: Deploy frontend to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.DEPLOY_SA_KEY }}
+          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
+          channelId: live

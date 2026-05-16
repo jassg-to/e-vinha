@@ -1,0 +1,8 @@
+{
+  "feature": "caixa-walkin-decremento",
+  "status": "complete",
+  "current_step": 15,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+  "errors": [],
+  "notes": "Passos 1-14 completos + gap do EvalReport fechado. Backend: go vet limpo, go cover verde (almoco 83.7%), TestIntegration_WalkinPool_* 12/12 PASS sob emulador (10 originais + k/l adicionados 2026-06-12: force+capacidade-esgotada move pool, capacidade-barra deixa pool inalterada), walkin_pool_test unit 12/12 PASS. Frontend: lint + check + build limpos. Passo 14 executado 2026-06-12: firebase firestore:delete eventos -r --force --project test (test-evinha confirmado via .firebaserc; prod intocado). EvalReport promovido de PARTIAL PASS para PASS. Pronto para arquivar (aguardando sinal da dona)."
+}

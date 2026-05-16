@@ -1,0 +1,164 @@
+name: PR Preview
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+
+concurrency:
+  group: preview-pr-${{ github.event.number }}
+  cancel-in-progress: true
+
+jobs:
+  archive-gate:
+    name: Archive gate
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Compute merge-base
+        run: |
+          MERGE_BASE=$(git merge-base ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }})
+          echo "MERGE_BASE=$MERGE_BASE" >> $GITHUB_ENV
+
+      - name: Run archive gate
+        run: node .claude/hooks/spec-archive-gate-range.mjs --base $MERGE_BASE --head ${{ github.event.pull_request.head.sha }}
+
+  backend:
+    name: Backend
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: backend/go.sum
+
+      - name: Go vet
+        run: go vet ./...
+        working-directory: backend
+
+      - name: Go build
+        run: go build ./...
+        working-directory: backend
+
+      - name: Go test
+        run: go test ./...
+        working-directory: backend
+
+  frontend:
+    name: Frontend
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Lint
+        run: npm run lint
+        working-directory: frontend
+
+      - name: Svelte check
+        run: npm run check
+        working-directory: frontend
+
+      - name: Test
+        run: npm test
+        working-directory: frontend
+
+  build:
+    name: Build frontend (dev)
+    if: github.event.action != 'closed'
+    needs: [archive-gate, backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Build
+        run: npx vite build --mode development
+        working-directory: frontend
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend/build
+
+  preview:
+    name: Deploy preview channel
+    if: github.event.action != 'closed'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend/build
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.DEPLOY_SA_KEY }}
+
+      - name: Deploy Firestore rules and indexes
+        run: |
+          npm install -g firebase-tools@15.10.0
+          firebase deploy --only firestore:rules,firestore:indexes --project ${{ vars.FIREBASE_PROJECT_ID }}
+
+      - name: Deploy to Firebase Hosting preview channel
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.DEPLOY_SA_KEY }}
+          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
+          channelId: pr-${{ github.event.number }}
+
+  cleanup:
+    name: Remove preview channel
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    environment: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.DEPLOY_SA_KEY }}
+
+      - name: Delete Firebase Hosting preview channel
+        run: |
+          npm install -g firebase-tools@15.10.0
+          firebase hosting:channel:delete pr-${{ github.event.number }} --project ${{ vars.FIREBASE_PROJECT_ID }} --force

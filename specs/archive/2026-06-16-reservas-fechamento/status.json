@@ -1,0 +1,9 @@
+{
+  "feature": "reservas-fechamento",
+  "status": "complete",
+  "current_step": 20,
+  "total_steps": 20,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+  "errors": [],
+  "notes": "Validado sob emulador ativo: backend vet limpo + 90 TestIntegration_* PASS (0 SKIP), incl. Gate_CapacidadeEsgotada (gate de capacidade preservado). Frontend: svelte-check 0 erros, build ok, vitest 280/280 (7 novos de VagasRestantes). e2e: 42/43 PASS incl. reservas vagas (lista+form). Falha remanescente divisao.test.ts:187 é PRE-EXISTENTE no develop (clica botão 'Dividir' inexistente na lista de reservas — split e operacao do Caixa; falha confirmada no baseline via git stash, independente desta mordida). Regressao transitoria do caixa.test.ts (revogar) diagnosticada e corrigida: o Passo 15 rodou 'prettier --write src/**/*.svelte' repo-wide e o prettier quebrou 'Revogar {metodo} {valor}?' do PaymentList.svelte em duas linhas, alterando o whitespace renderizado e o match do teste. Fix: revertidos ao HEAD os 14 arquivos so-formatados-por-prettier fora da feature (PaymentList incl.); mantida formatacao so dos arquivos da feature. Lint repo-wide (prettier --check) segue com debito PRE-EXISTENTE nesses 14 arquivos nao-tocados (mesma situacao aceita em AD-035) — corrigir via prettier --write . em follow-up separado."
+}

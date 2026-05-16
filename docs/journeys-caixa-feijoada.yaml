@@ -1,0 +1,679 @@
+persona: Caixa da Feijoada
+arquivos_lidos:
+  - docs/user-personas.md
+  - docs/business-rules/README.md
+  - docs/business-rules/auth.md
+  - docs/business-rules/controle-de-acesso.md
+  - docs/business-rules/almoco-fraterno/eventos.md
+  - docs/business-rules/almoco-fraterno/reservas.md
+  - docs/business-rules/almoco-fraterno/produtos.md
+  - docs/business-rules/almoco-fraterno/caixa.md
+
+resumo_persona: >-
+  Voluntário responsável pelo controle financeiro durante o evento da Feijoada. Opera
+  em um computador desktop com monitor amplo. É o equivalente digital da planilha Google
+  Sheets atual — processa check-ins, pagamentos e walk-ins em tempo real. Tem permissão
+  para forçar reservas além da capacidade e com reservations_open = false, e pode criar
+  o evento mensal. Papel técnico roles.almoco = "membro".
+
+resumo_regras:
+  - "Tabela compacta com uma linha por reserva; suporta busca por nome, filtros de status e ordenação por coluna (BR-ALM-CXA-005, BR-ALM-CXA-006)"
+  - "Caixa pode forçar reservas mesmo com remaining = 0 ou reservations_open = false — UI avisa mas API aceita (BR-ALM-RSV-008, BR-ALM-EVT-014)"
+  - "Divisão de reserva em duas para grupos que chegam em ondas; interface de duas colunas com distribuição automática de pagamentos (BR-ALM-RSV-019 a BR-ALM-RSV-022)"
+  - "Pagamentos em dinheiro, Square e e-transfer; múltiplos pagamentos por reserva; pagamento parcial suportado (BR-ALM-RSV-011, BR-ALM-RSV-012)"
+  - "Fundo de caixa inicial e final com ContaDenominacoes canadenses; diferença calculada automaticamente (BR-ALM-CXA-012 a BR-ALM-CXA-016)"
+  - "Folha de preparo de takeout para impressão — lista pedidos takeout com cabeçalho de totais por tipo (BR-ALM-CXA-007 a BR-ALM-CXA-011)"
+  - "Comunicação em tempo real com a cozinha via Firestore onSnapshot — pools e remaining sincronizados (BR-ALM-CXA-001, BR-ALM-CXA-002)"
+  - "Evento não tem estado terminal bloqueado — caixa permanece aberto para retiradas de takeout pós-evento (BR-ALM-EVT-024)"
+
+houve_lacunas_bloqueantes: false
+total_jornadas: 24
+
+jornadas:
+  - id: J01
+    nome: Buscar convidado por nome na tabela
+    job_to_be_done: Localizar rapidamente a reserva de um convidado que chegou ao evento
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.almoco = membro
+      - Evento com reservas cadastradas
+    pos_condicoes:
+      - Reserva do convidado encontrada e visível na tabela
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-006 — busca por nome filtra linhas em tempo real; limpa filtros de status ativos"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Digita parte do nome do convidado no campo de busca
+        expectativa: Tabela filtra em tempo real mostrando apenas reservas com nomes correspondentes
+        feature_necessaria: Campo de busca por nome com filtragem em tempo real da tabela
+
+  - id: J02
+    nome: Registrar check-in de convidado com reserva
+    job_to_be_done: Confirmar a chegada física do convidado ao evento
+    tipo: happy_path
+    pre_condicoes:
+      - Reserva encontrada na tabela com checked_in_at = null
+    pos_condicoes:
+      - checked_in_at preenchido com timestamp atual; checkbox Chegou? marcado na tabela
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-013 — checked_in_at registra timestamp de chegada física"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-CXA-005 — tabela exibe checkbox Chegou? refletindo checked_in_at != null"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Busca o convidado pelo nome e localiza a reserva
+        expectativa: Linha da reserva exibida com checkbox Chegou? desmarcado
+        feature_necessaria: Tabela de reservas com coluna de check-in
+      - passo: 2
+        acao_do_usuario: Marca o checkbox Chegou? da reserva
+        expectativa: checked_in_at atualizado; checkbox marcado; linha pode receber indicador visual de presente
+        feature_necessaria: Ação inline de check-in na tabela com atualização de checked_in_at
+
+  - id: J03
+    nome: Desfazer check-in marcado por engano
+    job_to_be_done: Reverter a chegada registrada para convidado errado
+    tipo: edge_case
+    pre_condicoes:
+      - Reserva com checked_in_at preenchido por engano
+    pos_condicoes:
+      - checked_in_at = null; checkbox desmarcado
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-014 — check-in pode ser desfeito limpando checked_in_at para null"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Desmarca o checkbox Chegou? da reserva
+        expectativa: checked_in_at limpo para null; reserva volta ao estado de não chegou
+        feature_necessaria: Toggle reversível de check-in na tabela
+
+  - id: J04
+    nome: Registrar pagamento simples em dinheiro
+    job_to_be_done: Registrar pagamento integral da reserva em espécie
+    tipo: happy_path
+    pre_condicoes:
+      - Reserva existe com A pagar > 0
+    pos_condicoes:
+      - Pagamento registrado em dinheiro; A pagar zerado ou reduzido
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-009 — A pagar = Σ itens + Σ produtos + extra_charge - Σ pagamentos"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-011 — método dinheiro aceito"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre a reserva e aciona registrar pagamento
+        expectativa: Formulário de pagamento exibe A pagar atual e campos para valor e método
+        feature_necessaria: Formulário de pagamento inline ou em modal com A pagar calculado
+      - passo: 2
+        acao_do_usuario: Informa valor e seleciona método dinheiro; confirma
+        expectativa: Pagamento adicionado à lista; A pagar atualizado; indicador de dinheiro exibido na linha
+        feature_necessaria: API de registro de pagamento com atualização do A pagar
+
+  - id: J05
+    nome: Registrar pagamento em Square
+    job_to_be_done: Registrar pagamento realizado com cartão via leitor Square
+    tipo: happy_path
+    pre_condicoes:
+      - Reserva com A pagar > 0
+    pos_condicoes:
+      - Pagamento registrado com método = square
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-011 — método square aceito"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Seleciona método square no formulário de pagamento e informa o valor
+        expectativa: Pagamento registrado; indicador de Square na linha da tabela
+        feature_necessaria: Seleção de método square no formulário de pagamento
+
+  - id: J06
+    nome: Registrar pagamento em e-transfer
+    job_to_be_done: Registrar pagamento eletrônico via Interac e-transfer
+    tipo: happy_path
+    pre_condicoes:
+      - Reserva com A pagar > 0
+    pos_condicoes:
+      - Pagamento registrado com método = etransfer
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-011 — método etransfer aceito"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Seleciona método etransfer e informa o valor
+        expectativa: Pagamento registrado; indicador de e-transfer na linha da tabela
+        feature_necessaria: Seleção de método etransfer no formulário de pagamento
+
+  - id: J07
+    nome: Registrar pagamento parcial misto (múltiplos métodos)
+    job_to_be_done: Registrar pagamento em que convidado usou parte em dinheiro e parte em Square
+    tipo: happy_path
+    pre_condicoes:
+      - Reserva com A pagar > 0
+    pos_condicoes:
+      - Dois eventos de pagamento registrados; A pagar reduzido pela soma dos dois
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-012 — múltiplos pagamentos por reserva; um evento pode registrar valores em mais de um método"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-010 — A pagar pode ser quitado em múltiplos eventos ao longo do dia"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre formulário de pagamento e registra valor em dinheiro
+        expectativa: Pagamento parcial registrado; A pagar reduzido mas não zerado
+        feature_necessaria: Suporte a pagamento parcial com A pagar atualizado após cada evento
+      - passo: 2
+        acao_do_usuario: Registra segundo pagamento em Square para cobrir o restante
+        expectativa: A pagar zerado ou indicador de quitado exibido; dois eventos de pagamento visíveis
+        feature_necessaria: Múltiplos eventos de pagamento por reserva com acumulação no A pagar
+
+  - id: J08
+    nome: Adicionar bebida a reserva existente
+    job_to_be_done: Incluir bebida pedida pelo convidado na conta da reserva
+    tipo: happy_path
+    pre_condicoes:
+      - Reserva existe (com ou sem check-in)
+      - Produto bebida com remaining = -1 (ilimitado) disponível
+    pos_condicoes:
+      - ProductItem adicionado à reserva; snapshot de nome e preço salvo no item
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-023 — itens podem ser adicionados a qualquer momento, antes e depois do check-in"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-PRD-008 — nome e preço do produto copiados como snapshot no ProductItem"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+      - regra: "BR-ALM-PRD-005 — remaining decrementado; remaining = -1 (ilimitado) não é decrementado"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o painel de adição de produtos na reserva
+        expectativa: Lista de bebidas disponíveis exibida; sem limite de estoque para bebidas ilimitadas
+        feature_necessaria: Painel de adição de produtos à reserva com lista de produtos do evento
+      - passo: 2
+        acao_do_usuario: Seleciona a bebida e quantidade; confirma
+        expectativa: ProductItem adicionado; A pagar atualizado; snapshot de nome e preço salvo
+        feature_necessaria: API de adição de ProductItem com snapshot de auditoria e atualização do A pagar
+
+  - id: J09
+    nome: Adicionar sobremesa a reserva existente
+    job_to_be_done: Incluir sobremesa na conta da reserva com controle de estoque
+    tipo: happy_path
+    pre_condicoes:
+      - Reserva existe
+      - Produto sobremesa com remaining > 0 disponível
+    pos_condicoes:
+      - ProductItem adicionado; remaining do produto decrementado
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-PRD-005 — remaining decrementado em quantidade em transação Firestore"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+      - regra: "BR-ALM-PRD-006 — API rejeita adição quando remaining = 0"
+        arquivo_origem: docs/business-rules/almoco-fraterno/produtos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Seleciona a sobremesa e quantidade na reserva
+        expectativa: Sobremesa com remaining > 0 disponível; a sem estoque (remaining = 0) desabilitada
+        feature_necessaria: Controle de estoque visual para sobremesas no painel de produtos
+      - passo: 2
+        acao_do_usuario: Confirma a adição
+        expectativa: ProductItem adicionado; remaining decrementado em transação; A pagar atualizado
+        feature_necessaria: API de adição de ProductItem com decremento transacional de remaining
+
+  - id: J10
+    nome: Adicionar acréscimo avulso a reserva
+    job_to_be_done: Registrar cobrança extra não coberta por itens de prato ou produtos
+    tipo: happy_path
+    pre_condicoes:
+      - Reserva existe
+    pos_condicoes:
+      - extra_charge adicionado à reserva; A pagar atualizado
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-001 — extra_charge é campo opcional da reserva"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-009 — extra_charge incluído no cálculo do A pagar"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa opção de acréscimo avulso na reserva e informa o valor
+        expectativa: extra_charge salvo; A pagar atualizado incluindo o acréscimo
+        feature_necessaria: Campo ou ação de acréscimo avulso (extra_charge) na reserva com atualização do A pagar
+
+  - id: J11
+    nome: Criar reserva walk-in sem reserva prévia
+    job_to_be_done: Registrar convidado que chegou ao evento sem ter feito reserva antecipada
+    tipo: happy_path
+    pre_condicoes:
+      - Evento ativo
+      - Convidado chegou sem reserva prévia
+    pos_condicoes:
+      - Reserva walk-in criada; remaining decrementado
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-002 — contato não obrigatório para reservas walk-in"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Clica em Nova reserva / Walk-in na tabela do caixa
+        expectativa: Formulário simplificado de reserva abre com campos de nome, itens e modo
+        feature_necessaria: Ação de criar reserva walk-in acessível na tabela do caixa
+      - passo: 2
+        acao_do_usuario: Preenche nome e seleciona itens; confirma
+        expectativa: Reserva criada; check-in pode ser imediato; remaining decrementado
+        feature_necessaria: Criação rápida de reserva walk-in pelo caixa com validação de capacidade
+
+  - id: J12
+    nome: Forçar reserva com capacidade de carne esgotada
+    job_to_be_done: Criar reserva para convidado de carne quando meat_remaining = 0
+    tipo: edge_case
+    pre_condicoes:
+      - meat_remaining = 0
+      - Caixa decide aceitar o convidado mesmo assim
+    pos_condicoes:
+      - Reserva criada; meat_remaining decrementado para valor negativo; excesso sinalizado na tabela
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-008 — caixa pode forçar reserva com remaining = 0; contador vai negativo"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-EVT-010 — UI exibe aviso mas API aceita"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Tenta criar reserva de carne com capacity esgotada
+        expectativa: UI exibe aviso de capacidade esgotada com opção de forçar a criação
+        feature_necessaria: Aviso de capacidade esgotada com opção de override para o caixa
+      - passo: 2
+        acao_do_usuario: Confirma a criação forçada
+        expectativa: Reserva criada; meat_remaining negativo; indicador visual de excesso na tabela
+        feature_necessaria: API de criação forçada de reserva com contador negativo e sinalização visual
+
+  - id: J13
+    nome: Forçar reserva com reservations_open = false
+    job_to_be_done: Criar reserva para convidado que chegou após fechamento oficial das reservas
+    tipo: edge_case
+    pre_condicoes:
+      - reservations_open = false
+    pos_condicoes:
+      - Reserva criada pela visão do caixa apesar do fechamento
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-EVT-014 — caixa pode ignorar reservations_open = false; UI avisa mas API aceita"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Cria nova reserva quando reservations_open = false
+        expectativa: UI exibe aviso de reservas fechadas com opção de forçar; botão de confirmação disponível
+        feature_necessaria: Override de reservations_open para o caixa com aviso informativo
+
+  - id: J14
+    nome: Dividir reserva em duas (grupo chegando em ondas)
+    job_to_be_done: Separar um grupo de uma reserva única em duas reservas distintas
+    tipo: happy_path
+    pre_condicoes:
+      - Reserva existe com ao menos 2 itens
+    pos_condicoes:
+      - Reserva original e nova reserva criadas; itens e pagamentos distribuídos; nova reserva com checked_in_at = timestamp da divisão, original mantém seu checked_in_at inalterado
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-019 — divisão durante o check-in; interface de duas colunas"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-020 — pelo menos um item em cada lado; divisão com tudo de um lado rejeitada"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-021 — pagamentos distribuídos automaticamente pela regra encaixa tudo se couber; apresentada como sugestão editável"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-022 — checked_in_at da nova reserva = timestamp da divisão; original mantém o seu inalterado; nome e contato de cada lado pré-preenchidos com os originais e editáveis"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Aciona a opção de dividir reserva
+        expectativa: Interface de duas colunas exibida com todos os itens da reserva à esquerda e coluna direita vazia
+        feature_necessaria: Interface de divisão de reserva com duas colunas e itens arrastáveis ou checkboxes
+      - passo: 2
+        acao_do_usuario: Distribui itens entre as duas colunas (pelo menos um em cada lado)
+        expectativa: Sistema calcula A pagar de cada reserva em tempo real conforme a distribuição
+        feature_necessaria: Cálculo em tempo real do A pagar de cada reserva durante a divisão
+      - passo: 3
+        acao_do_usuario: Revisa a sugestão de distribuição automática de pagamentos e ajusta se necessário
+        expectativa: Sugestão de pagamentos pela regra encaixa tudo exibida como editável
+        feature_necessaria: Distribuição automática de pagamentos com edição manual disponível
+      - passo: 4
+        acao_do_usuario: Confirma a divisão
+        expectativa: Duas reservas criadas; nova com checked_in_at = timestamp da divisão, original com seu checked_in_at inalterado; itens corretamente distribuídos
+        feature_necessaria: API de divisão de reserva em transação Firestore
+
+  - id: J15
+    nome: Registrar fundo de caixa inicial
+    job_to_be_done: Contar e registrar o dinheiro de troco antes do início do evento
+    tipo: happy_path
+    pre_condicoes:
+      - Evento ativo com fundo_caixa_inicial não registrado
+    pos_condicoes:
+      - fundo_caixa_inicial salvo no evento com total calculado em CAD
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-012 — fundo_caixa_inicial é ContaDenominacoes registrado antes do evento"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+      - regra: "BR-ALM-CXA-013 — campos por denominação canadense: c100, c50, c20, c10, c5, c2, c1, c025, c010, c005"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+      - regra: "BR-ALM-CXA-014 — total calculado como soma ponderada das denominações"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre a seção de fundo de caixa no painel do evento
+        expectativa: Formulário de ContaDenominacoes exibido com campos por denominação canadense
+        feature_necessaria: Formulário de ContaDenominacoes com campos por denominação e cálculo automático de total
+      - passo: 2
+        acao_do_usuario: Preenche a quantidade de cada cédula e moeda física; confirma
+        expectativa: fundo_caixa_inicial salvo; total em CAD calculado e exibido
+        feature_necessaria: API de salvamento de ContaDenominacoes no evento (campo fundo_caixa_inicial)
+
+  - id: J16
+    nome: Registrar contagem final de cédulas e moedas ao encerrar o evento
+    job_to_be_done: Registrar o total de dinheiro físico ao encerrar o dia para calcular a diferença
+    tipo: happy_path
+    pre_condicoes:
+      - Evento ativo; fundo_caixa_inicial já registrado
+    pos_condicoes:
+      - fundo_caixa_final salvo; diferença de caixa calculada e exibida
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-012 — fundo_caixa_final é ContaDenominacoes registrado ao encerramento"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+      - regra: "BR-ALM-CXA-015 — diferença = (fundo_final - fundo_inicial) - Σ pagamentos em dinheiro"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+      - regra: "BR-ALM-CXA-016 — diferença $0,00 indica caixa correto; diferenças não-zero sinalizadas visualmente"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Preenche o formulário de contagem final com as denominações físicas
+        expectativa: Total de fundo_caixa_final calculado em tempo real conforme preenchimento
+        feature_necessaria: Formulário de ContaDenominacoes para fundo_caixa_final com cálculo em tempo real
+      - passo: 2
+        acao_do_usuario: Confirma a contagem final
+        expectativa: fundo_caixa_final salvo; diferença de caixa calculada e exibida com indicador visual (verde = $0,00)
+        feature_necessaria: Cálculo e exibição de diferença de caixa com indicador visual de conformidade
+
+  - id: J17
+    nome: Visualizar diferença de caixa e identificar discrepância
+    job_to_be_done: Reconciliar o dinheiro físico com os pagamentos registrados no sistema
+    tipo: happy_path
+    pre_condicoes:
+      - fundo_caixa_inicial e fundo_caixa_final registrados
+    pos_condicoes:
+      - Diferença de caixa exibida; discrepância sinalizada visualmente se existir
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-015 e BR-ALM-CXA-016 — diferença calculada; $0,00 positivo; não-zero sinalizado"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Visualiza o resumo financeiro do evento
+        expectativa: Diferença de caixa exibida; $0,00 com indicador positivo; diferença diferente de zero com alerta
+        feature_necessaria: Painel de resumo financeiro com cálculo de diferença de caixa e sinalização
+
+  - id: J18
+    nome: Abrir folha de preparo de takeout para impressão
+    job_to_be_done: Imprimir a lista de pedidos de marmita para a cozinha preparar
+    tipo: happy_path
+    pre_condicoes:
+      - Evento com reservas contendo itens takeout
+    pos_condicoes:
+      - Folha de takeout aberta em modo de impressão com totais e tabela por reserva
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-007 — folha lista pedidos takeout; reservas somente presenciais não aparecem"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+      - regra: "BR-ALM-CXA-008 — cabeçalho exibe totais por tipo (Tradicional: X, Simples: Y, Vegana: Z)"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+      - regra: "BR-ALM-CXA-009 — corpo em tabela ordenada por nome; colunas: Nome, Tradicional, Simples, Vegana"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+      - regra: "BR-ALM-CXA-011 — 5 linhas em branco no final para pedidos aceitos no dia; navegação removida ao imprimir"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Clica em Imprimir folha de takeout no painel do evento
+        expectativa: Página de impressão abre com cabeçalho de totais e tabela de reservas takeout
+        feature_necessaria: Rota ou modal de impressão da folha de takeout com estilo de impressão sem navegação
+      - passo: 2
+        acao_do_usuario: Aciona a impressão do navegador
+        expectativa: Folha impressa com cabeçalho de totais, tabela por reserva e 5 linhas em branco no final
+        feature_necessaria: Estilo CSS de impressão que remove navegação e formata a folha corretamente
+
+  - id: J19
+    nome: Filtrar reservas por Não pagos
+    job_to_be_done: Identificar convidados que ainda não pagaram para priorizar a cobrança
+    tipo: happy_path
+    pre_condicoes:
+      - Tabela com reservas variadas (pagas e não pagas)
+    pos_condicoes:
+      - Tabela filtrada mostrando somente reservas com A pagar > 0
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-006 — filtro Não pagos é um dos filtros de status disponíveis"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Clica no filtro Não pagos na barra de filtros
+        expectativa: Tabela filtra para mostrar apenas reservas com A pagar > 0; campo de busca limpo
+        feature_necessaria: Filtro de status Não pagos com limpeza do campo de busca ativo
+
+  - id: J20
+    nome: Filtrar reservas por Não chegaram
+    job_to_be_done: Identificar convidados com reserva que ainda não apareceram ao evento
+    tipo: happy_path
+    pre_condicoes:
+      - Tabela com reservas variadas (chegaram e não chegaram)
+    pos_condicoes:
+      - Tabela filtrada mostrando somente reservas com checked_in_at = null
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-006 — filtro Não chegaram disponível na barra de filtros"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Clica no filtro Não chegaram
+        expectativa: Tabela exibe apenas reservas sem check-in; campo de busca limpo
+        feature_necessaria: Filtro de status Não chegaram
+
+  - id: J21
+    nome: Cancelar reserva sem check-in pela visão do caixa
+    job_to_be_done: Remover reserva de convidado que não compareceu e não será reaproveitada
+    tipo: manutencao
+    pre_condicoes:
+      - Reserva com checked_in_at = null
+      - Evento nos 3 mais recentes (BR-ACL-014)
+    pos_condicoes:
+      - Reserva cancelada; remaining restaurado em transação
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-015 — reservas com check-in não podem ser canceladas"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-017 — cancelamento restaura remaining em transação"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-018 — cancelamento exige confirmação"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Localiza reserva sem check-in e aciona cancelamento
+        expectativa: Diálogo de confirmação exibido
+        feature_necessaria: Ação de cancelamento de reserva na tabela do caixa com confirmação
+      - passo: 2
+        acao_do_usuario: Confirma o cancelamento
+        expectativa: Reserva cancelada; remaining restaurado; linha removida ou marcada como cancelada
+        feature_necessaria: API de cancelamento de reserva com restauração transacional de remaining
+
+  - id: J22
+    nome: Remover item de prato ou produto de reserva
+    job_to_be_done: Ajustar reserva retirando item pedido por engano
+    tipo: manutencao
+    pre_condicoes:
+      - Reserva existe com ao menos um item ou ProductItem
+    pos_condicoes:
+      - Item removido; remaining restaurado; A pagar recalculado
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-025 — ao remover item de prato, remaining restaurado em transação"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-026 — ao remover ProductItem, remaining do produto incrementado se ≥ 0"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o painel de itens da reserva e remove o item desejado
+        expectativa: Item removido; remaining do evento ou produto restaurado; A pagar atualizado
+        feature_necessaria: Ação de remoção de item de prato e ProductItem com atualização transacional de remaining
+
+  - id: J23
+    nome: Criar evento de Almoço Fraterno para o mês
+    job_to_be_done: Configurar o evento mensal para que reservas possam ser abertas
+    tipo: happy_path
+    pre_condicoes:
+      - Nenhum evento existe para o mês em questão
+      - Usuário autenticado com roles.almoco = membro
+    pos_condicoes:
+      - Evento criado com data, capacidades, preços e bebidas padrão herdadas do evento anterior
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-EVT-001 — dois eventos não compartilham o mesmo mês; duplicata rejeitada"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+      - regra: "BR-ALM-EVT-002 — data deve ser hoje ou futura"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+      - regra: "BR-ALM-EVT-003 — preços copiados do evento mais recente; se não existir, informados manualmente"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+      - regra: "BR-ALM-EVT-005 — capacidades padrão: meat_capacity = 90, vegan_capacity = 10"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+      - regra: "BR-ALM-EVT-006 — bebidas copiadas do evento mais recente com remaining = -1"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa a criação de novo evento
+        expectativa: Formulário com data, capacidades e preços; preços pré-preenchidos do evento anterior
+        feature_necessaria: Formulário de criação de evento com herança automática de preços e bebidas
+      - passo: 2
+        acao_do_usuario: Verifica e ajusta preços e capacidades se necessário; confirma
+        expectativa: Evento criado; meat_remaining = meat_capacity; vegan_remaining = vegan_capacity; bebidas copiadas; reservations_open = true
+        feature_necessaria: API de criação de evento com herança de configurações e inicialização de contadores
+
+  - id: J24
+    nome: Ordenar tabela por coluna para análise
+    job_to_be_done: Reorganizar a lista de reservas para facilitar a operação do caixa
+    tipo: happy_path
+    pre_condicoes:
+      - Tabela com reservas exibidas
+    pos_condicoes:
+      - Tabela reordenada pela coluna selecionada
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-CXA-006 — ordenação por coluna não limpa filtro ou busca ativos"
+        arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Clica no cabeçalho de uma coluna da tabela (ex.: A pagar)
+        expectativa: Linhas reordenadas pela coluna clicada; filtros e busca ativos mantidos
+        feature_necessaria: Ordenação por coluna na tabela do caixa sem limpar filtros ativos
+
+features_necessarias_consolidadas:
+  - nome: Tabela de reservas do caixa com busca, filtros e ordenação
+    descricao_funcional: >-
+      Tabela compacta desktop-first com uma linha por reserva; busca por nome em tempo real;
+      filtros de status [Todos, Não pagos, Não chegaram]; ordenação por coluna. Os três modos
+      são mutuamente exclusivos — ativar um limpa o outro.
+    jornadas_afetadas: [J01, J02, J19, J20, J24]
+    criticidade: alta
+    justificativa: Interface central de toda a operação do caixa durante o evento
+
+  - nome: Formulário de pagamento com múltiplos métodos e pagamento parcial
+    descricao_funcional: >-
+      Formulário inline ou modal com campos de valor e método (dinheiro/Square/e-transfer);
+      suporte a múltiplos eventos de pagamento por reserva com acumulação no A pagar.
+    jornadas_afetadas: [J04, J05, J06, J07]
+    criticidade: alta
+    justificativa: Operação mais frequente do caixa durante o evento; suporta os 3 métodos do JASSG
+
+  - nome: Painel de adição de produtos à reserva
+    descricao_funcional: >-
+      Painel com lista de bebidas e sobremesas do evento; controle de estoque visual;
+      adição de ProductItem com snapshot de nome/preço e atualização de remaining.
+    jornadas_afetadas: [J08, J09, J22]
+    criticidade: alta
+    justificativa: Operação frequente durante o evento; integra controle de estoque de sobremesas
+
+  - nome: Interface de divisão de reserva em duas colunas
+    descricao_funcional: >-
+      Tela de divisão com duas colunas para distribuição de itens, cálculo em tempo real
+      do A pagar de cada lado e sugestão editável de distribuição de pagamentos pela regra
+      encaixa tudo se couber.
+    jornadas_afetadas: [J14]
+    criticidade: media
+    justificativa: Requisito BR-ALM-RSV-019 a BR-ALM-RSV-022; necessário para grupos grandes que chegam em ondas
+
+  - nome: Formulário de ContaDenominacoes para fundo de caixa
+    descricao_funcional: >-
+      Formulário com campos por denominação canadense (notas e moedas); cálculo automático
+      do total em CAD; usado para fundo inicial e final.
+    jornadas_afetadas: [J15, J16, J17]
+    criticidade: alta
+    justificativa: Requisito BR-ALM-CXA-012 a BR-ALM-CXA-016; essencial para reconciliação financeira
+
+  - nome: Painel de diferença de caixa com indicador visual
+    descricao_funcional: >-
+      Cálculo de (fundo_final - fundo_inicial) - Σ pagamentos em dinheiro com indicador
+      verde para $0,00 e alerta para diferenças não-zero.
+    jornadas_afetadas: [J16, J17]
+    criticidade: alta
+    justificativa: Requisito BR-ALM-CXA-015 e BR-ALM-CXA-016; ferramenta de controle do tesoureiro
+
+  - nome: Folha de preparo de takeout para impressão
+    descricao_funcional: >-
+      Página de impressão com cabeçalho de totais por tipo, tabela de reservas takeout
+      ordenada por nome e 5 linhas em branco no final; CSS de impressão remove navegação.
+    jornadas_afetadas: [J18]
+    criticidade: alta
+    justificativa: Requisito BR-ALM-CXA-007 a BR-ALM-CXA-011; necessário para operação da cozinha
+
+  - nome: Override de capacidade e reservations_open para o caixa
+    descricao_funcional: >-
+      UI exibe aviso mas mantém botão de confirmação ativo quando capacidade esgotada
+      ou reservas fechadas; API aceita a criação; contador vai negativo com sinalização.
+    jornadas_afetadas: [J12, J13]
+    criticidade: alta
+    justificativa: Diferencial explícito da persona; reflete realidade de voluntários coordenando informalmente
+
+  - nome: Ação inline de check-in reversível na tabela
+    descricao_funcional: >-
+      Checkbox Chegou? por linha da tabela que preenche/limpa checked_in_at;
+      toggle reversível para desfazer check-in.
+    jornadas_afetadas: [J02, J03]
+    criticidade: alta
+    justificativa: Operação mais frequente ao longo do evento; deve ser um clique
+
+  - nome: Formulário de criação de evento com herança de preços e bebidas
+    descricao_funcional: >-
+      Formulário com data, capacidades editáveis e preços pré-preenchidos do evento anterior;
+      criação valida unicidade de (ano, mês) e inicializa remaining e bebidas.
+    jornadas_afetadas: [J23]
+    criticidade: alta
+    justificativa: Sem o evento criado, nenhuma reserva pode ser feita; operação mensal crítica
+
+  - nome: Comunicação em tempo real com a cozinha via Firestore onSnapshot
+    descricao_funcional: >-
+      Listener onSnapshot nos campos do evento (pools de walk-in, remaining de produtos)
+      atualiza a tabela do caixa sem reload quando a cozinha altera valores no celular.
+    jornadas_afetadas: [J09, J19, J20]
+    criticidade: alta
+    justificativa: Requisito BR-ALM-CXA-001 e BR-ALM-CXA-002; coordenação cozinha-caixa sem comunicação verbal
+
+inconsistencias_encontradas: []
+
+premissas_assumidas:
+  - id: P01
+    descricao: A tabela do caixa exibe o evento do mês atual por padrão; existe um seletor de evento para acessar eventos anteriores dentro da janela de 3 meses
+    impacto: J01, J02, J23
+    pergunta_relacionada: V01
+  - id: P02
+    descricao: O formulário de pagamento é acessado clicando na linha da reserva na tabela, abrindo um painel ou modal; não é um campo editável diretamente na linha
+    impacto: J04, J05, J06, J07
+    pergunta_relacionada: V02
+  - id: P03
+    descricao: "A divisão de reserva é acessível a qualquer momento (não apenas no momento do check-in), desde que a reserva tenha substância suficiente para dois lados efetivos: units≥2 (soma de todas as quantidades de itens), ou 1 item com quantidade=1 e extraCharge>0, ou extraCharge≥2 (sem itens). Estrutura e interface resolvidas por RSV-019/RSV-020 na feature caixa-divisao; comportamento checkInNova (checked_in_at da nova = timestamp da divisão, BR-RSV-022, AD-029) resolvido pela feature caixa-split."
+    impacto: J14
+    pergunta_relacionada: V03
+    resolvida_por: caixa-divisao, caixa-split
+  - id: P04
+    descricao: O formulário de ContaDenominacoes do fundo de caixa está em uma seção dedicada do painel do evento, não integrado à tabela de reservas
+    impacto: J15, J16, J17
+    pergunta_relacionada: V04
+  - id: P05
+    descricao: O caixa pode criar reservas walk-in diretamente da tabela sem precisar acessar uma tela separada; existe um botão Nova reserva visível na tabela
+    impacto: J11
+    pergunta_relacionada: V05
+
+proximos_passos:
+  - "Tabela de reservas com busca, filtros e ordenação (J01, J19, J20) — interface central; prioridade máxima"
+  - "Ação de check-in reversível e pagamento multi-método (J02, J04 a J07) — operações mais frequentes durante o evento"
+  - "Formulário de criação de evento com herança de preços (J23) — sem isso o ciclo mensal não começa"
+  - "Folha de preparo de takeout para impressão (J18) — necessária na véspera do evento"
+  - "Formulário de ContaDenominacoes e diferença de caixa (J15 a J17) — ferramenta de reconciliação pós-evento"

@@ -1,0 +1,53 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm *)",
+      "Bash(npx *)",
+      "Bash(firebase *)",
+      "Bash(java *)",
+      "Bash(curl -s *)",
+      "PowerShell",
+      "Bash(mise *)",
+      "Bash(just *)",
+      "Bash(gh *)",
+      "Bash(gcloud *)",
+      "Bash(netstat -ano)",
+      "Bash(findstr *)",
+      "Bash(where.exe *)",
+      "Bash(node *)",
+      "Bash(go build *)",
+      "Bash(go run *)",
+      "Bash(go test *)",
+      "Bash(go vet *)",
+      "Bash(FIRESTORE_EMULATOR_HOST=* go test *)",
+      "Bash(which *)",
+      "Bash(tail *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/spec-archive-gate.mjs"
+          },
+          {
+            "type": "command",
+            "command": "node .claude/hooks/emulator-guard.mjs"
+          }
+        ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/spec-archive-gate.mjs"
+          }
+        ]
+      }
+    ]
+  }
+}

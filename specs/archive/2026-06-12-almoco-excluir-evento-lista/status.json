@@ -1,0 +1,8 @@
+{
+  "feature": "almoco-excluir-evento-lista",
+  "status": "complete",
+  "current_step": 4,
+  "total_steps": 4,
+  "completed_steps": [1, 2, 3, 4],
+  "errors": []
+}

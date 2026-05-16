@@ -1,0 +1,503 @@
+# ATENÇÃO: documento desatualizado — descreve o modelo pré-AD-027 (mode/adults/children, preco_presencial/2).
+# O modelo atual usa (type, categoria, quantidade) com preços independentes por categoria (AD-027, AD-028).
+# Fonte canônica: docs/business-rules/almoco-fraterno/. Não implementar com base neste arquivo sem verificar.
+
+persona: Reservador da Feijoada
+arquivos_lidos:
+  - docs/user-personas.md
+  - docs/business-rules/README.md
+  - docs/business-rules/auth.md
+  - docs/business-rules/controle-de-acesso.md
+  - docs/business-rules/almoco-fraterno/eventos.md
+  - docs/business-rules/almoco-fraterno/reservas.md
+  - docs/business-rules/almoco-fraterno/produtos.md
+  - docs/business-rules/almoco-fraterno/caixa.md
+
+resumo_persona: >-
+  Membro do centro que faz reservas antecipadas de pratos da Feijoada para si ou
+  para a sua família. Opera via celular (mobile-first) entre a criação do evento e
+  o fechamento das reservas. Papel técnico roles.almoco = "membro". Não pode registrar
+  pagamentos, gerenciar produtos ou forçar reservas além da capacidade.
+
+resumo_regras:
+  - "Evento mensal com capacidade de carne (meat) e vegana independentes; remaining = 0 bloqueia novas reservas de carne ou vegana respectivamente (BR-ALM-EVT-007 a BR-ALM-EVT-013)"
+  - "Itens de prato definidos por (type, mode, adults, children, notes); combinação (type, mode) única por reserva (BR-ALM-RSV-003, BR-ALM-RSV-004)"
+  - "Meia-entrada (children > 0) é exclusivamente presencial (mode = aqui); takeout com children rejeita (BR-ALM-RSV-005, BR-ALM-EVT-023)"
+  - "Reservas com check-in feito não podem ser canceladas; botão de cancelamento não exibido (BR-ALM-RSV-015)"
+  - "reservations_open = false bloqueia o formulário público; caixa pode ignorar este bloqueio (BR-ALM-EVT-014)"
+  - "Preços dependem do modo — presencial adulto, presencial criança (metade), takeout-completa e takeout-só-pote (BR-ALM-EVT-021)"
+  - "Tipo de prato (tradicional, simples, vegana) não influencia o preço (BR-ALM-EVT-022)"
+  - "Cancelamento restaura remaining do evento em transação; exige diálogo de confirmação (BR-ALM-RSV-017, BR-ALM-RSV-018)"
+  - "Meses de junho, julho e dezembro nunca têm feijoada; agosto pode ou não ter — evento só aparece na lista se criado explicitamente pelo Admin"
+  - "Não há conceito de propriedade de reserva por reservador — qualquer membro com roles.almoco pode visualizar, editar ou cancelar qualquer reserva aberta; o nome na reserva representa a pessoa externa ao JASSG"
+
+houve_lacunas_bloqueantes: false
+total_jornadas: 16
+
+jornadas:
+  - id: J01
+    nome: Criar reserva presencial para adulto
+    job_to_be_done: Garantir prato da Feijoada para comparecer ao evento
+    tipo: happy_path
+    pre_condicoes:
+      - Existe ao menos um evento com reservations_open = true disponível na lista (mês com feijoada confirmada)
+      - meat_remaining > 0 (para pratos de carne) ou vegan_remaining > 0 (para vegana)
+      - Usuário autenticado com roles.almoco = membro
+    pos_condicoes:
+      - Reserva criada com 1 item presencial adulto; meat_remaining ou vegan_remaining decrementado
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-003 — item de prato com type, mode = aqui, adults = 1, children = 0"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-EVT-008 — remaining atualizado em transação Firestore ao criar reserva"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa o módulo Almoço Fraterno
+        expectativa: Lista de eventos disponíveis exibida; meses sem feijoada não aparecem na lista
+        feature_necessaria: Tela de listagem de eventos da Feijoada com eventos disponíveis para reserva
+      - passo: 2
+        acao_do_usuario: Seleciona o evento desejado
+        expectativa: Formulário de reserva abre com data do evento, capacidade disponível por tipo (carne e vegana) e preços
+        feature_necessaria: Formulário público de reserva com dados do evento selecionado e indicadores de capacidade
+      - passo: 3
+        acao_do_usuario: Preenche o nome do convidado e número de contato (opcional)
+        expectativa: Campos de nome e contato disponíveis; contato não obrigatório
+        feature_necessaria: Campos de nome e contato no formulário de reserva
+      - passo: 4
+        acao_do_usuario: Seleciona tipo de prato (ex.: tradicional), modo presencial e quantidade de adultos = 1
+        expectativa: Item adicionado ao carrinho; preço calculado como evento.preco_presencial × 1
+        feature_necessaria: Seletor de tipo de prato, modo de consumo e quantidades (adultos/crianças)
+      - passo: 5
+        acao_do_usuario: Confirma a reserva
+        expectativa: Reserva criada; confirmação visual exibida; meat_remaining decrementado
+        feature_necessaria: API de criação de reserva com atualização transacional de remaining
+
+  - id: J02
+    nome: Criar reserva presencial com meia-entrada (criança)
+    job_to_be_done: Reservar prato presencial para criança a preço reduzido
+    tipo: happy_path
+    pre_condicoes:
+      - Evento com reservations_open = true e capacidade de carne ou vegana disponível
+    pos_condicoes:
+      - Reserva criada com item presencial incluindo children > 0; preço = evento.preco_presencial / 2 × children
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-005 — children > 0 somente para mode = aqui"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-EVT-021 — presencial criança = preco_presencial / 2"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+      - regra: "BR-ALM-EVT-023 — meia-entrada exclusivamente presencial"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Seleciona modo presencial e adiciona quantidade de crianças
+        expectativa: Campo de crianças habilitado somente para mode = aqui; preço exibido como metade do presencial adulto
+        feature_necessaria: Campo de meia-entrada condicional a modo presencial com cálculo de preço
+      - passo: 2
+        acao_do_usuario: Confirma a reserva
+        expectativa: Reserva criada; remaining decrementado incluindo crianças; confirmação exibida
+        feature_necessaria: Cálculo de remaining que inclui (adults + children) por tipo
+
+  - id: J03
+    nome: Criar reserva takeout completa
+    job_to_be_done: Reservar marmita completa para retirada no dia do evento
+    tipo: happy_path
+    pre_condicoes:
+      - Evento com reservations_open = true e capacidade disponível
+    pos_condicoes:
+      - Reserva criada com item mode = takeout-completa; preço = evento.preco_takeout_completa
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-003 — mode = takeout-completa; children deve ser 0"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-EVT-021 — takeout completa usa preco_takeout_completa"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Seleciona modo takeout-completa e tipo de prato
+        expectativa: Campo de crianças desabilitado (meia-entrada não aplicável em takeout); preço correto exibido
+        feature_necessaria: Seletor de modo com desabilitação de meia-entrada para modos takeout
+      - passo: 2
+        acao_do_usuario: Opcionalmente adiciona nota (ex.: sem arroz) e confirma
+        expectativa: Reserva criada; nota salva em item.notes; confirmação exibida
+        feature_necessaria: Campo de nota opcional por item de prato (relevante para takeout-completa)
+
+  - id: J04
+    nome: Criar reserva takeout só pote
+    job_to_be_done: Reservar apenas o pote da feijoada sem os acompanhamentos
+    tipo: happy_path
+    pre_condicoes:
+      - Evento com reservations_open = true e capacidade disponível
+    pos_condicoes:
+      - Reserva criada com item mode = takeout-só-pote; preço = evento.preco_takeout_so_pote
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-003 — mode = takeout-só-pote; children deve ser 0"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-EVT-021 — takeout só pote usa preco_takeout_so_pote"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Seleciona modo takeout-só-pote e tipo de prato
+        expectativa: Preço correto exibido (preco_takeout_so_pote); campo de crianças desabilitado
+        feature_necessaria: Seleção de modo takeout-só-pote com preço do evento
+      - passo: 2
+        acao_do_usuario: Confirma a reserva
+        expectativa: Reserva criada; confirmação visual exibida
+        feature_necessaria: API de criação de reserva com modo takeout-só-pote
+
+  - id: J05
+    nome: Criar reserva com múltiplos itens diferentes
+    job_to_be_done: Reservar pratos diferentes para membros de uma família ou grupo
+    tipo: happy_path
+    pre_condicoes:
+      - Evento com reservations_open = true e capacidade disponível
+    pos_condicoes:
+      - Reserva criada com múltiplos itens com combinações (type, mode) distintas
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-004 — combinação (type, mode) deve ser única na lista de itens"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Adiciona primeiro item (ex.: 2 adultos presencial tradicional)
+        expectativa: Item adicionado; reserva ainda não enviada
+        feature_necessaria: Formulário de múltiplos itens (carrinho de reserva)
+      - passo: 2
+        acao_do_usuario: Adiciona segundo item (ex.: 1 takeout vegana)
+        expectativa: Segundo item adicionado; combinação (vegana, takeout) distinta da primeira — aceita
+        feature_necessaria: Validação de unicidade (type, mode) por item no carrinho
+      - passo: 3
+        acao_do_usuario: Confirma a reserva com todos os itens
+        expectativa: Reserva criada com 2 itens; remaining de carne e vegana decrementados conforme os itens
+        feature_necessaria: Criação de reserva com múltiplos itens e atualização de remaining por tipo
+
+  - id: J06
+    nome: Verificar disponibilidade antes de reservar
+    job_to_be_done: Confirmar se ainda há vagas antes de preencher o formulário
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário acessa o formulário de reserva
+    pos_condicoes:
+      - Usuário tem informação atualizada de vagas disponíveis por tipo
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-EVT-007 — meat_remaining e vegan_remaining são contadores denormalizados atualizados em transação"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+      - regra: "BR-ALM-EVT-009 — meat_remaining conta pratos com type ∈ {tradicional, simples}; vegan_remaining conta vegana"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa o módulo e seleciona o evento na lista de eventos disponíveis
+        expectativa: Formulário de reserva do evento selecionado exibe indicadores de vagas disponíveis para carne e vegana no topo
+        feature_necessaria: Exibição de capacidade disponível (meat_remaining e vegan_remaining) no formulário de reserva
+
+  - id: J07
+    nome: Cancelar reserva antes do check-in
+    job_to_be_done: Remover reserva de convidado que não vai comparecer ao evento
+    tipo: manutencao
+    pre_condicoes:
+      - Reserva existe com checked_in_at = null
+      - Evento ainda nos 3 mais recentes (janela de edição BR-ACL-014)
+    pos_condicoes:
+      - Reserva cancelada; meat_remaining e vegan_remaining restaurados em transação
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-015 — reservas com check-in não podem ser canceladas; botão não exibido"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-017 — cancelamento restaura remaining do evento e de produtos em transação"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-RSV-018 — cancelamento exige diálogo de confirmação"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa a reserva e clica em cancelar
+        expectativa: Diálogo de confirmação exibido com resumo da reserva
+        feature_necessaria: Botão de cancelamento acessível na reserva sem check-in e diálogo de confirmação
+      - passo: 2
+        acao_do_usuario: Confirma o cancelamento
+        expectativa: Reserva cancelada; remaining restaurado; confirmação exibida
+        feature_necessaria: API de cancelamento de reserva com restauração transacional de remaining
+
+  - id: J08
+    nome: Onboarding via link compartilhado
+    job_to_be_done: Fazer reserva pela primeira vez ao receber link pelo WhatsApp ou e-mail
+    tipo: onboarding
+    pre_condicoes:
+      - Usuário recebeu link para o formulário de reserva
+      - Pode ou não ter conta no sistema
+    pos_condicoes:
+      - Usuário autenticado (via Google OAuth) e reserva criada com sucesso
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AUTH-001 — login exclusivamente via Google OAuth"
+        arquivo_origem: docs/business-rules/auth.md
+      - regra: "BR-AUTH-003 — rota protegida preserva destino em ?redirect= e redireciona para login"
+        arquivo_origem: docs/business-rules/auth.md
+      - regra: "BR-ACL-005 — roles.almoco = membro concede acesso ao módulo Almoço"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Clica no link compartilhado
+        expectativa: Se não autenticado, redireciona para login Google com ?redirect= preservado; se já tem roles.almoco, vai direto para o formulário
+        feature_necessaria: Proteção de rota com preservação de destino e redirecionamento pós-login
+      - passo: 2
+        acao_do_usuario: Conclui o Google OAuth
+        expectativa: Redirecionado para o formulário de reserva; se novo usuário sem roles, cai na tela de espera
+        feature_necessaria: Fluxo de login Google OAuth com retorno ao destino original
+      - passo: 3
+        acao_do_usuario: Preenche e confirma a reserva
+        expectativa: Reserva criada; confirmação visual exibida no celular
+        feature_necessaria: Formulário de reserva mobile-first com confirmação visual acessível
+
+  - id: J09
+    nome: Tentativa de criar reserva com capacidade de carne esgotada
+    job_to_be_done: Reservar prato de carne quando meat_remaining = 0
+    tipo: edge_case
+    pre_condicoes:
+      - Evento com meat_remaining = 0
+      - Usuário não é caixa (sem override)
+    pos_condicoes:
+      - Criação bloqueada pela API; usuário informado sobre esgotamento de carne
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-EVT-012 — quando meat_remaining = 0, API rejeita novas reservas com pratos de carne"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Tenta selecionar tipo tradicional ou simples no formulário
+        expectativa: Tipos de carne aparecem desabilitados ou com indicador de esgotamento; formulário avisa
+        feature_necessaria: Indicador de esgotamento de carne no formulário de reserva com desabilitação de tipos
+      - passo: 2
+        acao_do_usuario: Tenta submeter mesmo assim
+        expectativa: API rejeita; mensagem de erro informa que vagas de carne estão esgotadas
+        feature_necessaria: Tratamento de erro de capacidade esgotada no formulário de reserva
+
+  - id: J10
+    nome: Tentativa de criar reserva com capacidade vegana esgotada
+    job_to_be_done: Reservar vegana quando vegan_remaining = 0
+    tipo: edge_case
+    pre_condicoes:
+      - Evento com vegan_remaining = 0
+    pos_condicoes:
+      - Criação bloqueada pela API; tipo vegana desabilitado no formulário
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-EVT-013 — vegan_remaining = 0 rejeita novas reservas veganas; fechamento vegana independente da carne"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Tenta selecionar tipo vegana no formulário
+        expectativa: Tipo vegana desabilitado com indicador de esgotamento; carne ainda disponível
+        feature_necessaria: Indicador de esgotamento de vegana independente do estado da carne
+
+  - id: J11
+    nome: Tentativa de criar reserva com reservations_open = false
+    job_to_be_done: Tentar reservar após fechamento das reservas
+    tipo: edge_case
+    pre_condicoes:
+      - Evento com reservations_open = false
+    pos_condicoes:
+      - Formulário público bloqueado; usuário informado que reservas estão fechadas
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-EVT-014 — quando reservations_open = false, formulário público rejeita novas reservas"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa o formulário de reserva
+        expectativa: Formulário exibe mensagem de reservas encerradas; botão de confirmação desabilitado ou tela bloqueada
+        feature_necessaria: Estado de reservas fechadas no formulário público com mensagem clara
+
+  - id: J12
+    nome: Tentativa de criar reserva com meia-entrada em modo takeout
+    job_to_be_done: Tentar adicionar criança a item de marmita takeout
+    tipo: edge_case
+    pre_condicoes:
+      - Usuário está preenchendo um item com mode = takeout
+    pos_condicoes:
+      - Campo de crianças desabilitado para modos takeout; criação com children > 0 bloqueada
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-005 — children deve ser 0 para modos takeout; API rejeita"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+      - regra: "BR-ALM-EVT-023 — meia-entrada exclusivamente presencial"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Seleciona modo takeout e tenta adicionar crianças
+        expectativa: Campo de crianças desabilitado quando modo ≠ aqui; feedback imediato sem precisar submeter
+        feature_necessaria: Validação condicional de campo de crianças por modo de consumo no formulário
+
+  - id: J13
+    nome: Tentativa de criar reserva com combinação (type, mode) duplicada
+    job_to_be_done: Adicionar item com mesma combinação de tipo e modo já existente na reserva
+    tipo: edge_case
+    pre_condicoes:
+      - Reserva já tem item com (type=tradicional, mode=aqui) por exemplo
+    pos_condicoes:
+      - Adição de item duplicado bloqueada; usuário orientado a editar item existente
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-004 — combinação (type, mode) única por reserva; API rejeita duplicatas"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Tenta adicionar segundo item com mesma (type, mode) já na lista
+        expectativa: Formulário bloqueia a adição ou API rejeita com mensagem sugerindo editar o item existente
+        feature_necessaria: Validação de unicidade (type, mode) no carrinho de itens com mensagem de orientação
+
+  - id: J14
+    nome: Tentativa de cancelar reserva após check-in feito
+    job_to_be_done: Cancelar reserva de convidado que já chegou ao evento
+    tipo: edge_case
+    pre_condicoes:
+      - Reserva com checked_in_at != null
+    pos_condicoes:
+      - Botão de cancelamento não exibido; usuário informado que reserva com check-in não pode ser cancelada
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ALM-RSV-015 — reservas com check-in não podem ser canceladas; botão de cancelamento não exibido"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa reserva com check-in realizado
+        expectativa: Botão de cancelamento ausente; indicador de check-in exibido
+        feature_necessaria: Ocultação do botão de cancelamento para reservas com checked_in_at preenchido
+
+  - id: J15
+    nome: Acessar o módulo em mês sem feijoada
+    job_to_be_done: Verificar se há evento disponível para reserva em mês que pode não ter feijoada
+    tipo: edge_case
+    pre_condicoes:
+      - Usuário autenticado com roles.almoco = membro
+      - Mês atual é junho, julho ou dezembro (sempre sem feijoada) ou agosto sem evento confirmado
+    pos_condicoes:
+      - Usuário vê lista de eventos vazia; compreende que não há feijoada neste mês
+    regras_de_negocio_aplicadas:
+      - regra: "Junho, julho e dezembro nunca têm feijoada; agosto é variável — evento só aparece se explicitamente criado pelo Admin"
+        arquivo_origem: docs/business-rules/almoco-fraterno/eventos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa o módulo Almoço Fraterno em mês sem evento confirmado
+        expectativa: Lista de eventos exibe estado vazio com mensagem indicando que não há feijoada disponível para reserva
+        feature_necessaria: Estado vazio da tela de listagem de eventos com mensagem explicativa (sem evento = sem feijoada este mês)
+
+  - id: J16
+    nome: Visualizar lista de reservas do evento e localizar reserva para gerenciar
+    job_to_be_done: Encontrar reserva existente para editar ou cancelar, independente de quem a criou
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.almoco = membro
+      - Evento existe com ao menos uma reserva
+    pos_condicoes:
+      - Usuário localizou a reserva desejada e está pronto para editar ou cancelar
+    regras_de_negocio_aplicadas:
+      - regra: "Qualquer membro com roles.almoco pode visualizar e editar reservas abertas — sem conceito de propriedade por reservador"
+        arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Na tela do evento, acessa a lista de reservas existentes
+        expectativa: Lista de reservas exibida com nome do convidado, tipo, modo, quantidade e status; sem restrição de quem criou
+        feature_necessaria: Lista de reservas do evento acessível a qualquer membro com roles.almoco
+      - passo: 2
+        acao_do_usuario: Busca a reserva pelo nome do convidado
+        expectativa: Reserva localizada; opções de editar e cancelar disponíveis se não há check-in e evento está dentro da janela de edição
+        feature_necessaria: Busca por nome do convidado na lista de reservas do evento
+
+features_necessarias_consolidadas:
+  - nome: Tela de listagem de eventos da Feijoada
+    descricao_funcional: >-
+      Tela inicial do módulo Almoço Fraterno que exibe eventos disponíveis para reserva;
+      eventos inexistentes (meses sem feijoada) simplesmente não aparecem; estado vazio
+      exibe mensagem explicativa.
+    jornadas_afetadas: [J01, J06, J08, J15, J16]
+    criticidade: alta
+    justificativa: Gate de toda a persona; sem esta tela o reservador não consegue iniciar nenhuma reserva
+
+  - nome: Lista de reservas do evento acessível por qualquer membro
+    descricao_funcional: >-
+      Visão das reservas do evento selecionado, com nome do convidado, tipo, modo e status;
+      busca por nome; qualquer membro com roles.almoco pode visualizar, editar ou cancelar;
+      sem filtragem por "minha reserva".
+    jornadas_afetadas: [J07, J16]
+    criticidade: alta
+    justificativa: Ausência de propriedade de reserva exige que qualquer reservador encontre qualquer reserva para gerenciar
+
+  - nome: Formulário público de reserva mobile-first
+    descricao_funcional: >-
+      Formulário otimizado para celular com seleção de tipo de prato, modo de consumo,
+      quantidades (adultos e crianças), nota opcional e campo de nome e contato.
+    jornadas_afetadas: [J01, J02, J03, J04, J05, J06, J07, J08]
+    criticidade: alta
+    justificativa: Core absoluto da persona; toda a operação de reserva acontece aqui
+
+  - nome: Indicadores de capacidade disponível por tipo no formulário
+    descricao_funcional: >-
+      Exibição de meat_remaining e vegan_remaining no formulário, com desabilitação
+      dos tipos esgotados (carne ou vegana de forma independente).
+    jornadas_afetadas: [J06, J09, J10]
+    criticidade: alta
+    justificativa: Previne submissões rejeitadas pela API; experiência crítica em dias de alta demanda
+
+  - nome: Validação condicional de meia-entrada por modo de consumo
+    descricao_funcional: >-
+      Campo de crianças habilitado apenas quando mode = aqui; desabilitado automaticamente
+      para modos takeout; preço de criança calculado como preco_presencial / 2.
+    jornadas_afetadas: [J02, J12]
+    criticidade: alta
+    justificativa: Requisito BR-ALM-RSV-005 e BR-ALM-EVT-023; sem isso criações inválidas chegariam à API
+
+  - nome: Validação de unicidade (type, mode) no carrinho de itens
+    descricao_funcional: >-
+      Bloqueia adição de item com combinação (type, mode) já presente na reserva,
+      com orientação para editar o item existente.
+    jornadas_afetadas: [J05, J13]
+    criticidade: media
+    justificativa: Requisito BR-ALM-RSV-004; previne erro de criação de reserva inválida
+
+  - nome: Estado de reservas fechadas no formulário público
+    descricao_funcional: >-
+      Quando reservations_open = false, formulário exibe mensagem de encerramento
+      e desabilita o botão de confirmação.
+    jornadas_afetadas: [J11]
+    criticidade: alta
+    justificativa: Requisito BR-ALM-EVT-014; bloqueia o público, mas não o caixa
+
+  - nome: Diálogo de confirmação de cancelamento de reserva
+    descricao_funcional: >-
+      Modal com resumo da reserva antes de cancelar; botão de cancelamento oculto
+      para reservas com checked_in_at preenchido.
+    jornadas_afetadas: [J07, J14]
+    criticidade: alta
+    justificativa: Requisito BR-ALM-RSV-018; previne cancelamentos acidentais
+
+  - nome: Fluxo de login Google OAuth com retorno ao destino original
+    descricao_funcional: >-
+      Rota de reserva preserva URL em ?redirect=, redireciona para Google OAuth,
+      retorna ao formulário após autenticação.
+    jornadas_afetadas: [J08]
+    criticidade: alta
+    justificativa: Requisito BR-AUTH-003; experiência essencial para novos membros via link compartilhado
+
+  - nome: Campo de nota opcional por item de prato takeout
+    descricao_funcional: >-
+      Campo de texto livre associado ao item, relevante para takeout-completa;
+      exibido apenas quando mode = takeout-completa.
+    jornadas_afetadas: [J03]
+    criticidade: baixa
+    justificativa: Requisito BR-ALM-RSV-003 (campo notes); útil para personalização de marmitas
+
+inconsistencias_encontradas: []
+
+premissas_assumidas:
+  - id: P01
+    descricao: A tela inicial de reservas exibe uma lista de eventos disponíveis para o reservador escolher; meses sem feijoada (junho, julho, dezembro sempre; agosto variável) não aparecem na lista porque o evento só existe se criado explicitamente pelo Admin
+    impacto: J01, J06, J08, J15, J16
+    pergunta_relacionada: V01
+  - id: P02
+    descricao: O formulário de reserva funciona como um carrinho — o reservador pode adicionar múltiplos itens antes de confirmar tudo de uma vez
+    impacto: J05
+    pergunta_relacionada: V02
+  - id: P03
+    descricao: Não há conceito de propriedade de reserva por reservador — qualquer membro com roles.almoco pode visualizar, editar ou cancelar qualquer reserva ainda aberta a edição; o nome na reserva representa a pessoa externa ao JASSG que pediu a reserva ao reservador
+    impacto: J07, J16
+    pergunta_relacionada: V03
+  - id: P04
+    descricao: Os preços dos pratos são exibidos no formulário para orientar o reservador antes de confirmar
+    impacto: J01, J02, J03, J04
+    pergunta_relacionada: V04
+
+proximos_passos:
+  - "Formulário público de reserva mobile-first (J01 a J05) — core absoluto; priori máxima"
+  - "Indicadores de capacidade e desabilitação de tipos esgotados (J09, J10) — previne erros na experiência de reserva"
+  - "Validação condicional de meia-entrada por modo (J02, J12) — regra de negócio crítica que deve ser UX-side"
+  - "Estado de reservas fechadas com mensagem clara (J11) — experiência frequente próximo ao evento"
+  - "Diálogo de confirmação de cancelamento (J07) — requisito obrigatório BR-ALM-RSV-018"

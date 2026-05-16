@@ -1,0 +1,91 @@
+// Helpers de formatação de moeda (CAD em centavos) e data (ISO YYYY-MM-DD),
+// ancorados no fuso America/Toronto para casar com a lógica do backend.
+
+const TORONTO_TZ = "America/Toronto";
+const EDIT_WINDOW_DAYS = 90;
+const ACTIVE_WINDOW_DAYS = 15;
+
+// formatCAD converte centavos para string monetária: 2500 → "$25.00".
+export function formatCAD(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
+
+// parseCADToCents converte uma entrada em dólares ("25.00", "25") para centavos
+// (2500). Arredonda ao centavo mais próximo ("25.999" → 2600). Entrada inválida
+// (não-numérica) → NaN, que o chamador trata como erro de validação.
+export function parseCADToCents(str: string): number {
+  const trimmed = str.trim();
+  if (trimmed === "") return NaN;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value)) return NaN;
+  return Math.round(value * 100);
+}
+
+// formatDateBR converte ISO YYYY-MM-DD para dd/MM/yyyy. Faz parse manual da
+// string (sem new Date) para evitar deslocamento de fuso.
+export function formatDateBR(iso: string): string {
+  const [year, month, day] = iso.split("-");
+  return `${day}/${month}/${year}`;
+}
+
+// todayTorontoISO devolve a data de hoje (YYYY-MM-DD) no fuso America/Toronto.
+// en-CA formata como YYYY-MM-DD.
+export function todayTorontoISO(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: TORONTO_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+// editWindowFloorISO devolve a data-piso da janela de edição (hoje-90d, Toronto).
+function editWindowFloorISO(): string {
+  const [y, m, d] = todayTorontoISO().split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() - EDIT_WINDOW_DAYS);
+  return dt.toISOString().slice(0, 10);
+}
+
+// isEventoFuturo: a data é estritamente posterior a hoje (Toronto).
+export function isEventoFuturo(date: string): boolean {
+  return date > todayTorontoISO();
+}
+
+// isEventoEditavel: a data está dentro da janela de 90 dias (date >= hoje-90d),
+// o que inclui todos os eventos futuros.
+export function isEventoEditavel(date: string): boolean {
+  return date >= editWindowFloorISO();
+}
+
+// activeCeilingISO devolve hoje+15d (Toronto) — teto da janela de atividade.
+function activeCeilingISO(): string {
+  const [y, m, d] = todayTorontoISO().split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + ACTIVE_WINDOW_DAYS);
+  return dt.toISOString().slice(0, 10);
+}
+
+// isEventoAtivo: a data cai na janela dos próximos 15 dias (hoje ≤ date ≤ hoje+15d).
+// Define o evento "atualmente aberto a reservas".
+export function isEventoAtivo(date: string): boolean {
+  return date >= todayTorontoISO() && date <= activeCeilingISO();
+}
+
+// classificarAPagar classifica o valor a pagar em três estados:
+// "devendo" (> 0), "quitado" (== 0), "doação" (< 0, excesso = doação implícita, RSV-010).
+export type EstadoPagamento = "devendo" | "quitado" | "doação";
+
+export function classificarAPagar(cents: number): EstadoPagamento {
+  if (cents > 0) return "devendo";
+  if (cents === 0) return "quitado";
+  return "doação";
+}
+
+// formatCapacity formata um valor de capacidade remaining (float64 do backend):
+// inteiro → sem decimal ("90"); fracionário → uma casa decimal com ponto ("89.5").
+// Ponto como separador decimal (canadense). Sem arredondamento — exibe o valor exato.
+export function formatCapacity(n: number): string {
+  if (n % 1 === 0) return String(Math.round(n));
+  return n.toFixed(1);
+}

@@ -1,0 +1,16 @@
+# Caller de staging: push em `test` → deploy.yaml com environment `test`
+# (projeto test-evinha / testinha.jassg.ca). `secrets: inherit` repassa os
+# secrets do repo/ambiente ao reusable.
+
+name: Test
+
+on:
+  push:
+    branches: [test]
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy.yaml
+    with:
+      environment: test
+    secrets: inherit

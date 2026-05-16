@@ -1,0 +1,8 @@
+{
+  "feature": "harness-ci",
+  "status": "completed",
+  "current_step": 10,
+  "total_steps": 10,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+  "errors": []
+}

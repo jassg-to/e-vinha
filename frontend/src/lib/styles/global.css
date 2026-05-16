@@ -1,0 +1,40 @@
+/*
+ * Global reset + Roboto + Material 3 surface defaults.
+ * Roboto weight imports are done in routes/+layout.svelte via `@fontsource/roboto`
+ * — JS imports resolve `node_modules` automatically; CSS `@import` would require
+ * an extra PostCSS step that fails silently in static builds.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  color-scheme: light dark;
+}
+
+body {
+  font-family: "Roboto", system-ui, sans-serif;
+  background: var(--m3c-surface);
+  color: var(--m3c-on-surface);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

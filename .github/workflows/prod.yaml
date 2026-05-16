@@ -1,0 +1,20 @@
+# Caller de produção: push em `main` → deploy.yaml com environment `prod`
+# (projeto evinha-6fc89 / evinha.jassg.ca). `secrets: inherit` repassa os
+# secrets do repo/ambiente ao reusable.
+#
+# Bootstrap (projeto, SA única evinha-deploy@, GitHub Environment `prod`,
+# secrets/variables, cutover das SAs/secrets legados): ver
+# .claude/procedures/GITHUB_ENVIRONMENTS.md.
+
+name: Prod
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy.yaml
+    with:
+      environment: prod
+    secrets: inherit

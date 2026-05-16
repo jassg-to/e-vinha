@@ -1,0 +1,643 @@
+persona: Atendente do Atendimento Fraterno
+arquivos_lidos:
+  - docs/user-personas.md
+  - docs/business-rules/README.md
+  - docs/business-rules/auth.md
+  - docs/business-rules/controle-de-acesso.md
+  - docs/business-rules/atendimento-fraterno/agendamentos.md
+  - docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+  - docs/business-rules/atendimento-fraterno/servicos-mensais.md
+
+resumo_persona: >-
+  Voluntário credenciado que conduz consultas no Atendimento Fraterno. Possui papel
+  técnico roles.atendimento = "atendente", que desbloqueia prescrições de passes,
+  encaminhamentos para serviços mensais (Irradiação e AED), ajuste de capacidade e
+  travamento de registros. Tem todas as capacidades do Reservador e da Recepção, mais
+  as ações exclusivas derivadas de ser identificado como actualVolunteer em um atendimento.
+
+resumo_regras:
+  - "O travamento do registro entra em vigor 24h após a data do atendimento — durante o mesmo dia qualquer membro com acesso AF pode editar; após 24h somente o actualVolunteer (BR-AF-AGD-013)"
+  - "Prescrições de passe e encaminhamentos só ficam disponíveis em agendamentos com status = realizado e actualVolunteerUid definido (BR-AF-AGD-015)"
+  - "PrescricaoPasse só pode ser criada pelo próprio actualVolunteer do agendamento de origem (BR-AF-PSS-004)"
+  - "Nova prescrição sobre prescrição ativa encerra a anterior como concluida na mesma transação (BR-AF-PSS-007)"
+  - "Inscrições em ServicoMensal só podem ser criadas pelo próprio actualVolunteer, a partir de agendamento realizado (BR-AF-SVC-009)"
+  - "Irradiação tem soft cap — aceita inscrições mesmo com vagasRestantes = 0, vai negativo (BR-AF-SVC-002)"
+  - "AED tem hard cap — API rejeita inscrições quando vagasRestantes = 0 (BR-AF-SVC-003)"
+  - "Só atendentes podem criar ServicoMensal manualmente, cancelar inscrições e ajustar capacidade (BR-AF-SVC-013, BR-AF-SVC-014, BR-AF-SVC-015)"
+  - "Alterar status de realizado é bloqueado se há InscricaoServicoMensal vinculada — inscrições devem ser canceladas primeiro (BR-AF-AGD-009)"
+
+houve_lacunas_bloqueantes: false
+total_jornadas: 21
+
+jornadas:
+  - id: J01
+    nome: Conduzir consulta e registrar desfecho como actualVolunteer
+    job_to_be_done: Formalizar o atendimento realizado e identificar-se como responsável pelo histórico
+    tipo: happy_path
+    pre_condicoes:
+      - Agendamento do atendido existe na lista do dia com status = agendado, confirmado ou walk-in
+      - Usuário autenticado com roles.atendimento = atendente
+    pos_condicoes:
+      - Agendamento com status = realizado e actualVolunteerUid = UID do atendente
+      - Registro travado para outros usuários; prescrições e encaminhamentos desbloqueados
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-012 — actualVolunteerUid deve referenciar usuário com roles.atendimento = atendente"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-013 — travamento entra em vigor 24h após a data do atendimento; durante o mesmo dia qualquer membro AF pode editar"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-015 — prescrições e encaminhamentos só disponíveis com status = realizado e actualVolunteerUid"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Localiza o agendamento do atendido na lista do dia
+        expectativa: Agendamento visível na lista de check-in com status atual
+        feature_necessaria: Lista de check-in da sessão com agendamentos do dia
+      - passo: 2
+        acao_do_usuario: Abre o detalhe do agendamento e altera status para realizado
+        expectativa: Campo actualVolunteer aparece para seleção (ou pré-selecionado com o próprio usuário)
+        feature_necessaria: Formulário de desfecho de agendamento com seletor de actualVolunteer
+      - passo: 3
+        acao_do_usuario: Seleciona o próprio nome como actualVolunteer e confirma
+        expectativa: Agendamento salvo com status = realizado; travamento entrará em vigor 24h após a data do atendimento; botões de prescrever passe e encaminhar para serviço mensal habilitados imediatamente
+        feature_necessaria: API de atualização de agendamento com travamento e desbloqueio de ações exclusivas
+
+  - id: J02
+    nome: Prescrever série de passes após atendimento realizado
+    job_to_be_done: Iniciar acompanhamento espiritual de atendido com série de passes semanais
+    tipo: happy_path
+    pre_condicoes:
+      - Agendamento com status = realizado e actualVolunteerUid = UID do atendente logado
+      - Atendido não tem PrescricaoPasse ativa anterior (happy path sem substituição)
+    pos_condicoes:
+      - PrescricaoPasse criada com status = ativo, passesRecebidos = 0, totalPrescrito ≥ 1
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-PSS-004 — prescrição só criada a partir de agendamento realizado com actualVolunteerUid, pelo próprio actualVolunteer"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+      - regra: "BR-AF-PSS-005 — attendeeName e phone copiados do agendamento; passesRecebidos = 0"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+      - regra: "BR-AF-PSS-006 — totalPrescrito deve ser ≥ 1"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: No detalhe do agendamento realizado, clica em Prescrever passes
+        expectativa: Formulário de prescrição abre com nome e telefone pré-preenchidos do agendamento; campo para informar quantidade de passes
+        feature_necessaria: Formulário de criação de PrescricaoPasse acessível no detalhe de agendamento realizado
+      - passo: 2
+        acao_do_usuario: Informa o número de passes (ex.: 7) e confirma
+        expectativa: PrescricaoPasse criada com status = ativo; prescrição aparece na lista de check-in das sessões futuras
+        feature_necessaria: API de criação de PrescricaoPasse vinculada ao agendamento
+
+  - id: J03
+    nome: Prescrever passes quando atendido já tem prescrição ativa anterior
+    job_to_be_done: Iniciar nova série de passes para atendido que ainda tem prescrição aberta
+    tipo: edge_case
+    pre_condicoes:
+      - Agendamento realizado com actualVolunteerUid do atendente logado
+      - Atendido tem PrescricaoPasse com status = ativo de prescrição anterior
+    pos_condicoes:
+      - Prescrição anterior marcada como concluida; nova prescrição criada com status = ativo
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-PSS-007 — nova prescrição sobre ativa encerra a anterior como concluida na mesma transação; encerramento é exclusivo de PrescricaoPasse — inscrições em ServicoMensal não conflitam entre si"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Clica em Prescrever passes no agendamento realizado
+        expectativa: Sistema detecta prescrição ativa anterior; exibe aviso informando que ela será encerrada
+        feature_necessaria: Detecção de PrescricaoPasse ativa existente com aviso antes da criação
+      - passo: 2
+        acao_do_usuario: Confirma a criação da nova prescrição
+        expectativa: Transação Firestore encerra a anterior como concluida e cria a nova com ativo; só uma fica ativa
+        feature_necessaria: Criação de PrescricaoPasse com encerramento transacional da anterior
+
+  - id: J04
+    nome: Vincular passe avulso do dia à nova prescrição
+    job_to_be_done: Aproveitar passe avulso já recebido no dia para iniciar contagem da nova série
+    tipo: happy_path
+    pre_condicoes:
+      - Atendente está criando nova PrescricaoPasse
+      - Existe PasseSessao avulso do mesmo dia para a mesma pessoa
+    pos_condicoes:
+      - PasseSessao avulso vinculado à nova prescrição; passesRecebidos = 1
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-PSS-015 — sistema oferece opção de vincular passe avulso do dia à nova prescrição"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+      - regra: "BR-AF-PSS-016 — vinculação requer confirmação explícita; não é automática"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+      - regra: "BR-AF-PSS-017 — se vinculado: passesRecebidos = 1; se recusado: passesRecebidos = 0"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Ao criar a nova prescrição, sistema detecta passe avulso do dia para a pessoa
+        expectativa: Pergunta Vincular passe de hoje a esta prescrição? exibida com opção confirmar ou ignorar
+        feature_necessaria: Detecção de PasseSessao avulso do dia com prompt de vinculação no formulário de prescrição
+      - passo: 2
+        acao_do_usuario: Confirma a vinculação
+        expectativa: PasseSessao.prescricaoId recebe ID da nova prescrição; prescrição inicia com passesRecebidos = 1
+        feature_necessaria: Vinculação de PasseSessao avulso à nova PrescricaoPasse em transação
+
+  - id: J05
+    nome: Encaminhar atendido para Irradiação
+    job_to_be_done: Inscrever atendido na Irradiação mensal após consulta
+    tipo: happy_path
+    pre_condicoes:
+      - Agendamento com status = realizado e actualVolunteerUid = UID do atendente
+      - ServicoMensal de Irradiação existe para o período desejado (ou será criado automaticamente)
+    pos_condicoes:
+      - InscricaoServicoMensal criada; vagasRestantes da Irradiação decrementado (pode ir negativo)
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-009 — inscrição só pelo próprio actualVolunteer a partir de agendamento realizado"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+      - regra: "BR-AF-SVC-002 — Irradiação tem soft cap; aceita inscrições mesmo com vagasRestantes = 0"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+      - regra: "BR-AF-SVC-005 — mês criado automaticamente na primeira inscrição para período inexistente"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+      - regra: "BR-AF-SVC-007 — picker exibe janela de ao menos 3 meses (atual + 2 futuros)"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: No detalhe do agendamento realizado, clica em Encaminhar para serviço mensal
+        expectativa: Picker de serviço mensal abre exibindo Irradiação e AED agrupados por período (3+ meses)
+        feature_necessaria: Picker de ServicoMensal com Irradiação e AED por período e indicadores de vagas
+      - passo: 2
+        acao_do_usuario: Seleciona Irradiação para o mês desejado e confirma
+        expectativa: Inscrição criada; picker atualiza vagasRestantes; se período não existia, ServicoMensal criado automaticamente
+        feature_necessaria: API de inscrição em ServicoMensal com criação automática de mês e atualização transacional de vagas
+      - passo: 3
+        acao_do_usuario: Observa o indicador de overbooking se vagasRestantes ficou negativo
+        expectativa: UI exibe indicador [+] sinalizando que a Irradiação está em overbooking
+        feature_necessaria: Indicador visual de overbooking em ServicoMensal de Irradiação
+
+  - id: J06
+    nome: Encaminhar atendido para AED
+    job_to_be_done: Inscrever atendido no Atendimento Espiritual à Distância após consulta
+    tipo: happy_path
+    pre_condicoes:
+      - Agendamento com status = realizado e actualVolunteerUid = UID do atendente
+      - AED para o período tem vagasRestantes > 0
+    pos_condicoes:
+      - InscricaoServicoMensal criada; vagasRestantes do AED decrementado
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-009 — inscrição só pelo próprio actualVolunteer"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+      - regra: "BR-AF-SVC-003 — AED tem hard cap; API rejeita se vagasRestantes = 0"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: No picker de serviço mensal, seleciona AED para o mês desejado
+        expectativa: AED com vagas disponíveis aparece selecionável; AED lotado aparece com rótulo LOTADO sem botão
+        feature_necessaria: Picker de ServicoMensal com distinção visual entre Irradiação (soft cap) e AED (hard cap)
+      - passo: 2
+        acao_do_usuario: Confirma a inscrição no AED
+        expectativa: Inscrição criada; vagasRestantes decrementado
+        feature_necessaria: API de inscrição em ServicoMensal tipo AED com validação de hard cap
+
+  - id: J07
+    nome: Tentativa de inscrever em AED com vagas esgotadas
+    job_to_be_done: Encaminhar atendido para AED quando todas as vagas estão ocupadas
+    tipo: edge_case
+    pre_condicoes:
+      - AED para o período tem vagasRestantes = 0
+    pos_condicoes:
+      - Inscrição bloqueada pela API; atendente informado e pode considerar Irradiação como alternativa
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-003 — AED hard cap; API rejeita quando vagasRestantes = 0"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o picker de serviço mensal
+        expectativa: AED do período lotado exibido com rótulo LOTADO e sem botão de inscrição
+        feature_necessaria: Renderização diferenciada de AED lotado no picker (rótulo LOTADO, sem CTA)
+
+  - id: J08
+    nome: Encaminhar para Irradiação com overbooking (soft cap ativado)
+    job_to_be_done: Inscrever atendido em Irradiação mesmo quando vagasRestantes = 0
+    tipo: edge_case
+    pre_condicoes:
+      - Irradiação do período com vagasRestantes = 0 ou negativo
+    pos_condicoes:
+      - Inscrição aceita pela API; vagasRestantes decrementado para valor mais negativo; indicador [+] exibido
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-002 — Irradiação soft cap; aceita overbooking; UI sinaliza com [+]"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Seleciona Irradiação do período com indicator [+] ativo
+        expectativa: Botão de inscrição permanece disponível com indicador visual de overbooking
+        feature_necessaria: Indicador de overbooking [+] em Irradiação com botão de inscrição mantido
+      - passo: 2
+        acao_do_usuario: Confirma a inscrição
+        expectativa: Inscrição criada; vagasRestantes decrementado (pode ficar mais negativo)
+        feature_necessaria: API de inscrição em Irradiação sem bloqueio por vagasRestantes ≤ 0
+
+  - id: J09
+    nome: Tentar alterar status de agendamento realizado com inscrições vinculadas
+    job_to_be_done: Reverter ou corrigir status de agendamento que já tem encaminhamentos
+    tipo: edge_case
+    pre_condicoes:
+      - Agendamento com status = realizado e InscricaoServicoMensal vinculada
+    pos_condicoes:
+      - Alteração de status bloqueada pela API; usuário orientado a cancelar inscrições primeiro
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-009 — alterar status de realizado bloqueado se há inscrição vinculada"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Tenta alterar o status do agendamento de realizado para outro valor
+        expectativa: API retorna erro; UI exibe mensagem informando que inscrições vinculadas devem ser canceladas primeiro
+        feature_necessaria: Mensagem de erro com instrução de cancelar inscrições vinculadas antes de alterar status
+
+  - id: J10
+    nome: Cancelar inscrição em ServicoMensal
+    job_to_be_done: Remover inscrição de atendido que não poderá participar do serviço mensal
+    tipo: manutencao
+    pre_condicoes:
+      - InscricaoServicoMensal existe vinculada a agendamento
+      - Usuário tem roles.atendimento = atendente
+    pos_condicoes:
+      - Inscrição cancelada; vagasRestantes restaurado em transação
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-013 — somente atendentes podem cancelar inscrições; cancelamento restaura vagasRestantes"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Localiza a inscrição no detalhe do agendamento e aciona cancelamento
+        expectativa: Confirmação solicitada antes de cancelar
+        feature_necessaria: Ação de cancelamento de InscricaoServicoMensal no detalhe do agendamento
+      - passo: 2
+        acao_do_usuario: Confirma o cancelamento
+        expectativa: Inscrição removida; vagasRestantes incrementado em transação Firestore
+        feature_necessaria: API de cancelamento de inscrição com restauração transacional de vagas
+
+  - id: J11
+    nome: Ajustar capacidade de ServicoMensal (aumentar vagas)
+    job_to_be_done: Ampliar vagas de Irradiação ou AED para acomodar mais atendidos
+    tipo: manutencao
+    pre_condicoes:
+      - ServicoMensal existe
+      - Usuário tem roles.atendimento = atendente
+    pos_condicoes:
+      - Capacidade aumentada; vagasRestantes incrementado na diferença
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-014 — somente atendentes podem ajustar capacidade; aumentar incrementa vagasRestantes na diferença"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa a configuração do ServicoMensal e aumenta o valor de capacidade
+        expectativa: Campo de capacidade editável somente para atendentes
+        feature_necessaria: Interface de ajuste de capacidade de ServicoMensal restrita a atendentes
+      - passo: 2
+        acao_do_usuario: Salva a nova capacidade
+        expectativa: vagasRestantes incrementado na diferença; overbooking indicado se aplicável
+        feature_necessaria: API de ajuste de capacidade com atualização transacional de vagasRestantes
+
+  - id: J12
+    nome: Tentativa de reduzir capacidade abaixo do número de inscritos
+    job_to_be_done: Reduzir capacidade de ServicoMensal para valor menor que o atual de inscritos
+    tipo: edge_case
+    pre_condicoes:
+      - ServicoMensal tem N inscritos; usuário tenta definir capacidade < N
+    pos_condicoes:
+      - Operação rejeitada pela API; capacidade inalterada
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-004 — reduzir capacidade abaixo do número de inscritos é rejeitado pela API"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Tenta salvar capacidade menor que o número atual de inscritos
+        expectativa: API rejeita; mensagem de erro exibida informando o número mínimo permitido
+        feature_necessaria: Validação de capacidade mínima na API com mensagem de erro descritiva
+
+  - id: J13
+    nome: Criar ServicoMensal manualmente para novo período
+    job_to_be_done: Criar antecipadamente Irradiação ou AED para um período ainda não existente
+    tipo: manutencao
+    pre_condicoes:
+      - Usuário tem roles.atendimento = atendente
+      - Combinação (tipo, periodo) ainda não existe
+    pos_condicoes:
+      - ServicoMensal criado manualmente com capacidade e vagasRestantes = capacidade
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-015 — somente atendentes podem criar ServicoMensal manualmente"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+      - regra: "BR-AF-SVC-016 — combinação (tipo, periodo) deve ser única; duplicata rejeitada"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa a área de serviços mensais e clica em Criar serviço
+        expectativa: Formulário de criação exibe campos de tipo (Irradiação/AED), período e capacidade
+        feature_necessaria: Formulário de criação manual de ServicoMensal acessível para atendentes
+      - passo: 2
+        acao_do_usuario: Preenche tipo, período e capacidade e confirma
+        expectativa: ServicoMensal criado com vagasRestantes = capacidade; disponível no picker de inscrição
+        feature_necessaria: API de criação manual de ServicoMensal com validação de unicidade (tipo, período)
+
+  - id: J14
+    nome: Editar agendamento travado onde é o actualVolunteer
+    job_to_be_done: Corrigir dados de atendimento que ele mesmo registrou
+    tipo: manutencao
+    pre_condicoes:
+      - Agendamento com status = realizado e actualVolunteerUid = UID do atendente logado
+      - Já se passaram mais de 24h desde a data do agendamento (travamento em vigor)
+    pos_condicoes:
+      - Agendamento atualizado; travamento mantido para outros
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-013 — após 24h da data do atendimento, somente o próprio actualVolunteer pode editar registro travado"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Localiza agendamento travado onde é o actualVolunteer e clica em editar
+        expectativa: Formulário de edição disponível (outros usuários veriam o botão desabilitado)
+        feature_necessaria: Permissão de edição condicional — habilitado somente para o próprio actualVolunteer
+      - passo: 2
+        acao_do_usuario: Corrige os dados e salva
+        expectativa: Agendamento atualizado; travamento mantido
+        feature_necessaria: API de edição com verificação de identidade do actualVolunteer
+
+  - id: J15
+    nome: Marcar atendimento como realizado sem informar actualVolunteer
+    job_to_be_done: Registrar que atendimento ocorreu sem vincular a um atendente específico
+    tipo: edge_case
+    pre_condicoes:
+      - Agendamento com status ≠ realizado
+      - Usuário tem roles.atendimento definido (não necessariamente atendente)
+    pos_condicoes:
+      - Agendamento com status = realizado e actualVolunteerUid = null
+      - Registro editável por qualquer membro (sem travamento)
+      - Ações de prescrição e encaminhamento NÃO desbloqueadas
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-012 — actualVolunteerUid é opcional ao marcar realizado"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-014 — sem actualVolunteerUid, qualquer membro pode editar mesmo após realizado"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-015 — prescrições e encaminhamentos SOMENTE disponíveis se actualVolunteerUid definido"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Marca o agendamento como realizado sem preencher o campo actualVolunteer
+        expectativa: Agendamento salvo como realizado; sem travamento; botões de prescrever e encaminhar não aparecem
+        feature_necessaria: Status realizado sem actualVolunteer — ausência das ações exclusivas de atendente
+
+  - id: J16
+    nome: Criar agendamento emergencial com actualVolunteer
+    job_to_be_done: Registrar atendimento emergencial fora do calendário e prescrever passes em seguida
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário tem roles.atendimento = atendente
+    pos_condicoes:
+      - Agendamento emergencial criado com status = realizado e actualVolunteerUid; prescrição disponível
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-AGD-005 — emergencial aceita qualquer data; criado como realizado"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+      - regra: "BR-AF-AGD-006 — actualVolunteerUid opcional no emergencial; se informado aplica travamento"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Cria agendamento emergencial e seleciona o próprio nome como actualVolunteer
+        expectativa: Agendamento criado com isEmergency = true, status = realizado, travado; ações de prescrição desbloqueadas
+        feature_necessaria: Formulário emergencial com seletor de actualVolunteer e desbloqueio pós-criação
+      - passo: 2
+        acao_do_usuario: Prescreve passes ou encaminha para serviço mensal
+        expectativa: Fluxo de prescrição/encaminhamento funciona igual ao agendamento regular realizado
+        feature_necessaria: Ações de prescrição e encaminhamento disponíveis em agendamento emergencial com actualVolunteer
+
+  - id: J17
+    nome: Picker de ServicoMensal com meses virtuais
+    job_to_be_done: Encaminhar atendido para período futuro ainda não criado no Firestore
+    tipo: happy_path
+    pre_condicoes:
+      - Atendente está no picker de encaminhamento
+      - Período desejado não existe como documento real no Firestore
+    pos_condicoes:
+      - ServicoMensal criado automaticamente na primeira inscrição; inscrição registrada
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-005 — mês criado automaticamente na primeira inscrição para período inexistente"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+      - regra: "BR-AF-SVC-007 — janela de 3 meses exibida; meses virtuais e reais aparecem de forma idêntica"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+      - regra: "BR-AF-SVC-008 — meses virtuais e reais exibidos de forma idêntica no picker"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o picker de serviço mensal
+        expectativa: Picker exibe mês atual + 2 meses futuros para Irradiação e AED, incluindo meses ainda não criados no Firestore
+        feature_necessaria: Picker de ServicoMensal com geração de meses virtuais e janela mínima de 3 meses
+      - passo: 2
+        acao_do_usuario: Seleciona um mês virtual (ainda não existe no Firestore) e confirma
+        expectativa: ServicoMensal criado e inscrição registrada em transação única; capacidade copiada do mês real mais recente do mesmo tipo
+        feature_necessaria: Criação automática de ServicoMensal com cópia de capacidade em transação Firestore
+
+  - id: J18
+    nome: Onboarding — primeiro uso das funcionalidades exclusivas de atendente
+    job_to_be_done: Entender o fluxo completo de conduzir consulta e registrar desfecho com ações exclusivas
+    tipo: onboarding
+    pre_condicoes:
+      - Usuário acaba de receber roles.atendimento = atendente
+      - Primeira sessão como atendente
+    pos_condicoes:
+      - Atendente completou ciclo: realizado → prescrição → encaminhamento
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-008 — papel atendente concede ações exclusivas adicionais ao papel membro"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Conduz a primeira consulta e marca como realizado informando o próprio UID
+        expectativa: Botões Prescrever passes e Encaminhar para serviço mensal aparecem no detalhe do agendamento
+        feature_necessaria: Desbloqueio visual de ações exclusivas após definir actualVolunteerUid
+      - passo: 2
+        acao_do_usuario: Prescreve passes para o atendido
+        expectativa: PrescricaoPasse criada; sistema informa sobre eventual passe avulso do dia para vincular
+        feature_necessaria: Fluxo de prescrição com detecção de passe avulso existente
+      - passo: 3
+        acao_do_usuario: Encaminha para serviço mensal usando o picker
+        expectativa: Picker exibe Irradiação e AED lado a lado por período com vagas disponíveis
+        feature_necessaria: Picker de ServicoMensal com Irradiação e AED agrupados por período
+
+  - id: J19
+    nome: Visualizar inscrições ativas de atendido em serviços mensais
+    job_to_be_done: Verificar se atendido já está inscrito em Irradiação ou AED antes de encaminhar novamente
+    tipo: happy_path
+    pre_condicoes:
+      - Atendido tem inscrições em ServicoMensal de meses anteriores ou atual
+    pos_condicoes:
+      - Atendente visualizou histórico de inscrições do atendido
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-010 — appointmentId armazenado na inscrição como referência ao agendamento de origem"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa o detalhe do agendamento realizado
+        expectativa: Lista de inscrições em serviços mensais vinculadas ao agendamento aparece no detalhe
+        feature_necessaria: Exibição de InscricaoServicoMensal vinculada no detalhe do agendamento
+
+  - id: J20
+    nome: Descoberta — picker de inscrição exibindo Irradiação e AED lado a lado
+    job_to_be_done: Comparar disponibilidade de Irradiação e AED no mesmo período para decidir encaminhamento
+    tipo: onboarding
+    pre_condicoes:
+      - Atendente acessa picker de encaminhamento pela primeira vez
+    pos_condicoes:
+      - Atendente compreende como comparar tipos e períodos antes de inscrever
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-011 — picker exibe os dois tipos agrupados por período em lista única"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o picker de serviço mensal no detalhe do agendamento
+        expectativa: Picker agrupa Irradiação e AED por período mostrando vagas de cada um lado a lado
+        feature_necessaria: Picker de ServicoMensal com Irradiação e AED agrupados por período e comparação de vagas
+
+features_necessarias_consolidadas:
+  - nome: Formulário de desfecho de agendamento com seletor de actualVolunteer
+    descricao_funcional: >-
+      Interface para marcar agendamento como realizado, selecionar o próprio nome
+      como actualVolunteer (filtrado por papel atendente) e desbloquear ações exclusivas.
+    jornadas_afetadas: [J01, J15, J16]
+    criticidade: alta
+    justificativa: Gate de toda funcionalidade exclusiva do atendente; sem isso prescrições e encaminhamentos ficam inacessíveis
+
+  - nome: Formulário de criação de PrescricaoPasse
+    descricao_funcional: >-
+      Formulário acessível no detalhe de agendamento realizado com actualVolunteerUid,
+      com nome/telefone pré-preenchidos, campo de totalPrescrito (≥ 1) e detecção de prescrição ativa anterior.
+    jornadas_afetadas: [J02, J03, J04]
+    criticidade: alta
+    justificativa: Core do acompanhamento espiritual do atendente; fluxo mais importante após a consulta
+
+  - nome: Detecção de passe avulso do dia com prompt de vinculação
+    descricao_funcional: >-
+      Durante criação de PrescricaoPasse, detecta PasseSessao avulso do mesmo dia
+      para a mesma pessoa e oferece opção explícita de vinculação (não automática).
+    jornadas_afetadas: [J04]
+    criticidade: media
+    justificativa: Requisito explícito BR-AF-PSS-015 e BR-AF-PSS-016; evita duplicidade de contagem
+
+  - nome: Picker de ServicoMensal com Irradiação e AED por período
+    descricao_funcional: >-
+      Componente de seleção que exibe Irradiação e AED agrupados por período (mín. 3 meses),
+      com vagas disponíveis, indicadores de overbooking ([+]) e LOTADO por tipo.
+    jornadas_afetadas: [J05, J06, J07, J08, J17, J18, J20]
+    criticidade: alta
+    justificativa: Interface central dos encaminhamentos; distinção visual entre soft e hard cap é crítica
+
+  - nome: API de inscrição em ServicoMensal com criação automática de mês
+    descricao_funcional: >-
+      Endpoint que cria InscricaoServicoMensal e, se o período não existe, cria
+      ServicoMensal automaticamente em transação única, copiando capacidade do mês mais recente.
+    jornadas_afetadas: [J05, J06, J17]
+    criticidade: alta
+    justificativa: Requisito BR-AF-SVC-005 e BR-AF-SVC-006; evita necessidade de criação manual prévia
+
+  - nome: Indicador visual de overbooking e hard cap no picker
+    descricao_funcional: >-
+      Irradiação com vagasRestantes ≤ 0 exibe indicador [+] com botão de inscrição mantido.
+      AED com vagasRestantes = 0 exibe LOTADO sem botão de inscrição.
+    jornadas_afetadas: [J07, J08]
+    criticidade: alta
+    justificativa: Comportamentos distintos de Irradiação e AED devem ser visualmente diferenciados para o atendente
+
+  - nome: Interface de ajuste de capacidade de ServicoMensal
+    descricao_funcional: >-
+      Controle de capacidade acessível somente para atendentes, com atualização de
+      vagasRestantes na diferença; bloqueado se nova capacidade seria menor que inscritos.
+    jornadas_afetadas: [J11, J12]
+    criticidade: media
+    justificativa: Requisito BR-AF-SVC-014; necessário para ajustes operacionais sem criação manual
+
+  - nome: Formulário de criação manual de ServicoMensal
+    descricao_funcional: >-
+      Formulário restrito a atendentes com campos de tipo (Irradiação/AED),
+      período e capacidade; valida unicidade de (tipo, período).
+    jornadas_afetadas: [J13]
+    criticidade: baixa
+    justificativa: Coberto pelo fluxo automático (BR-AF-SVC-005); criação manual é excepcional
+
+  - nome: Tela de gestão de ServicoMensal pelo nav principal
+    descricao_funcional: >-
+      Seção acessível pelo nav principal que exibe Irradiação e AED de todos os períodos
+      com vagas e contagem de inscrições; permite criar, ajustar capacidade, visualizar
+      inscrições e iniciar novas inscrições buscando atendidos elegíveis (agendamento
+      realizado + actualVolunteer = usuário logado) sem precisar navegar por um agendamento específico.
+    jornadas_afetadas: [J11, J12, J13, J21]
+    criticidade: media
+    justificativa: Atalho conveniente para atendentes gerenciarem ServicoMensal e fazerem encaminhamentos retroativos sem acessar cada agendamento individualmente
+
+  - nome: Permissão de edição condicional em agendamentos travados
+    descricao_funcional: >-
+      Durante as primeiras 24h após a data do atendimento, edição disponível para qualquer
+      membro AF. Após 24h, botão habilitado somente para o próprio actualVolunteer;
+      para outros, botão desabilitado com indicador de travamento.
+    jornadas_afetadas: [J14]
+    criticidade: media
+    justificativa: Janela de graça de 24h permite correções pela recepção; após esse prazo a integridade do histórico é protegida (BR-AF-AGD-013)
+
+  - nome: Mensagem de erro ao tentar alterar status de realizado com inscrições vinculadas
+    descricao_funcional: >-
+      Ao tentar mudar status de realizado para outro valor quando há inscrições vinculadas,
+      API retorna erro com instrução de cancelar as inscrições primeiro.
+    jornadas_afetadas: [J09]
+    criticidade: alta
+    justificativa: Requisito BR-AF-AGD-009; sem este feedback o atendente fica sem orientação
+
+  - nome: Exibição de InscricaoServicoMensal no detalhe do agendamento
+    descricao_funcional: >-
+      Lista de inscrições ativas em serviços mensais vinculadas ao agendamento,
+      com tipo, período e status de vagas, exibida no detalhe do agendamento.
+    jornadas_afetadas: [J09, J19]
+    criticidade: media
+    justificativa: Necessária para o atendente tomar decisão de alterar status ou cancelar inscrições
+
+inconsistencias_encontradas: []
+
+premissas_assumidas:
+  - id: P01
+    descricao: O seletor de actualVolunteer no formulário de desfecho pré-seleciona o próprio usuário logado como padrão, se ele for atendente
+    impacto: J01, J16
+    pergunta_relacionada: V01
+  - id: P02
+    descricao: Os botões Prescrever passes e Encaminhar para serviço mensal aparecem no detalhe do agendamento após marcação como realizado com actualVolunteer — não durante a edição
+    impacto: J01, J02, J05, J06
+    pergunta_relacionada: V02
+  - id: P03
+    descricao: Existe tela separada de gestão de ServicoMensal acessível pelo nav principal (confirmado em V03); o picker de encaminhamento é acessado a partir do detalhe do agendamento realizado como fluxo primário; a tela do nav cobre gestão — criar, ajustar capacidade e visualizar inscrições
+    impacto: J05, J06, J07, J08, J11, J12, J13, J17, J20, J21
+    pergunta_relacionada: V03
+  - id: P04
+    descricao: Ao criar uma prescrição sobre outra ativa, o sistema exibe aviso antes de confirmar (não encerra silenciosamente a anterior)
+    impacto: J03
+    pergunta_relacionada: V04
+  - id: P05
+    descricao: A interface de ajuste de capacidade de ServicoMensal está na lista/grid de serviços mensais, não no picker de inscrição
+    impacto: J11, J12, J13
+    pergunta_relacionada: V05
+
+  - id: J21
+    nome: Navegar até a tela de ServicoMensal pelo nav principal
+    job_to_be_done: Verificar o estado atual de Irradiação e AED sem estar em um atendimento específico
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário autenticado com roles.atendimento = atendente
+    pos_condicoes:
+      - Atendente visualizou lista de ServicosMensais com vagas e contagem de inscrições por período
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AF-SVC-015 — somente atendentes acessam gestão de ServicoMensal (criar, ajustar capacidade)"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/servicos-mensais.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: No nav principal, acessa a seção de Serviços Mensais
+        expectativa: Tela exibe Irradiação e AED dos períodos recentes e futuros com vagas e contagem de inscrições por período
+        feature_necessaria: Tela de gestão de ServicoMensal acessível pelo nav principal com visão consolidada de todos os períodos
+      - passo: 2
+        acao_do_usuario: Seleciona um período para ver as inscrições e acessar controles de gestão
+        expectativa: Lista de inscrições do período exibida com nome, agendamento de origem e status; opções de ajustar capacidade e adicionar nova inscrição disponíveis
+        feature_necessaria: Detalhe de ServicoMensal com lista de inscrições e controles de gestão restritos a atendentes
+      - passo: 3
+        acao_do_usuario: Clica em adicionar inscrição e busca o atendido pelo nome
+        expectativa: Sistema busca agendamentos realizados onde o atendente logado é o actualVolunteer e retorna atendidos elegíveis para inscrição
+        feature_necessaria: Busca de atendidos elegíveis (agendamento realizado + actualVolunteer = usuário logado) para nova inscrição a partir da tela de ServicoMensal
+
+proximos_passos:
+  - "Formulário de desfecho de agendamento com seletor de actualVolunteer (J01) — gate de toda funcionalidade exclusiva"
+  - "Formulário de criação de PrescricaoPasse com detecção de prescrição ativa e passe avulso (J02, J03, J04)"
+  - "Picker de ServicoMensal com Irradiação e AED por período e indicadores de soft/hard cap (J05, J06, J07, J08)"
+  - "Mensagem de erro ao tentar alterar status com inscrições vinculadas (J09) — feedback crítico"
+  - "API de inscrição com criação automática de mês (J05, J17) — elimina necessidade de criação manual prévia"

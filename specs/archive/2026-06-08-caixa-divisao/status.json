@@ -1,0 +1,10 @@
+{
+  "feature": "caixa-divisao",
+  "status": "complete",
+  "phase": "correção 2026-06-08 — split estrutural na tela de reserva",
+  "current_step": 5,
+  "total_steps": 5,
+  "completed_steps": ["C1", "C2", "C3", "C4", "C5"],
+  "errors": [],
+  "notes": "Correção concluída: divisão na tela de reserva é estrutural — nova reserva herda checkedInAt da original (split_service.go:386). 2 integration tests CheckedInAt invertidos (--- PASS), BR-ALM-RSV-026 adicionada (BR-019..022 e J14 intocadas, fluxo do caixa #5). Verificação: go vet + go test -p 1 ./... verdes; frontend lint+check 0 erros; smoke Playwright divisao 1 passed. Frontend/e2e não tocam checkedInAt — nenhum arquivo extra alterado. Feature original (15/15) permanece completa."
+}

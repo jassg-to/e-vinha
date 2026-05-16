@@ -1,0 +1,116 @@
+/**
+ * folhaTakeout.ts — lógica de derivação pura da folha de preparo de takeout.
+ *
+ * Sem dependência de Firestore/Svelte — testável isolado em Vitest (sem emulator).
+ * Opera sobre o shape de reserva já normalizado; `RawReserva` (realtime/reservas.ts)
+ * é estruturalmente compatível com `FolhaReserva`.
+ *
+ * Regras: BR-ALM-RSV-004/005 (item é takeout ⇔ categoria ∈ {pote, takeout-completo};
+ * (type, categoria) é único por reserva) e BR-ALM-CXA-007..011.
+ */
+
+import type { ReservaItem } from "$lib/types";
+
+export type TipoPrato = ReservaItem["type"]; // "tradicional" | "simples" | "vegana"
+
+/** Shape mínimo que a folha consome de cada reserva. RawReserva satisfaz isto. */
+export interface FolhaReserva {
+  id: string;
+  name: string;
+  contact: string;
+  items: ReservaItem[];
+}
+
+/** Totais de marmita por tipo de prato (cabeçalho, CXA-008). */
+export interface TotaisMarmita {
+  tradicional: number;
+  simples: number;
+  vegana: number;
+}
+
+/** Uma linha da tabela da folha: nome + telefone + célula por tipo (CXA-009/010). */
+export interface LinhaFolha {
+  id: string;
+  name: string;
+  contact: string;
+  tradicional: string;
+  simples: string;
+  vegana: string;
+}
+
+/** Item é takeout sse categoria ∈ {pote, takeout-completo} (BR-ALM-RSV-005). */
+export function isTakeoutItem(item: ReservaItem): boolean {
+  return item.categoria === "pote" || item.categoria === "takeout-completo";
+}
+
+/** Reserva entra na folha sse tem ≥1 item takeout (CXA-007). */
+export function hasTakeout(reserva: FolhaReserva): boolean {
+  return reserva.items.some(isTakeoutItem);
+}
+
+/**
+ * Total de marmita por tipo: Σ quantidade dos itens takeout daquele `type`
+ * (pote E takeout-completo contam — CXA-008). Valores inteiros (infantil, único
+ * peso fracionário, é dine-in e nunca takeout).
+ */
+export function totaisMarmita(reservas: FolhaReserva[]): TotaisMarmita {
+  const totais: TotaisMarmita = { tradicional: 0, simples: 0, vegana: 0 };
+  for (const reserva of reservas) {
+    for (const item of reserva.items) {
+      if (isTakeoutItem(item)) {
+        totais[item.type] += item.quantidade;
+      }
+    }
+  }
+  return totais;
+}
+
+/**
+ * Resumo de célula (reserva × tipo) segundo o vocabulário CXA-010 — colchetes
+ * literais na nota (decisão do user). Por (type, categoria) único (RSV-004) há no
+ * máximo um `takeout-completo` e um `pote`. Ordem: takeout-completo antes de pote,
+ * unidos por " + ". Sem item takeout do tipo → "".
+ */
+export function celulaTakeout(reserva: FolhaReserva, type: TipoPrato): string {
+  const doTipo = reserva.items.filter(
+    (item) => item.type === type && isTakeoutItem(item),
+  );
+  if (doTipo.length === 0) return "";
+
+  const partes: string[] = [];
+
+  const completo = doTipo.find((item) => item.categoria === "takeout-completo");
+  if (completo) {
+    const nota = completo.notes.trim();
+    partes.push(
+      nota === ""
+        ? `${completo.quantidade} completa`
+        : `${completo.quantidade} [${nota}]`,
+    );
+  }
+
+  const pote = doTipo.find((item) => item.categoria === "pote");
+  if (pote) {
+    partes.push(`${pote.quantidade} só pote`);
+  }
+
+  return partes.join(" + ");
+}
+
+/**
+ * Reservas com takeout (CXA-007), ordenadas alfabeticamente por nome
+ * (localeCompare pt-BR, CXA-009), mapeadas para linhas da tabela.
+ */
+export function linhasFolha(reservas: FolhaReserva[]): LinhaFolha[] {
+  return reservas
+    .filter(hasTakeout)
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+    .map((reserva) => ({
+      id: reserva.id,
+      name: reserva.name,
+      contact: reserva.contact,
+      tradicional: celulaTakeout(reserva, "tradicional"),
+      simples: celulaTakeout(reserva, "simples"),
+      vegana: celulaTakeout(reserva, "vegana"),
+    }));
+}

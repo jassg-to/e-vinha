@@ -1,0 +1,546 @@
+persona: Administrador e Delegador
+arquivos_lidos:
+  - docs/user-personas.md
+  - docs/business-rules/README.md
+  - docs/business-rules/auth.md
+  - docs/business-rules/controle-de-acesso.md
+  - docs/business-rules/almoco-fraterno/eventos.md
+  - docs/business-rules/almoco-fraterno/reservas.md
+  - docs/business-rules/atendimento-fraterno/agendamentos.md
+  - docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+  - docs/business-rules/atendimento-fraterno/servicos-mensais.md
+
+resumo_persona: >-
+  Responsável pela gestão de acesso ao sistema. Admin (role = "admin") tem controle
+  total sobre usuários, papéis e nível de permissão. Delegador (role = "delegador") tem
+  escopo restrito aos módulos que ele próprio possui em roles. O campo role é exclusivo —
+  um usuário tem um único nível — mas pode ser combinado com qualquer papel operacional.
+  Opera via celular — aprovações de acesso são tarefas pontuais realizadas a qualquer momento,
+  sem necessidade de computador dedicado.
+
+resumo_regras:
+  - "Admin pode atribuir/revogar qualquer papel em roles, e alterar o campo role de outros usuários (BR-ACL-009)"
+  - "Último Admin não pode se auto-rebaixar — API rejeita com HTTP 409 (BR-ACL-010)"
+  - "Delegador pode atribuir somente módulos que ele mesmo possui em roles; não pode alterar o role de nenhum usuário (BR-ACL-011, BR-ACL-012)"
+  - "Primeiro usuário a completar Google OAuth recebe role = \"admin\" automaticamente em transação Firestore (BR-AUTH-008)"
+  - "Novos usuários iniciam com roles = {}, role = \"trabalhador\"; ficam na tela de espera (BR-AUTH-009, BR-AUTH-010)"
+  - "SPA mantém onSnapshot em users/{uid}; ao receber roles, navega automaticamente para o nav hub sem reload (BR-AUTH-011)"
+  - "Tela de espera exibe nome, data de cadastro, tempo decorrido e instrução de pedir acesso ao líder (BR-AUTH-010)"
+  - "Remover todos os papéis de roles equivale a desativar o usuário — não existe campo disabled separado (BR-ACL-004)"
+
+houve_lacunas_bloqueantes: false
+total_jornadas: 21
+
+jornadas:
+  - id: J01
+    nome: Bootstrap — primeiro usuário do sistema recebe role=admin automaticamente
+    job_to_be_done: Inicializar o sistema com o primeiro administrador sem configuração manual
+    tipo: onboarding
+    pre_condicoes:
+      - Coleção users está vazia (nenhum usuário cadastrado)
+    pos_condicoes:
+      - Primeiro usuário criado com role = "admin"; acessa o painel admin diretamente
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AUTH-008 — primeiro usuário recebe role = \"admin\" via transação Firestore; API verifica coleção users vazia"
+        arquivo_origem: docs/business-rules/auth.md
+      - regra: "BR-AUTH-002 — após OAuth, usuário redirecionado para destino ou nav hub"
+        arquivo_origem: docs/business-rules/auth.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa o sistema e completa o Google OAuth pela primeira vez
+        expectativa: API verifica coleção users vazia em transação; cria documento com role = "admin"; nenhuma tela de espera
+        feature_necessaria: Verificação de coleção vazia em transação Firestore durante a criação do primeiro usuário
+      - passo: 2
+        acao_do_usuario: É redirecionado após o OAuth
+        expectativa: Vai direto para o nav hub ou painel admin sem passar pela tela de espera
+        feature_necessaria: Roteamento pós-login com detecção de role=admin para bypass da tela de espera
+
+  - id: J02
+    nome: Novo voluntário fica na tela de espera após cadastro
+    job_to_be_done: Aguardar aprovação de acesso ao sistema após criar a conta
+    tipo: onboarding
+    pre_condicoes:
+      - Usuário completa Google OAuth; sistema já tem outros usuários
+    pos_condicoes:
+      - Usuário na tela de espera com informações de cadastro e instrução de contato
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AUTH-009 — usuários subsequentes iniciam com roles = {}, role = \"trabalhador\""
+        arquivo_origem: docs/business-rules/auth.md
+      - regra: "BR-AUTH-010 — tela de espera exibe nome, data de cadastro, tempo decorrido e instrução"
+        arquivo_origem: docs/business-rules/auth.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Completa Google OAuth
+        expectativa: Sistema cria usuário com roles = {} e role = "trabalhador"; redireciona para tela de espera
+        feature_necessaria: Criação de usuário com roles vazios e roteamento para tela de espera
+      - passo: 2
+        acao_do_usuario: Vê a tela de espera
+        expectativa: Tela exibe nome do usuário, data de cadastro, tempo decorrido e mensagem peça ao líder para liberar seu acesso
+        feature_necessaria: Tela de espera com informações de cadastro e instrução de contato com o líder
+
+  - id: J03
+    nome: Voluntário recebe acesso automaticamente via Firestore listener
+    job_to_be_done: Acessar o módulo sem precisar atualizar a página após a aprovação do Admin
+    tipo: onboarding
+    pre_condicoes:
+      - Usuário está na tela de espera com roles = {}
+      - Admin atribui roles.almoco ou roles.atendimento em outro dispositivo
+    pos_condicoes:
+      - SPA detecta mudança em roles via onSnapshot e navega para o nav hub sem reload
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AUTH-011 — SPA mantém onSnapshot em users/{uid}; ao atualizar roles navega para nav hub"
+        arquivo_origem: docs/business-rules/auth.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Está na tela de espera; Admin aprova em outro dispositivo
+        expectativa: Listener Firestore detecta mudança em roles; SPA navega automaticamente para o nav hub
+        feature_necessaria: Listener onSnapshot em users/{uid} com navegação automática ao detectar roles
+
+  - id: J04
+    nome: Voluntário usa botão de atualização manual como fallback
+    job_to_be_done: Atualizar o status de acesso quando a aba estava em background e o listener não disparou
+    tipo: edge_case
+    pre_condicoes:
+      - Usuário estava na tela de espera; aba ficou em background; Admin aprovou; listener não disparou
+    pos_condicoes:
+      - Atualização manual aciona recheck do roles; navegação para o nav hub
+    regras_de_negocio_aplicadas:
+      - regra: "BR-AUTH-012 — tela de espera deve oferecer botão de atualização manual como fallback"
+        arquivo_origem: docs/business-rules/auth.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Toca o botão de atualizar na tela de espera
+        expectativa: SPA relê o documento users/{uid} e navega para o nav hub se roles já foi atualizado
+        feature_necessaria: Botão de atualização manual na tela de espera com releitura do documento do usuário
+
+  - id: J05
+    nome: Visualizar todos os usuários e filtrar por aguardando aprovação
+    job_to_be_done: Identificar novos voluntários que precisam de acesso para aprovar rapidamente
+    tipo: happy_path
+    pre_condicoes:
+      - Usuário com role = "admin" ou role = "delegador" acessando o painel admin
+    pos_condicoes:
+      - Lista de usuários exibida; filtro Aguardando aprovação mostra somente roles = {} e role = "trabalhador"
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-009 — Admin pode visualizar todos os usuários registrados"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+      - regra: "BR-ACL-003 — usuário com roles = {} e role = \"trabalhador\" equivale a usuário desativado"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o painel admin
+        expectativa: Lista de todos os usuários com nome, e-mail, data de cadastro e papéis atuais
+        feature_necessaria: Painel admin com lista de todos os usuários e seus papéis
+      - passo: 2
+        acao_do_usuario: Ativa o filtro Aguardando aprovação
+        expectativa: Lista exibe somente usuários com roles = {} e role = "trabalhador"
+        feature_necessaria: Filtro Aguardando aprovação no painel admin
+
+  - id: J06
+    nome: Aprovar novo voluntário para o módulo Almoço Fraterno
+    job_to_be_done: Conceder acesso ao módulo Almoço para voluntário que acabou de se cadastrar
+    tipo: happy_path
+    pre_condicoes:
+      - Admin (ou Delegador com roles.almoco) está no painel admin
+      - Voluntário com roles = {} aguardando aprovação
+    pos_condicoes:
+      - roles.almoco = membro atribuído ao voluntário; SPA do voluntário navega automaticamente para o nav hub
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-009 — Admin pode atribuir qualquer papel em roles a qualquer usuário"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+      - regra: "BR-ACL-005 — roles.almoco = membro concede acesso completo ao módulo Almoço"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Localiza o voluntário na lista e seleciona a ação de atribuir papel
+        expectativa: Painel de edição de papéis do usuário abre
+        feature_necessaria: Ação de edição de papéis por usuário no painel admin
+      - passo: 2
+        acao_do_usuario: Ativa o módulo Almoço (membro) e salva
+        expectativa: roles.almoco = membro salvo; SPA do voluntário detecta via onSnapshot e navega para o nav hub automaticamente
+        feature_necessaria: API de atribuição de papel com propagação via Firestore onSnapshot
+
+  - id: J07
+    nome: Aprovar voluntário como atendente do Atendimento Fraterno
+    job_to_be_done: Conceder papel de atendente para voluntário credenciado para conduzir consultas
+    tipo: happy_path
+    pre_condicoes:
+      - Admin (ou Delegador com roles.atendimento = atendente) está no painel admin
+    pos_condicoes:
+      - roles.atendimento = atendente atribuído; funcionalidades exclusivas de atendente desbloqueadas
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-008 — roles.atendimento = atendente concede ações exclusivas adicionais"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+      - regra: "BR-ACL-011 — Delegador pode promover ao papel atendente se ele próprio for atendente"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o painel de edição de papéis do voluntário
+        expectativa: Opções de membro e atendente exibidas para o módulo Atendimento
+        feature_necessaria: Seletor de nível de papel (membro / atendente) para o módulo Atendimento Fraterno
+      - passo: 2
+        acao_do_usuario: Seleciona atendente e salva
+        expectativa: roles.atendimento = atendente salvo; funcionalidades de atendente desbloqueadas para o voluntário
+        feature_necessaria: API de atribuição de papel atendente com validação de permissão do Admin ou Delegador
+
+  - id: J08
+    nome: Revogar acesso de voluntário inativo
+    job_to_be_done: Desativar voluntário que não participa mais removendo todos os papéis
+    tipo: manutencao
+    pre_condicoes:
+      - Voluntário tem roles com ao menos um módulo atribuído
+      - Admin está no painel admin
+    pos_condicoes:
+      - roles = {} para o voluntário; equivalente a desativação; voluntário cai na tela de espera se tentar acessar
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-004 — remover todos os papéis equivale a desativar o usuário"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+      - regra: "BR-ACL-003 — usuário com roles = {} e role = \"trabalhador\" redireciona para tela de espera"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o painel de papéis do voluntário e remove todos os módulos
+        expectativa: roles atualizado para {}; voluntário perde acesso imediatamente via onSnapshot
+        feature_necessaria: Remoção de todos os papéis de roles com propagação em tempo real via Firestore
+
+  - id: J09
+    nome: Promover usuário a Administrador
+    job_to_be_done: Delegar capacidade total de gestão de acesso a outro voluntário de confiança
+    tipo: manutencao
+    pre_condicoes:
+      - Admin logado; usuário alvo com role diferente de "admin"
+    pos_condicoes:
+      - role = "admin" para o usuário alvo; este passa a ter acesso total ao painel admin
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-009 — Admin pode promover outros usuários a Admin"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o painel de edição do usuário e define o nível de permissão como admin
+        expectativa: role = "admin" salvo; usuário passa a ver o painel admin no próximo acesso
+        feature_necessaria: Controle de nível de permissão (role) no painel admin (somente para Admins)
+
+  - id: J10
+    nome: Rebaixar Administrador
+    job_to_be_done: Remover privilégios de admin de usuário que não exerce mais a função
+    tipo: manutencao
+    pre_condicoes:
+      - Admin logado; usuário alvo com role = "admin"
+      - Existe ao menos outro Admin ativo além do alvo
+    pos_condicoes:
+      - role alterado para "trabalhador" (ou "delegador") para o usuário alvo
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-009 — Admin pode rebaixar outros admins"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+      - regra: "BR-ACL-010 — operação rejeitada se o alvo for o único Admin ativo (HTTP 409)"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o painel de edição do usuário e altera o nível de permissão
+        expectativa: role alterado; usuário perde acesso ao painel admin no próximo acesso
+        feature_necessaria: Alteração de nível de permissão com validação de último Admin
+
+  - id: J11
+    nome: Tentativa de auto-rebaixar como único Administrador
+    job_to_be_done: Tentar rebaixar o próprio nível de permissão quando é o único Admin do sistema
+    tipo: edge_case
+    pre_condicoes:
+      - Admin logado é o único usuário com role = "admin" no sistema
+    pos_condicoes:
+      - Operação rejeitada pela API com HTTP 409; role permanece "admin"
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-010 — último Admin não pode se auto-rebaixar; API retorna HTTP 409"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Tenta rebaixar o próprio nível de permissão
+        expectativa: API retorna HTTP 409; UI exibe mensagem explicando que há pelo menos um outro Admin ativo como requisito
+        feature_necessaria: Tratamento de HTTP 409 com mensagem explicativa sobre restrição do último Admin
+
+  - id: J12
+    nome: Promover usuário a Delegador
+    job_to_be_done: Delegar capacidade de gerenciar acesso dentro do escopo do Delegador a outro voluntário
+    tipo: manutencao
+    pre_condicoes:
+      - Admin logado; usuário alvo com role diferente de "delegador"
+    pos_condicoes:
+      - role = "delegador" para o usuário; este pode atribuir módulos que possui a outros
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-009 — somente Admin pode alterar o role de outros usuários"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o painel de edição do usuário e define o nível de permissão como delegador
+        expectativa: role = "delegador" salvo; controle disponível somente para Admins no painel
+        feature_necessaria: Controle de nível de permissão no painel admin (somente para Admins)
+
+  - id: J13
+    nome: Rebaixar Delegador para Trabalhador
+    job_to_be_done: Remover capacidade de delegação de voluntário que não exerce mais a coordenação
+    tipo: manutencao
+    pre_condicoes:
+      - Admin logado; usuário alvo com role = "delegador"
+    pos_condicoes:
+      - role = "trabalhador" para o usuário; perde capacidade de atribuir papéis a outros
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-009 — Admin pode alterar o role de qualquer usuário"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Altera o nível de permissão do usuário para trabalhador no painel admin
+        expectativa: role = "trabalhador" salvo; usuário perde acesso ao painel admin no próximo reload
+        feature_necessaria: Alteração de nível de permissão no painel admin
+
+  - id: J14
+    nome: Admin atribui módulo a si mesmo
+    job_to_be_done: Acessar operações de um módulo sendo o próprio administrador que concede acesso
+    tipo: happy_path
+    pre_condicoes:
+      - Admin logado sem o módulo desejado em roles
+    pos_condicoes:
+      - roles atualizado com o módulo; Admin passa a operar como membro do módulo também
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-009 — Admin pode atribuir módulos a si mesmo sem depender de outro Admin"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+      - regra: "BR-ACL-002 — Admin com roles.almoco também opera como membro do Almoço"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: No painel de edição do próprio perfil, ativa o módulo desejado
+        expectativa: roles atualizado; nav hub passa a exibir o módulo recém-adicionado
+        feature_necessaria: Auto-edição de roles pelo Admin no painel admin
+
+  - id: J15
+    nome: Delegador atribui módulo que possui a outro usuário
+    job_to_be_done: Aprovar acesso de novo voluntário dentro do escopo do Delegador
+    tipo: happy_path
+    pre_condicoes:
+      - Delegador com roles.almoco (por exemplo) logado no painel admin
+      - Voluntário com roles = {} aguardando aprovação
+    pos_condicoes:
+      - roles.almoco = membro atribuído ao voluntário; SPA do voluntário navega para o nav hub
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-011 — Delegador pode atribuir módulos que ele mesmo possui em roles"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Localiza voluntário aguardando aprovação no painel admin
+        expectativa: Painel admin acessível para Delegador com escopo restrito aos seus módulos
+        feature_necessaria: Painel admin acessível para Delegadores com UI mostrando somente módulos atribuíveis
+      - passo: 2
+        acao_do_usuario: Atribui o módulo Almoço (membro) ao voluntário e salva
+        expectativa: roles.almoco = membro salvo; voluntário recebe acesso; Delegador não pode atribuir módulos além do seu escopo
+        feature_necessaria: Atribuição de papel por Delegador restrita a módulos que ele possui
+
+  - id: J16
+    nome: Delegador tenta atribuir módulo que não possui
+    job_to_be_done: Tentar conceder acesso ao módulo Atendimento sendo Delegador só com roles.almoco
+    tipo: edge_case
+    pre_condicoes:
+      - Delegador com apenas roles.almoco (sem roles.atendimento)
+    pos_condicoes:
+      - Operação rejeitada pela API com HTTP 403; módulo Atendimento não atribuído
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-012 — Delegador não pode atribuir módulos que não possui; API rejeita com HTTP 403"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Tenta ativar o módulo Atendimento no painel de papéis de um voluntário
+        expectativa: UI desabilita ou oculta opções além do escopo do Delegador; ou API retorna HTTP 403 com mensagem clara
+        feature_necessaria: Restrição de UI e API para Delegador a somente seus módulos
+
+  - id: J17
+    nome: Delegador promove membro a atendente (sendo ele mesmo atendente)
+    job_to_be_done: Elevar papel de voluntário de membro para atendente dentro do módulo Atendimento
+    tipo: happy_path
+    pre_condicoes:
+      - Delegador com roles.atendimento = atendente
+      - Voluntário alvo com roles.atendimento = membro
+    pos_condicoes:
+      - roles.atendimento = atendente para o voluntário; funcionalidades exclusivas desbloqueadas
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-011 — Delegador pode promover ao papel atendente se ele próprio for atendente"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Altera o papel do voluntário de membro para atendente no módulo Atendimento
+        expectativa: Alteração aceita pela API pois o Delegador possui o papel atendente
+        feature_necessaria: API de promoção de papel com validação de escopo do Delegador
+
+  - id: J18
+    nome: Delegador tenta alterar nível de permissão de usuário
+    job_to_be_done: Tentar promover um voluntário a Admin sendo apenas Delegador
+    tipo: edge_case
+    pre_condicoes:
+      - Usuário com role = "delegador"
+    pos_condicoes:
+      - Operação bloqueada; controles de nível de permissão não disponíveis na UI do Delegador
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-012 — Delegador não pode alterar o role de nenhum usuário"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa o painel de edição de um usuário
+        expectativa: Controles de nível de permissão ausentes ou desabilitados para Delegadores
+        feature_necessaria: UI do painel admin condicional — controles de nível de permissão visíveis somente para Admins
+
+  - id: J19
+    nome: Admin busca usuário por nome no painel
+    job_to_be_done: Localizar um usuário específico em uma lista potencialmente longa
+    tipo: happy_path
+    pre_condicoes:
+      - Admin logado no painel admin com lista de usuários
+    pos_condicoes:
+      - Usuário localizado e selecionado
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-009 — Admin visualiza todos os usuários registrados"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Digita o nome ou e-mail no campo de busca do painel admin
+        expectativa: Lista filtrada em tempo real mostrando usuários correspondentes
+        feature_necessaria: Campo de busca por nome ou e-mail no painel admin com filtragem em tempo real
+
+  - id: J20
+    nome: Delegador auto-promove seu próprio papel dentro de módulo que possui
+    job_to_be_done: Promover o próprio papel de membro para atendente sem precisar de outro Admin
+    tipo: happy_path
+    pre_condicoes:
+      - Delegador com roles.atendimento = membro e role = "delegador"
+    pos_condicoes:
+      - roles.atendimento = atendente para o próprio Delegador
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-013 — Delegador pode se auto-promover dentro dos módulos que já possui"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Acessa o próprio perfil no painel admin e eleva o papel de membro para atendente
+        expectativa: API aceita a auto-promoção pois o Delegador já possui o módulo Atendimento
+        feature_necessaria: Auto-edição de papel dentro do escopo do Delegador no painel admin
+
+  - id: J21
+    nome: Visão geral do painel admin com usuários e papéis
+    job_to_be_done: Ter uma visão consolidada de quem tem acesso a quê no sistema
+    tipo: happy_path
+    pre_condicoes:
+      - Admin ou Delegador logado
+    pos_condicoes:
+      - Lista completa de usuários com papéis exibida; fácil identificação de quem tem o quê
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-001 — estrutura de papéis: role (trabalhador|delegador|admin), roles.almoco, roles.atendimento"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Abre o painel admin
+        expectativa: Tabela ou lista com usuários mostrando nome, e-mail, data de cadastro, role e roles de forma compacta e legível
+        feature_necessaria: Painel admin com exibição compacta de todos os papéis por usuário
+
+features_necessarias_consolidadas:
+  - nome: Painel admin com lista de usuários e papéis
+    descricao_funcional: >-
+      Lista compacta de todos os usuários com nome, e-mail, data de cadastro, nível de
+      permissão (role) e roles; busca por nome/e-mail e filtro Aguardando aprovação.
+    jornadas_afetadas: [J05, J06, J07, J08, J09, J10, J12, J13, J14, J19, J21]
+    criticidade: alta
+    justificativa: Interface central de toda gestão de acesso; sem ela nenhuma aprovação é possível
+
+  - nome: Editor de papéis por usuário com controles condicionais por tipo de operador
+    descricao_funcional: >-
+      Painel de edição de um usuário com toggles para roles.almoco, roles.atendimento
+      (membro/atendente) e seletor de nível de permissão (trabalhador/delegador/admin).
+      Controles de nível de permissão visíveis somente para Admins; módulos exibidos
+      conforme escopo do Delegador.
+    jornadas_afetadas: [J06, J07, J08, J09, J10, J12, J13, J14, J15, J16, J17, J18, J20]
+    criticidade: alta
+    justificativa: Core funcional do Admin e Delegador; deve respeitar escopo de forma visível para evitar erros
+
+  - nome: Restrição de escopo do Delegador na UI e na API
+    descricao_funcional: >-
+      UI desabilita ou oculta módulos além do escopo do Delegador; API valida e retorna
+      HTTP 403 se Delegador tenta atribuir módulo que não possui.
+    jornadas_afetadas: [J15, J16, J17, J18]
+    criticidade: alta
+    justificativa: Requisito BR-ACL-011 e BR-ACL-012; sem restrição visual o Delegador pode gerar erros frustrantes
+
+  - nome: Tela de espera com informações de cadastro e botão de atualização manual
+    descricao_funcional: >-
+      Tela exibida para usuários com roles = {} e role = "trabalhador"; mostra nome, data de cadastro,
+      tempo decorrido, instrução de contato e botão de atualização manual como fallback.
+    jornadas_afetadas: [J02, J04]
+    criticidade: alta
+    justificativa: Requisito BR-AUTH-010 e BR-AUTH-012; experiência de onboarding do voluntário
+
+  - nome: Listener onSnapshot em users/{uid} com navegação automática
+    descricao_funcional: >-
+      SPA mantém onSnapshot no documento do usuário autenticado; ao detectar atualização
+      de roles, navega automaticamente para o nav hub sem reload de página.
+    jornadas_afetadas: [J03, J06]
+    criticidade: alta
+    justificativa: Requisito BR-AUTH-011; experiência de aprovação em tempo real sem ação do voluntário
+
+  - nome: Bootstrap do primeiro administrador em transação Firestore
+    descricao_funcional: >-
+      Na criação do primeiro usuário, API verifica atomicamente se a coleção users está vazia
+      e, se estiver, cria o documento com role = "admin".
+    jornadas_afetadas: [J01]
+    criticidade: alta
+    justificativa: Requisito BR-AUTH-008; sem isso o sistema não tem como inicializar sem configuração manual
+
+  - nome: Tratamento de HTTP 409 para auto-rebaixamento do último Admin
+    descricao_funcional: >-
+      API retorna HTTP 409 ao detectar auto-rebaixamento do último Admin ativo;
+      UI exibe mensagem explicando a restrição com clareza.
+    jornadas_afetadas: [J11]
+    criticidade: alta
+    justificativa: Requisito BR-ACL-010; sem isso o sistema pode ficar sem nenhum Admin
+
+  - nome: Filtro Aguardando aprovação no painel admin
+    descricao_funcional: >-
+      Filtro que exibe somente usuários com roles = {} e role = "trabalhador", facilitando
+      a identificação de voluntários aguardando acesso.
+    jornadas_afetadas: [J05, J15]
+    criticidade: alta
+    justificativa: Operação mais frequente do Admin/Delegador; sem filtro a lista fica difícil de operar
+
+  - nome: Propagação de mudança de roles em tempo real para o SPA do voluntário
+    descricao_funcional: >-
+      Ao salvar roles pelo Admin, o Firestore propaga a mudança via onSnapshot para o SPA
+      do voluntário que está na tela de espera, navegando-o automaticamente.
+    jornadas_afetadas: [J03, J06, J08]
+    criticidade: alta
+    justificativa: Requisito BR-AUTH-011; experiência sem reload é fundamental para voluntários esperando aprovação
+
+  - nome: Botão de atualização manual na tela de espera
+    descricao_funcional: >-
+      Botão na tela de espera que aciona releitura do documento users/{uid} e navega
+      para o nav hub se roles foi atualizado; fallback para abas em background.
+    jornadas_afetadas: [J04]
+    criticidade: media
+    justificativa: Requisito BR-AUTH-012; necessário como fallback quando o listener Firestore não dispara
+
+inconsistencias_encontradas: []
+
+premissas_assumidas:
+  - id: P01
+    descricao: O painel admin é acessível via uma rota /admin dedicada e aparece no nav hub apenas para usuários com role = "admin" ou role = "delegador"
+    impacto: J05, J14, J15, J18, J21
+    pergunta_relacionada: V01
+  - id: P02
+    descricao: O Delegador acessa o mesmo painel admin que o Admin, mas com opções restritas ao seu escopo; não existe um painel separado para Delegadores
+    impacto: J15, J16, J17, J18, J20
+    pergunta_relacionada: V02
+  - id: P03
+    descricao: A tela de espera detecta automaticamente quando o próprio usuário (não o Admin) faz login em outro dispositivo; o onSnapshot está sempre ativo independentemente do contexto
+    impacto: J03, J04
+    pergunta_relacionada: V03
+  - id: P04
+    descricao: Revogar um módulo de um usuário que está atualmente usando o sistema resulta em redirecionamento imediato para a tela de espera via onSnapshot
+    impacto: J08
+    pergunta_relacionada: V04
+
+proximos_passos:
+  - "Painel admin com lista de usuários e filtro Aguardando aprovação (J05) — entrada principal de toda gestão de acesso"
+  - "Editor de papéis com controles condicionais por tipo de operador (J06, J07, J15) — operação central de aprovação"
+  - "Tela de espera com informações de cadastro e botão de atualização (J02, J04) — experiência de onboarding do voluntário"
+  - "Bootstrap do primeiro Admin em transação Firestore (J01) — pré-requisito para qualquer uso do sistema"
+  - "Restrição de escopo do Delegador na UI (J16, J18) — sem isso o Delegador gera erros frustrantes por tentativas inválidas"

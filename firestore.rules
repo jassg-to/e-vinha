@@ -1,0 +1,49 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // User can read their own document (required for onSnapshot in the SPA)
+    match /users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Audit: backend only (Admin SDK bypasses rules)
+    match /audit/{docId} {
+      allow read, write: if false;
+    }
+
+    // Doc do evento — leitura para SPA com roles.almoco (onSnapshot das pools de
+    // walk-in, cozinha/caixa realtime). Escrita permanece negada: toda mutação passa
+    // pelo backend (Admin SDK ignora rules). Mesmo predicado da regra de reservas
+    // (AD-030). Irmão do bloco de reservas — regras não cascateiam (AD-031).
+    match /eventos/{eventoId} {
+      allow read: if request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.almoco != null;
+      allow write: if false;
+    }
+
+    // Reservas do Almoço — leitura para SPA com roles.almoco (onSnapshot da tabela
+    // do Caixa, CXA-005). Escrita permanece negada: toda mutação passa pelo backend
+    // (Admin SDK ignora rules). Primeira leitura realtime além de users/{uid} (AD-030).
+    match /eventos/{eventoId}/reservas/{reservaId} {
+      allow read: if request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.almoco != null;
+      allow write: if false;
+    }
+
+    // Produtos do Almoço — leitura para SPA com roles.almoco (onSnapshot da cozinha
+    // e caixa realtime, cozinha-produtos). Escrita permanece negada: toda mutação passa
+    // pelo backend (Admin SDK ignora rules). Regra-irmã: rules não cascateiam (AD-031).
+    match /eventos/{eventoId}/produtos/{produtoId} {
+      allow read: if request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.almoco != null;
+      allow write: if false;
+    }
+
+    // Deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

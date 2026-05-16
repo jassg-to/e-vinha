@@ -1,0 +1,163 @@
+import { test as base, expect } from "@playwright/test";
+import { test } from "./fixtures/index.ts";
+import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+
+/**
+ * Smoke E2E da folha de preparo de takeout (feature folha-takeout).
+ *
+ * Cobre:
+ *  - Matriz de acesso do route group (print): a folha não vaza para quem não
+ *    tem roles.almoco (guard de (print)/almoco/+layout.svelte).
+ *  - Happy-path: logado como almoco, a folha renderiza cabeçalho + botão
+ *    Imprimir e NÃO tem AppBar (página standalone print-focused).
+ *
+ * Pré-requisito: `just all` rodando (emulators + api + dev).
+ *
+ * Seed: o happy-path exige um evento com date ≥ hoje, senão a folha cai em
+ * "Nenhum evento próximo encontrado" e o cabeçalho não renderiza. Padrão de
+ * caixa.test.ts: beforeAll limpa TODOS os eventos (determinismo do "próximo
+ * evento") + semeia um evento via REST (Bearer owner); afterAll limpa o
+ * semeado. Não semeia reservas — a folha vazia (cabeçalho zerado + 5 linhas)
+ * já é estado válido.
+ */
+
+const EVENTOS_BASE = `${EMULATOR_FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/eventos`;
+const SEED_EVENTO_ID = "e2e-folha-smoke";
+
+async function seedEvento(): Promise<void> {
+  const d = new Date();
+  d.setDate(d.getDate() + 7); // próxima semana — dentro da janela ativa
+  const date = d.toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+
+  await fetch(
+    `${EVENTOS_BASE}/${SEED_EVENTO_ID}?updateMask.fieldPaths=date&updateMask.fieldPaths=precoAdulto&updateMask.fieldPaths=precoInfantil&updateMask.fieldPaths=precoPote&updateMask.fieldPaths=precoTakeoutCompleto&updateMask.fieldPaths=meatCapacity&updateMask.fieldPaths=veganCapacity&updateMask.fieldPaths=meatRemaining&updateMask.fieldPaths=veganRemaining&updateMask.fieldPaths=createdAt&updateMask.fieldPaths=createdBy&updateMask.fieldPaths=updatedAt`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer owner",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        fields: {
+          date: { stringValue: date },
+          precoAdulto: { integerValue: 2500 },
+          precoInfantil: { integerValue: 1000 },
+          precoPote: { integerValue: 1500 },
+          precoTakeoutCompleto: { integerValue: 2300 },
+          meatCapacity: { integerValue: 90 },
+          veganCapacity: { integerValue: 10 },
+          meatRemaining: { integerValue: 90 },
+          veganRemaining: { integerValue: 10 },
+          createdAt: { timestampValue: now },
+          createdBy: { stringValue: "e2e-seed" },
+          updatedAt: { timestampValue: now },
+        },
+      }),
+    },
+  );
+}
+
+// Limpa TODOS os eventos do emulador (+ subcoleção reservas de cada), para que
+// o evento semeado seja o único "próximo evento" determinístico.
+async function clearAllEventos(): Promise<void> {
+  const list = await fetch(EVENTOS_BASE, {
+    headers: { Authorization: "Bearer owner" },
+  });
+  if (!list.ok) return;
+  const { documents } = (await list.json()) as {
+    documents?: Array<{ name: string }>;
+  };
+  for (const ev of documents ?? []) {
+    const reservas = await fetch(
+      `${EMULATOR_FIRESTORE}/v1/${ev.name}/reservas`,
+      {
+        headers: { Authorization: "Bearer owner" },
+      },
+    );
+    if (reservas.ok) {
+      const { documents: rdocs } = (await reservas.json()) as {
+        documents?: Array<{ name: string }>;
+      };
+      for (const r of rdocs ?? []) {
+        await fetch(`${EMULATOR_FIRESTORE}/v1/${r.name}`, {
+          method: "DELETE",
+          headers: { Authorization: "Bearer owner" },
+        });
+      }
+    }
+    await fetch(`${EMULATOR_FIRESTORE}/v1/${ev.name}`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer owner" },
+    });
+  }
+}
+
+// ─── Matriz de acesso ──────────────────────────────────────────────────────────
+
+base.describe("folha-takeout — sem autenticação", () => {
+  base.test("redireciona para /login", async ({ page }) => {
+    await page.goto("/almoco/folha-takeout");
+    await expect(page).toHaveURL(/\/login/);
+  });
+});
+
+test.describe("folha-takeout — usuário sem role", () => {
+  test.use({ role: "sem-role" });
+
+  test("não acessa a folha — redireciona fora", async ({
+    authedPage: page,
+  }) => {
+    await page.goto("/almoco/folha-takeout");
+    await expect(page).not.toHaveURL(/\/almoco\/folha-takeout/);
+  });
+});
+
+test.describe("folha-takeout — usuário gestao (admin)", () => {
+  test.use({ role: "gestao" });
+
+  test("acessa a folha", async ({ authedPage: page }) => {
+    await page.goto("/almoco/folha-takeout");
+    await expect(page).toHaveURL(/\/almoco\/folha-takeout/);
+  });
+});
+
+// ─── Happy-path (almoco, com evento semeado) ────────────────────────────────────
+
+test.describe("folha-takeout — fluxo almoco", () => {
+  test.use({ role: "almoco" });
+
+  test.beforeAll(async () => {
+    await clearAllEventos();
+    await seedEvento();
+  });
+
+  test.afterAll(clearAllEventos);
+
+  test("renderiza a folha (cabeçalho + Imprimir) sem AppBar", async ({
+    authedPage: page,
+  }) => {
+    await page.goto("/almoco/folha-takeout");
+    await expect(page).toHaveURL(/\/almoco\/folha-takeout/, { timeout: 10000 });
+
+    // Cabeçalho da folha e colunas por tipo de prato.
+    await expect(
+      page.getByRole("heading", { name: "Folha de preparo de takeout" }),
+    ).toBeVisible({ timeout: 10000 });
+    await expect(
+      page.getByRole("columnheader", { name: "Tradicional" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("columnheader", { name: "Simples" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("columnheader", { name: "Vegana" }),
+    ).toBeVisible();
+
+    // Botão Imprimir presente.
+    await expect(page.getByRole("button", { name: "Imprimir" })).toBeVisible();
+
+    // Sem AppBar: o botão "Sair" do AppBar não existe nesta página standalone.
+    await expect(page.getByRole("button", { name: "Sair" })).toHaveCount(0);
+  });
+});

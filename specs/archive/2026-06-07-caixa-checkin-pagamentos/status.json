@@ -1,0 +1,9 @@
+{
+  "feature": "caixa-checkin-pagamentos",
+  "status": "complete",
+  "current_step": 18,
+  "total_steps": 18,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
+  "errors": [],
+  "notes": "Fase 4 completa. Backend: validatePaymentPayload, RegisterPayment, SetCheckin, UnsetCheckin, RSV-015 em DeleteReserva, 3 handlers, 3 rotas, testes unit/handler/integration. Frontend: api.ts (+3 métodos), format.ts (classificarAPagar), PaymentForm.svelte, caixa/+page.svelte, hub ativado, lista de reservas reestruturada (R1-W2), detalhe esconde cancelar (RSV-015), Vitest (classificarAPagar), e2e caixa.test.ts com seed via REST de subcoleção. just vet+cover passam; npm lint+check+build passam; integration tests aguardam emulador para PASS (pulam sem ele — mesmo padrão dos demais)."
+}

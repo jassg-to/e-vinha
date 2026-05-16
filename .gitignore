@@ -1,0 +1,61 @@
+# Claude Code — internal tool files (documentation subdirs tracked separately)
+.claude/settings.local.json
+.claude/*.lock
+
+# Just for convenience (easier to reference and use from IDE or Agent)
+/tmp/
+.obsidian/
+
+# Firebase
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+*-debug.log
+
+# Service account keys — never commit
+*-service-account*.json
+service-account*.json
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+# Keep examples and per-environment configs (Firebase web keys são públicas por design)
+!.env.example
+!frontend/.env.example
+!backend/.env.example
+!frontend/.env.development
+!frontend/.env.production
+
+# Go
+backend/bin/
+backend/e-vinha
+*.exe
+*.test
+*.out
+
+# Node / SvelteKit
+frontend/node_modules/
+frontend/build/
+frontend/.svelte-kit/
+frontend/coverage/
+node_modules/
+
+# Playwright — artefatos de teste (gerados em cada run, nunca commitar)
+frontend/test-results/
+frontend/playwright-report/
+frontend/e2e/.auth/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Emulator data (exported snapshots)
+emulator-data/
