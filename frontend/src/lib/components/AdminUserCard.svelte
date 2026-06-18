@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { Card, Select } from "m3-svelte";
-  import { canEditModule } from "$lib/admin";
   import type { UserDoc } from "$lib/types";
+  import UserRoleControl from "./UserRoleControl.svelte";
 
   type Props = {
     user: UserDoc;
@@ -19,91 +18,140 @@
     onAtendimentoChange,
   }: Props = $props();
 
-  let canEditAlmoco = $derived(canEditModule(viewerRoles, "almoco"));
-  let canEditAtendimento = $derived(canEditModule(viewerRoles, "atendimento"));
-  let canEditGestao = $derived(viewerRoles.gestao === "admin");
+  let expanded = $state(false);
+
+  let isPending = $derived(Object.keys(user.roles).length === 0);
+
+  let activeRoles = $derived.by(() => {
+    const labels: string[] = [];
+    if (user.roles?.almoco) labels.push(user.roles.almoco);
+    if (user.roles?.atendimento) labels.push(user.roles.atendimento);
+    if (user.roles?.gestao) labels.push(user.roles.gestao);
+    return labels;
+  });
 </script>
 
-<Card variant="outlined">
-  <div class="card-inner">
-    <dl>
-      <dt>Nome</dt>
-      <dd>{user.displayName}</dd>
-      <dt>E-mail</dt>
-      <dd>{user.email}</dd>
-    </dl>
+<div class="user-row" class:pending={isPending}>
+  <button
+    type="button"
+    class="row-summary"
+    aria-expanded={expanded}
+    onclick={() => (expanded = !expanded)}
+  >
+    <div class="row-identity">
+      <span class="row-name">{user.displayName}</span>
+      <div class="row-meta">
+        <span class="row-email">{user.email}</span>
+        {#if isPending}
+          <span
+            class="material-symbols-outlined pending-icon"
+            title="Aguardando aprovação"
+            aria-label="Aguardando aprovação">schedule</span
+          >
+        {:else if activeRoles.length}
+          <span class="role-summary">{activeRoles.join(" · ")}</span>
+        {/if}
+      </div>
+    </div>
+    <span
+      class="material-symbols-outlined chevron"
+      class:rotated={expanded}
+      aria-hidden="true">expand_more</span
+    >
+  </button>
 
-    <div class="field">
-      <Select
-        label="Almoço"
-        value={user.roles?.almoco ?? ""}
-        disabled={!canEditAlmoco}
-        options={[
-          { text: "—", value: "" },
-          { text: "membro", value: "membro" },
-        ]}
-        onchange={(e) =>
-          onAlmocoChange(user.uid, (e.target as HTMLSelectElement).value)}
+  {#if expanded}
+    <div class="row-editor">
+      <UserRoleControl
+        {user}
+        {viewerRoles}
+        canEdit={true}
+        {onAlmocoChange}
+        {onAtendimentoChange}
+        {onGestaoChange}
       />
     </div>
-
-    <div class="field">
-      <Select
-        label="Atendimento"
-        value={user.roles?.atendimento ?? ""}
-        disabled={!canEditAtendimento}
-        options={[
-          { text: "—", value: "" },
-          { text: "membro", value: "membro" },
-          { text: "atendente", value: "atendente" },
-        ]}
-        onchange={(e) =>
-          onAtendimentoChange(user.uid, (e.target as HTMLSelectElement).value)}
-      />
-    </div>
-
-    <div class="field">
-      <Select
-        label="Gestão"
-        value={user.roles?.gestao ?? ""}
-        disabled={!canEditGestao}
-        options={[
-          { text: "—", value: "" },
-          { text: "delegador", value: "delegador" },
-          { text: "admin", value: "admin" },
-        ]}
-        onchange={(e) =>
-          onGestaoChange(user.uid, (e.target as HTMLSelectElement).value)}
-      />
-    </div>
-  </div>
-</Card>
+  {/if}
+</div>
 
 <style>
-  .card-inner {
+  .user-row {
+    border-bottom: 1px solid var(--m3c-outline-variant);
+  }
+  .user-row:last-child {
+    border-bottom: none;
+  }
+  .user-row.pending {
+    opacity: 0.55;
+  }
+
+  .row-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0.625rem 0;
+    gap: 0.5rem;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    text-align: left;
+    color: inherit;
+  }
+  .row-summary:focus-visible {
+    outline: 2px solid var(--m3c-primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  .row-identity {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    padding: 1rem;
+    gap: 0.125rem;
+    flex: 1;
+    min-width: 0;
   }
-  dl {
-    margin: 0;
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.25rem 0.75rem;
-  }
-  dt {
-    font: var(--m3-label-small);
-    color: var(--m3c-on-surface-variant);
-  }
-  dd {
-    margin: 0;
-    font: var(--m3-body-medium);
+  .row-name {
+    font: var(--m3-title-small);
     color: var(--m3c-on-surface);
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .field {
-    margin-top: 0.5rem;
+  .row-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .row-email {
+    font: var(--m3-body-small);
+    color: var(--m3c-on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .role-summary {
+    font: var(--m3-label-small);
+    color: var(--m3c-primary);
+  }
+  .pending-icon {
+    font-size: 14px;
+    color: var(--m3c-on-surface-variant);
+    flex-shrink: 0;
+  }
+
+  .chevron {
+    font-size: 20px;
+    color: var(--m3c-on-surface-variant);
+    flex-shrink: 0;
+    transition: transform 200ms ease;
+  }
+  .chevron.rotated {
+    transform: rotate(180deg);
+  }
+
+  .row-editor {
+    padding-bottom: 0.75rem;
   }
 </style>

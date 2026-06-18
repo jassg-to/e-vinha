@@ -150,7 +150,7 @@ test.describe("almoço — fluxo de reservas", () => {
   test("almoco cria reserva e vê na lista", async ({ authedPage: page }) => {
     // Lista começa vazia.
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas`);
-    await expect(page.getByText("Nenhuma reserva ainda.")).toBeVisible();
+    await expect(page.getByText("Nenhuma reserva")).toBeVisible();
 
     // Vagas restantes aparecem no header (seed: meatRemaining=90, veganRemaining=10).
     // Escopadas ao container .vagas — "Vegana" também é option do seletor de tipo no /novo.
@@ -193,11 +193,11 @@ test.describe("almoço — fluxo de reservas", () => {
     // Sucesso → redireciona para lista de reservas do evento.
     await expect(page).toHaveURL(/\/reservas\/?$/);
 
-    // Reserva aparece na lista com nome e resumo dos itens (ambos os itens persistidos).
+    // Reserva aparece na lista com nome e resumo (ReservaCard: "N itens · $X.XX").
+    // 2 adultos ($25) + 1 infantil ($10) = 3 itens, $60.00 total.
     await expect(page.getByText("João E2E")).toBeVisible();
-    // Tipo default agora é "simples" (bug G2-6); o teste não seleciona tipo.
-    await expect(page.getByText(/2× simples \(adulto\)/)).toBeVisible();
-    await expect(page.getByText(/1× simples \(infantil\)/)).toBeVisible();
+    // ReservaCard mostra "N itens" (não breakdown por tipo); G2-6 coberto por ReservaItemsEditor.test.ts.
+    await expect(page.getByText("3 itens")).toBeVisible();
   });
 
   test("reserva infantil: A pagar reflete precoInfantil configurado (não floor)", async ({

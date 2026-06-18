@@ -3,6 +3,10 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/stores";
   import { Button } from "m3-svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
+  import EmptyState from "$lib/components/EmptyState.svelte";
+  import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
+  import ReservaCard from "$lib/components/ReservaCard.svelte";
   import {
     api,
     type Reserva,
@@ -11,13 +15,7 @@
     type RevokePaymentPayload,
     type EditPaymentPayload,
   } from "$lib/api";
-  import {
-    formatCAD,
-    formatDateBR,
-    isEventoAtivo,
-    isEventoFuturo,
-    classificarAPagar,
-  } from "$lib/format";
+  import { formatDateBR, isEventoAtivo, isEventoFuturo } from "$lib/format";
   import { snackbarStore } from "$lib/stores/snackbar";
   import { waMeUrl } from "$lib/phone";
   import PaymentForm from "$lib/components/PaymentForm.svelte";
@@ -208,33 +206,36 @@
     </div>
   {/if}
 
-  <header class="head">
-    <h1 class="headline">Reservas</h1>
+  <PageHeader
+    title="Reservas"
+    backHref={`/almoco/eventos/${eventoId}`}
+    backLabel="Evento"
+  >
     {#if eventoAtual}
       <VagasRestantes
         meatRemaining={eventoAtual.meatRemaining}
         veganRemaining={eventoAtual.veganRemaining}
       />
     {/if}
-    <div class="head-actions">
-      <Button variant="text" onclick={() => goto("/almoco")}>← Almoço</Button>
-      <Button
-        variant="filled"
-        onclick={() => goto(`/almoco/eventos/${eventoId}/reservas/novo`)}
-      >
-        Nova reserva
-      </Button>
-    </div>
-  </header>
+    <Button
+      variant="filled"
+      onclick={() => goto(`/almoco/eventos/${eventoId}/reservas/novo`)}
+    >
+      Nova reserva
+    </Button>
+  </PageHeader>
 
   {#if loading}
-    <p class="info">Carregando...</p>
+    <LoadingFeedback variant="spinner" label="Carregando reservas…" />
   {:else if reservas.length === 0}
-    <p class="info">Nenhuma reserva ainda.</p>
+    <EmptyState
+      icon="forum"
+      title="Nenhuma reserva"
+      description="Ainda não há reservas para este evento."
+    />
   {:else}
     <ul class="lista">
       {#each reservas as r (r.id)}
-        {@const estado = classificarAPagar(r.aPagar)}
         <li class="item">
           <!-- Linha principal: navegação e ações inline como irmãos (R1-W2) -->
           <div class="item-row">
@@ -245,24 +246,7 @@
               onclick={() =>
                 goto(`/almoco/eventos/${eventoId}/reservas/${r.id}`)}
             >
-              <span class="item-nome">
-                {r.name}
-                {#if r.checkedInAt}
-                  <span class="badge-checkin" aria-label="presente">✓</span>
-                {/if}
-              </span>
-              <span class="item-info">
-                {r.items
-                  .map((i) => `${i.quantidade}× ${i.type} (${i.categoria})`)
-                  .join(", ")}
-              </span>
-              <span class="item-apagar item-apagar--{estado}">
-                {estado === "devendo"
-                  ? `A pagar: ${formatCAD(r.aPagar)}`
-                  : estado === "quitado"
-                    ? "Quitado"
-                    : `Doação: ${formatCAD(-r.aPagar)}`}
-              </span>
+              <ReservaCard reserva={r} />
             </button>
 
             <!-- Ações inline (irmãs do botão de navegação, fora dele) -->
@@ -404,28 +388,6 @@
     color: var(--m3c-on-secondary-container);
     text-decoration: underline;
   }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-  .head-actions {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-  }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
-  }
-  .info {
-    margin: 0;
-    font: var(--m3-body-medium);
-    color: var(--m3c-on-surface-variant);
-  }
   .lista {
     list-style: none;
     padding: 0;
@@ -446,54 +408,13 @@
     gap: 0;
   }
   .item-btn {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
     flex: 1;
-    padding: 0.75rem 1rem;
+    padding: 0;
     background: transparent;
     border: none;
     border-right: 1px solid var(--m3c-outline-variant);
     cursor: pointer;
     text-align: left;
-  }
-  .item-nome {
-    font: var(--m3-body-large);
-    color: var(--m3c-on-surface);
-    font-weight: 500;
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .badge-checkin {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--m3c-primary);
-    color: var(--m3c-on-primary);
-    border-radius: 50%;
-    width: 1.25rem;
-    height: 1.25rem;
-    font-size: 0.75rem;
-    font-weight: 700;
-    flex-shrink: 0;
-  }
-  .item-info {
-    font: var(--m3-body-medium);
-    color: var(--m3c-on-surface-variant);
-  }
-  .item-apagar {
-    font: var(--m3-body-medium);
-    font-weight: 500;
-  }
-  .item-apagar--devendo {
-    color: var(--m3c-error);
-  }
-  .item-apagar--quitado {
-    color: var(--m3c-primary);
-  }
-  .item-apagar--doação {
-    color: var(--m3c-tertiary, var(--m3c-primary));
   }
   .item-acoes {
     display: flex;

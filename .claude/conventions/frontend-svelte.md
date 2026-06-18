@@ -149,7 +149,40 @@ Exportar apenas `{ subscribe }` (ou objeto wrapper) — `set` privado. `unsubscr
 
 **Stores `.ts` não migram para `.svelte.ts`.** Runes são sintaxe `.svelte` / `.svelte.ts`-only; manter os stores em `.ts` com `writable` preserva os testes existentes (auth, userDoc, api) e o contrato de subscribe que componentes consumem.
 
+## 8. Biblioteca de primitivas UX (mobile-first)
+
+Adicionada na feature `ux-ui-mobile-first` (2026-06-17). Componentes em `src/lib/components/`.
+
+### Alvo tocável
+
+- Mínimo geral: **44px** (`min-height: 44px; min-width: 44px`). Usar `TouchTarget.svelte` quando o filho não controla seu próprio tamanho.
+- Controles de incremento/decremento (Cozinha): **48px**.
+
+### Material Symbols — subset obrigatório
+
+A fonte carrega com `&text=<ligatures>` em `frontend/src/app.html`. Ícone novo só renderiza se a ligature estiver nessa lista. `npm run check` passa mesmo faltando — a falha é puramente visual. Regra: **ao adicionar `<span class="material-symbols-outlined">nome</span>`, atualizar o subset no mesmo passo**.
+
+### Tokens — zero hex literal
+
+Cores sempre em `var(--m3c-*)`. Cores derivadas: `color-mix(in srgb, var(--m3c-X) 8%, transparent)`. Para regenerar o `scheme.css` após editar `tokens.css`: `node scripts/gen-scheme.mjs` a partir de `frontend/`. Confirmar "coverage OK" antes de fechar o passo.
+
+### Primitivas disponíveis (use antes de inventar)
+
+| Componente | Props-chave | Quando usar |
+|---|---|---|
+| `EmptyState` | `icon, title, description?, children?` | Lista vazia ou estado sem dados |
+| `LoadingFeedback` | `variant?, label?, size?` | Enquanto aguarda fetch/snapshot |
+| `StatusBadge` | `status, label, icon?` | Badge semântico (sucesso/alerta/erro/neutro/info) |
+| `NavBack` | `href, label` | Breadcrumb de volta em qualquer rota com pai canônico |
+| `TouchTarget` | `children, minSize?` | Wrapper para garantir área mínima tocável |
+| `PaymentBadge` | `pago, parcial?, saldo?, total?` | Estado de pagamento de reserva |
+| `ReservaCard` | `reserva` | Card completo de reserva (usa PaymentBadge + StatusBadge) |
+| `UserRoleControl` | `user, viewerRoles, canEdit, onAlmocoChange, onAtendimentoChange, onGestaoChange` | Seleção de papéis em admin card e row |
+| `AuditFilter` | `onFilter` | Filtro de auditoria por nome/ação (sem UID) |
+| `WalkinControl` | `label, value, disabled?, onDecrement, onIncrement` | Stepper +/− da Cozinha |
+
 ## Cross-references
 
 - Decisões aplicáveis: AD-005, AD-006, AD-007, AD-034 em [specs/STATE.md](../../specs/STATE.md)
+- Inventário completo e status: [docs/ux/component-inventory.md](../../docs/ux/component-inventory.md)
 - Este arquivo é canônico para o domínio. `CLAUDE.md` mantém apenas índice + invariantes que sangraram (se aplicável a este domínio) + convenções gerais. Histórico: AD-017 (criação com débito de duplicação) → AD-020 (trim e inversão de canônico).

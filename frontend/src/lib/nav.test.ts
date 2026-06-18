@@ -19,7 +19,7 @@ describe("buildNavSections", () => {
   it("admin without operational modules sees Hub + Admin only", () => {
     const sections = buildNavSections(userDoc({ roles: { gestao: "admin" } }));
     const labels = sections.flatMap((s) => s.items.map((i) => i.label));
-    expect(labels).toEqual(["Hub", "Admin"]);
+    expect(labels).toEqual(["Início", "Admin"]);
   });
 
   it("admin with almoco sees Hub + Almoço + Admin", () => {
@@ -27,7 +27,7 @@ describe("buildNavSections", () => {
       userDoc({ roles: { gestao: "admin", almoco: "membro" } }),
     );
     const labels = sections.flatMap((s) => s.items.map((i) => i.label));
-    expect(labels).toEqual(["Hub", "Almoço", "Admin"]);
+    expect(labels).toEqual(["Início", "Almoço", "Admin"]);
   });
 
   it("delegador with almoco sees Hub + Almoço + Admin", () => {
@@ -35,13 +35,13 @@ describe("buildNavSections", () => {
       userDoc({ roles: { gestao: "delegador", almoco: "membro" } }),
     );
     const labels = sections.flatMap((s) => s.items.map((i) => i.label));
-    expect(labels).toEqual(["Hub", "Almoço", "Admin"]);
+    expect(labels).toEqual(["Início", "Almoço", "Admin"]);
   });
 
   it("user with only almoco sees Hub + Almoço (no Admin)", () => {
     const sections = buildNavSections(userDoc({ roles: { almoco: "membro" } }));
     const labels = sections.flatMap((s) => s.items.map((i) => i.label));
-    expect(labels).toEqual(["Hub", "Almoço"]);
+    expect(labels).toEqual(["Início", "Almoço"]);
   });
 
   it("user with empty roles returns empty array", () => {

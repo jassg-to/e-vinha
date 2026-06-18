@@ -208,8 +208,8 @@ test.describe("almoço — fluxo de caixa", () => {
     await page.locator('input[inputmode="decimal"]').first().fill("10.00");
     await page.getByRole("button", { name: "Registrar pagamento" }).click();
 
-    // aPagar após 1º pagamento: 2500 - 1000 = $15.00
-    await expect(page.getByText(/A pagar: \$15\.00/)).toBeVisible({
+    // aPagar após 1º pagamento: 2500 - 1000 = $15.00 (parcial → badge mostra "deve $15.00")
+    await expect(page.getByText(/deve \$15\.00/)).toBeVisible({
       timeout: 5000,
     });
 
@@ -220,8 +220,8 @@ test.describe("almoço — fluxo de caixa", () => {
     await page.locator('input[inputmode="decimal"]').nth(1).fill("5.00");
     await page.getByRole("button", { name: "Registrar pagamento" }).click();
 
-    // aPagar após 2º pagamento: 1500 - 500 = $10.00
-    await expect(page.getByText(/A pagar: \$10\.00/)).toBeVisible({
+    // aPagar após 2º pagamento: 1500 - 500 = $10.00 (parcial → badge mostra "deve $10.00")
+    await expect(page.getByText(/deve \$10\.00/)).toBeVisible({
       timeout: 5000,
     });
 
@@ -258,8 +258,8 @@ test.describe("almoço — fluxo de caixa", () => {
 
     // Pagamentos preservados após o undo: verificar no reservador
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas`);
-    // Pagamentos preservados após o undo: aPagar continua $10.00
-    await expect(page.getByText(/A pagar: \$10\.00/)).toBeVisible();
+    // Pagamentos preservados após o undo: aPagar continua $10.00 (parcial → badge "deve $10.00")
+    await expect(page.getByText(/deve \$10\.00/)).toBeVisible();
   });
 
   test("happy-path caixa: registrar pagamento → aparece na lista → revogar → A pagar volta", async ({
@@ -314,7 +314,7 @@ test.describe("almoço — fluxo de caixa", () => {
     await page.getByRole("button", { name: "Registrar pagamento" }).click();
 
     // Área fecha automaticamente (onRegisterPayment seta expansao=null)
-    await expect(page.getByText("Quitado")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText("Pago")).toBeVisible({ timeout: 5000 });
 
     // Reabre a área de pagamento para ver o PaymentList atualizado
     await page.getByRole("button", { name: "Registrar pagamento" }).click();

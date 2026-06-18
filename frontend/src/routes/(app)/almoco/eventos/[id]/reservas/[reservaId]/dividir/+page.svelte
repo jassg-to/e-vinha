@@ -4,6 +4,7 @@
   import { page } from "$app/stores";
   import { Button, TextField } from "m3-svelte";
   import { api, type Reserva, type Evento } from "$lib/api";
+  import PageHeader from "$lib/components/PageHeader.svelte";
   import { formatCAD } from "$lib/format";
   import { snackbarStore } from "$lib/stores/snackbar";
   import { guessE164 } from "$lib/phone";
@@ -18,11 +19,10 @@
   const eventoId = $page.params.id ?? "";
   const reservaId = $page.params.reservaId ?? "";
   const deCaixa = $page.url.searchParams.get("de") === "caixa";
-  // Destino/rótulo de voltar/cancelar conforme a origem da navegação (bug G2-7).
+  // Destino de voltar/cancelar conforme a origem da navegação (bug G2-7).
   const voltarHref = deCaixa
     ? "/almoco/caixa"
     : `/almoco/eventos/${eventoId}/reservas`;
-  const voltarLabel = deCaixa ? "← Caixa" : "← Reservas";
 
   let reserva = $state<Reserva | null>(null);
   let evento = $state<Evento | null>(null);
@@ -302,12 +302,11 @@
 </script>
 
 <section class="page">
-  <header class="head">
-    <h1 class="headline">Dividir Reserva</h1>
-    <Button variant="text" onclick={() => goto(voltarHref)}>
-      {voltarLabel}
-    </Button>
-  </header>
+  <PageHeader
+    title="Dividir reserva"
+    backHref={voltarHref}
+    backLabel={deCaixa ? "Caixa" : "Reservas"}
+  />
 
   {#if loaded && reserva && evento}
     {#if !divisivel}
@@ -591,16 +590,6 @@
     display: flex;
     flex-direction: column;
     gap: 1.25rem;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
   }
   .banner-erro {
     display: flex;

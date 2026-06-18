@@ -382,6 +382,24 @@ BRs tocadas: modifica BR-ALM-CXA-015 (fórmula condicional); adiciona BR-ALM-CXA
 
 ---
 
+### AD-037: Biblioteca de primitivas UX mobile-first — identidade visual JASSG + 10 componentes
+
+**Data:** 2026-06-17
+**Razão:** A app nasceu sem sistema de design consistente (cores hardcoded, sem primitivas reutilizáveis, targets touch sub-44px, sem estados vazios padronizados). A feature `ux-ui-mobile-first` estabelece a fundação visual e de interação.
+
+**Decisão:**
+1. **Identidade visual JASSG** — paleta hand-authored ancorada em `primary #1B6584` (azul corporativo), `primary-container #BDD4E8`, `tertiary #E8C040` (dourado acento). Token system completo (122 roles `--m3c-*` em `tokens.css`). Zero hex literal nas folhas de estilo dos componentes.
+2. **10 primitivas reutilizáveis** em `src/lib/components/`: `EmptyState`, `LoadingFeedback`, `StatusBadge`, `NavBack`, `TouchTarget`, `PaymentBadge`, `ReservaCard`, `UserRoleControl`, `AuditFilter`, `WalkinControl`. Todas cobertas por Vitest.
+3. **Alvo tocável mínimo:** 44px geral; 48px para controles de incremento/decremento. `TouchTarget.svelte` como wrapper canônico.
+4. **Material Symbols subset** declarado em `app.html &text=` — ligature nova exige atualização no mesmo passo (falha visual, não de build).
+5. **Split-panel no login** — painel esquerdo de identidade JASSG + painel direito de autenticação.
+6. **Splash screen inline** — `logo-mandala.svg` + animação CSS puro, sem dependência de componente de loading.
+7. **Aplicação por tela:** todas as rotas de `(app)/almoco/*` e `(app)/admin/*` atualizadas com `NavBack`, `EmptyState`, `LoadingFeedback`, `PaymentBadge` (caixa), `UserRoleControl` + `StatusBadge` (admin), `AuditFilter` + carga default (auditoria).
+
+**Cross-ref:** AD-005 (adapter-static permanente), AD-006 (logout order), AD-020 (convenção canônica), docs/ux/component-inventory.md.
+
+---
+
 ### AD-034: Route group `(print)` para páginas standalone print-focused — guard de auth próprio, sem AppBar
 
 **Data:** 2026-06-14

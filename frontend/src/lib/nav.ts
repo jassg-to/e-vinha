@@ -12,7 +12,7 @@ export interface NavSection {
   items: NavItem[];
 }
 
-const HUB: NavItem = { href: "/", label: "Hub", icon: "home" };
+const HUB: NavItem = { href: "/", label: "Início", icon: "home" };
 const ALMOCO: NavItem = {
   href: "/almoco",
   label: "Almoço",

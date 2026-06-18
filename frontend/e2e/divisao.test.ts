@@ -205,7 +205,8 @@ test.describe("almoço — divisão de reserva", () => {
     );
 
     // Rótulo reflete a origem (Caixa) e o clique retorna ao Caixa.
-    const voltar = page.getByRole("button", { name: "← Caixa" });
+    // PageHeader renderiza <a aria-label="Voltar — Caixa">, não <button>.
+    const voltar = page.getByRole("link", { name: "Voltar — Caixa" });
     await expect(voltar).toBeVisible();
     await voltar.click();
     await expect(page).toHaveURL(/\/almoco\/caixa$/, { timeout: 10000 });
@@ -222,8 +223,9 @@ test.describe("almoço — divisão de reserva", () => {
     ).toBeVisible({ timeout: 10000 });
 
     // Sem o param, o rótulo é "← Reservas" e Cancelar volta à lista de reservas.
+    // PageHeader renderiza <a aria-label="Voltar — Reservas">, não <button>.
     await expect(
-      page.getByRole("button", { name: "← Reservas" }),
+      page.getByRole("link", { name: "Voltar — Reservas" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Cancelar" }).click();
     await expect(page).toHaveURL(

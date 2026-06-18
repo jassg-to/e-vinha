@@ -32,8 +32,12 @@
   import { subscribeProdutos } from "$lib/realtime/produtos";
   import PaymentForm from "$lib/components/PaymentForm.svelte";
   import PaymentList from "$lib/components/PaymentList.svelte";
+  import PaymentBadge from "$lib/components/PaymentBadge.svelte";
   import ReservaItemsEditor from "$lib/components/ReservaItemsEditor.svelte";
   import FundoCaixaPanel from "$lib/components/FundoCaixaPanel.svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
+  import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
+  import EmptyState from "$lib/components/EmptyState.svelte";
   import { reservaDraftDirty, type ReservaDraft } from "$lib/reservaDraft";
   import { somaDinheiro } from "$lib/fundoCaixa";
 
@@ -614,18 +618,9 @@
 </script>
 
 <section class="page">
-  <!-- Voltar ao hub de Almoço -->
-  <Button variant="text" onclick={() => goto("/almoco")}
-    >← Voltar ao Almoço</Button
-  >
-
-  <!-- Cabeçalho -->
-  <header class="head">
-    <h1 class="headline">Caixa</h1>
+  <PageHeader title="Caixa" backHref="/almoco" backLabel="Almoço Fraterno">
     {#if evento}
-      <span class="evento-badge">
-        {evento.date}
-      </span>
+      <span class="evento-badge">{evento.date}</span>
       {#if evento.tradicionalWalkinRemaining !== null}
         <span
           class="pool-chip"
@@ -659,7 +654,7 @@
       <span class="material-symbols-outlined" aria-hidden="true">print</span>
       Folha de takeout
     </a>
-  </header>
+  </PageHeader>
 
   <!-- Erro do listener — escape manual (frontend-svelte.md §6) -->
   {#if erroListener}
@@ -671,9 +666,13 @@
   {/if}
 
   {#if carregando}
-    <p class="info">Carregando...</p>
+    <LoadingFeedback variant="spinner" label="Carregando dados da caixa…" />
   {:else if !evento}
-    <p class="info">Nenhum evento próximo encontrado.</p>
+    <EmptyState
+      icon="point_of_sale"
+      title="Sem evento próximo"
+      description="Nenhum evento agendado para hoje ou nos próximos dias."
+    />
   {:else}
     <!-- Controles: busca + filtros de status -->
     <div class="controles">
@@ -830,15 +829,24 @@
 
               <!-- A pagar -->
               <td class="td td-apagar">
-                <span class="apagar-valor apagar-valor--{estado}">
-                  {#if estado === "devendo"}
-                    {formatCAD(r.aPagar)}
-                  {:else if estado === "quitado"}
-                    Quitado
-                  {:else}
-                    Doação: {formatCAD(-r.aPagar)}
-                  {/if}
-                </span>
+                {#if estado === "doação"}
+                  <span class="apagar-valor apagar-valor--doação"
+                    >Doação: {formatCAD(-r.aPagar)}</span
+                  >
+                {:else}
+                  {@const totalPago = r.payments.reduce(
+                    (s, p) => s + p.amount,
+                    0,
+                  )}
+                  {@const pago = estado !== "devendo"}
+                  {@const parcial = estado === "devendo" && totalPago > 0}
+                  <PaymentBadge
+                    {pago}
+                    {parcial}
+                    saldo={r.aPagar}
+                    total={totalPago + r.aPagar}
+                  />
+                {/if}
               </td>
 
               <!-- Indicadores de método -->
@@ -1108,17 +1116,6 @@
   }
 
   /* ─── Cabeçalho ─────────────────────────────────────────────────────────── */
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-  }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
-  }
   .evento-badge {
     padding: 0.2rem 0.6rem;
     background: var(--m3c-secondary-container);
@@ -1236,13 +1233,6 @@
     color: var(--m3c-on-secondary-container);
     border-color: var(--m3c-secondary-container);
     font-weight: 600;
-  }
-
-  /* ─── Info / vazio ──────────────────────────────────────────────────────── */
-  .info {
-    margin: 0;
-    font: var(--m3-body-medium);
-    color: var(--m3c-on-surface-variant);
   }
 
   /* ─── Tabela ─────────────────────────────────────────────────────────────── */
@@ -1370,12 +1360,6 @@
   }
   .apagar-valor {
     font-weight: 500;
-  }
-  .apagar-valor--devendo {
-    color: var(--m3c-error);
-  }
-  .apagar-valor--quitado {
-    color: var(--m3c-primary);
   }
   .apagar-valor--doação {
     color: var(--m3c-tertiary, var(--m3c-primary));

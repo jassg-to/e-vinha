@@ -3,6 +3,7 @@
   import { goto } from "$app/navigation";
   import { Button, TextField } from "m3-svelte";
   import { api, type CreateEventoPayload } from "$lib/api";
+  import PageHeader from "$lib/components/PageHeader.svelte";
   import { snackbarStore } from "$lib/stores/snackbar";
   import { parseCADToCents } from "$lib/format";
 
@@ -88,12 +89,11 @@
 </script>
 
 <section class="page">
-  <header class="head">
-    <h1 class="headline">Novo evento</h1>
-    <Button variant="text" onclick={() => goto("/almoco/eventos")}>
-      ← Eventos
-    </Button>
-  </header>
+  <PageHeader
+    title="Novo evento"
+    backHref="/almoco/eventos"
+    backLabel="Eventos"
+  />
 
   {#if primeiroEvento}
     <p class="hint">
@@ -159,16 +159,6 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
   }
   .hint {
     margin: 0;

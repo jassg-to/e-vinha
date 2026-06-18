@@ -1,12 +1,10 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
-  import { Button } from "m3-svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
 </script>
 
 <section class="page">
-  <h1 class="headline">Atendimento Fraterno</h1>
+  <PageHeader title="Atendimento Fraterno" backHref="/" backLabel="Início" />
   <p class="body">Em desenvolvimento.</p>
-  <Button variant="text" onclick={() => goto("/")}>← Voltar ao hub</Button>
 </section>
 
 <style>
@@ -15,11 +13,6 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 1rem;
-  }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
   }
   .body {
     margin: 0;

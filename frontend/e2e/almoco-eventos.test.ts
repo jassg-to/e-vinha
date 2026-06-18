@@ -55,9 +55,7 @@ test.describe("almoço — fluxo de eventos", () => {
     // Lista começa vazia (coleção limpa no beforeAll).
     await page.goto("/almoco/eventos");
     await expect(page).toHaveURL(/\/almoco\/eventos\/?$/);
-    await expect(
-      page.getByText("Nenhum evento ainda. Crie o primeiro."),
-    ).toBeVisible();
+    await expect(page.getByText("Nenhum evento")).toBeVisible();
 
     // Vai ao formulário de criação.
     await page.getByRole("button", { name: "Novo evento" }).click();
@@ -119,9 +117,7 @@ test.describe("almoço — fluxo de eventos", () => {
 
     // Confirmar → evento some e o estado vazio reaparece (era o único).
     await page.getByRole("button", { name: "Confirmar exclusão" }).click();
-    await expect(
-      page.getByText("Nenhum evento ainda. Crie o primeiro."),
-    ).toBeVisible();
+    await expect(page.getByText("Nenhum evento")).toBeVisible();
     await expect(page.getByText(dataBR)).toBeHidden();
   });
 });

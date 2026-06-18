@@ -1,26 +1,27 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
-  import { Button, TextField } from "m3-svelte";
+  import { onMount } from "svelte";
   import { api, type AuditEntry } from "$lib/api";
   import { snackbarStore } from "$lib/stores/snackbar";
   import AuditEntryCard from "$lib/components/AuditEntryCard.svelte";
+  import AuditFilter from "$lib/components/AuditFilter.svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
+  import EmptyState from "$lib/components/EmptyState.svelte";
+  import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
 
-  let actorUid = $state("");
-  let targetUid = $state("");
+  let allEntries = $state<AuditEntry[]>([]);
   let entries = $state<AuditEntry[]>([]);
   let loaded = $state(false);
 
-  async function load(): Promise<void> {
+  onMount(async () => {
     try {
-      entries = await api.getAudit({
-        actorUid: actorUid || undefined,
-        targetUid: targetUid || undefined,
-      });
+      allEntries = await api.getAudit({});
+      entries = allEntries;
       loaded = true;
     } catch (e: unknown) {
       snackbarStore.show({ text: (e as Error).message, severity: "error" });
+      loaded = true;
     }
-  }
+  });
 
   function formatDate(iso: string): string {
     return new Date(iso).toLocaleString("pt-BR", {
@@ -32,57 +33,62 @@
     });
   }
 
-  function onSubmit(e: SubmitEvent): void {
-    e.preventDefault();
-    load();
+  function handleFilter(params: { nome?: string; acao?: string }): void {
+    entries = allEntries.filter((e) => {
+      const nomeOk =
+        !params.nome ||
+        e.action.toLowerCase().includes(params.nome.toLowerCase());
+      const acaoOk =
+        !params.acao ||
+        e.action.toLowerCase().includes(params.acao.toLowerCase());
+      return nomeOk && acaoOk;
+    });
   }
 </script>
 
 <section class="page">
-  <h1 class="headline">Log de Auditoria</h1>
+  <PageHeader
+    title="Log de Auditoria"
+    backHref="/admin"
+    backLabel="Painel Admin"
+  />
 
-  <Button variant="text" onclick={() => goto("/admin")}>← Painel Admin</Button>
+  <AuditFilter onFilter={handleFilter} />
 
-  <form onsubmit={onSubmit} class="filter-form">
-    <TextField label="UID do actor" bind:value={actorUid} />
-    <TextField label="UID do alvo" bind:value={targetUid} />
-    <Button variant="filled" type="submit">Filtrar</Button>
-  </form>
-
-  {#if loaded}
-    {#if entries.length === 0}
-      <p class="empty">Nenhum registro encontrado.</p>
-    {:else}
-      <div class="desktop-only">
-        <table>
-          <thead>
+  {#if !loaded}
+    <LoadingFeedback variant="spinner" label="Carregando registros…" />
+  {:else if entries.length === 0}
+    <EmptyState
+      icon="search"
+      title="Nenhum registro"
+      description="Nenhuma entrada encontrada para os filtros aplicados."
+    />
+  {:else}
+    <div class="desktop-only">
+      <table>
+        <thead>
+          <tr>
+            <th>Data/Hora</th>
+            <th>Tipo</th>
+            <th>Ação</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each entries as entry (entry.id)}
             <tr>
-              <th>Data/Hora</th>
-              <th>Tipo</th>
-              <th>Actor</th>
-              <th>Alvo</th>
-              <th>Ação</th>
+              <td>{formatDate(entry.timestamp)}</td>
+              <td>{entry.entityType ?? "—"}</td>
+              <td>{entry.action}</td>
             </tr>
-          </thead>
-          <tbody>
-            {#each entries as entry (entry.id)}
-              <tr>
-                <td>{formatDate(entry.timestamp)}</td>
-                <td>{entry.entityType ?? "—"}</td>
-                <td class="mono">{entry.actorUid}</td>
-                <td class="mono">{entry.targetUid}</td>
-                <td>{entry.action}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-      <div class="mobile-only">
-        {#each entries as entry (entry.id)}
-          <AuditEntryCard {entry} />
-        {/each}
-      </div>
-    {/if}
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    <div class="mobile-only">
+      {#each entries as entry (entry.id)}
+        <AuditEntryCard {entry} />
+      {/each}
+    </div>
   {/if}
 </section>
 
@@ -91,22 +97,6 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
-  }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
-  }
-  .filter-form {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    align-items: flex-end;
-  }
-  .empty {
-    margin: 0;
-    color: var(--m3c-on-surface-variant);
-    font: var(--m3-body-medium);
   }
   table {
     width: 100%;
@@ -122,15 +112,12 @@
     background: var(--m3c-surface-container-high);
     color: var(--m3c-on-surface);
     font: var(--m3-title-small);
+    font-weight: 700;
   }
   td {
     padding: 0.5rem 0.75rem;
     border-bottom: 1px solid var(--m3c-outline-variant);
     font: var(--m3-body-medium);
-  }
-  .mono {
-    font-family: var(--m3-font-mono);
-    font-size: 0.9em;
   }
   .desktop-only {
     display: block;

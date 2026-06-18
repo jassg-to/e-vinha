@@ -64,38 +64,89 @@
 </script>
 
 {#if $authStore.loading || !$authStore.user}
-  <p class="loading">Carregando…</p>
+  <div class="splash" role="status" aria-label="Carregando">
+    <img
+      src="/logo-mandala.svg"
+      alt=""
+      class="splash-logo"
+      aria-hidden="true"
+      width="72"
+      height="72"
+    />
+    <p class="splash-label">Carregando…</p>
+  </div>
 {:else if $userDocStore === null}
-  <div class="loading-state">
-    <p class="loading">Carregando perfil…</p>
+  <div class="splash" role="status" aria-label="Carregando perfil">
+    <img
+      src="/logo-mandala.svg"
+      alt=""
+      class="splash-logo"
+      aria-hidden="true"
+      width="72"
+      height="72"
+    />
+    <p class="splash-label">Carregando perfil…</p>
     {#if showEscape}
-      <p class="hint">Está demorando mais que o normal.</p>
-      <button type="button" class="escape-btn" onclick={handleLogout}>
-        Sair
-      </button>
+      <div class="splash-escape">
+        <p class="hint">Está demorando mais que o normal.</p>
+        <button type="button" class="escape-btn" onclick={handleLogout}
+          >Sair</button
+        >
+      </div>
     {/if}
   </div>
 {:else}
-  <AppBar {sections} />
-  <main>{@render children?.()}</main>
+  <div
+    class="app-shell"
+    class:has-nav={sections.some((s) => s.items.length > 0)}
+  >
+    <AppBar {sections} />
+    <main>{@render children?.()}</main>
+  </div>
 {/if}
 
 <style>
-  .loading-state {
+  @media (min-width: 1024px) {
+    .app-shell.has-nav {
+      margin-left: 88px;
+    }
+  }
+  .splash {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.25rem;
+    background: var(--m3c-surface);
+  }
+  .splash-logo {
+    border-radius: 50%;
+    animation: splash-pulse 2s ease-in-out infinite;
+  }
+  @keyframes splash-pulse {
+    0%,
+    100% {
+      opacity: 0.6;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.06);
+    }
+  }
+  .splash-label {
+    margin: 0;
+    font: var(--m3-body-medium);
+    color: var(--m3c-on-surface-variant);
+    letter-spacing: 0.02em;
+  }
+  .splash-escape {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 0.75rem;
-    padding: 2rem;
-  }
-  .loading {
-    padding: 2rem;
-    text-align: center;
-    color: var(--m3c-on-surface-variant);
-    font: var(--m3-body-large);
-  }
-  .loading-state .loading {
-    padding: 0;
+    margin-top: 0.5rem;
   }
   .hint {
     margin: 0;

@@ -1,10 +1,13 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { Button } from "m3-svelte";
-  import { goto } from "$app/navigation";
   import { api } from "$lib/api";
   import type { Evento, Produto } from "$lib/types";
-  import { todayTorontoISO } from "$lib/format";
+  import { todayTorontoISO, formatDateBR } from "$lib/format";
+  import PageHeader from "$lib/components/PageHeader.svelte";
+  import EmptyState from "$lib/components/EmptyState.svelte";
+  import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
+  import WalkinControl from "$lib/components/WalkinControl.svelte";
   import { snackbarStore } from "$lib/stores/snackbar";
   import { refreshToken } from "$lib/stores/auth";
   import { subscribeReservas, type RawReserva } from "$lib/realtime/reservas";
@@ -221,19 +224,14 @@
 </script>
 
 <section class="page">
-  <Button variant="text" onclick={() => goto("/almoco")}
-    >← Voltar ao Almoço</Button
-  >
-
-  <header class="head">
-    <h1 class="headline">Cozinha</h1>
+  <PageHeader title="Cozinha" backHref="/almoco" backLabel="Almoço Fraterno">
     {#if evento}
-      <span class="evento-badge">{evento.date}</span>
+      <span class="evento-badge">{formatDateBR(evento.date)}</span>
       <span class="modo-badge" class:modo-badge--dia={!modoVespera}>
         {modoVespera ? "Véspera" : "Dia"}
       </span>
     {/if}
-  </header>
+  </PageHeader>
 
   {#if erroListener}
     <div class="banner banner-erro" role="alert">
@@ -244,9 +242,13 @@
   {/if}
 
   {#if carregando}
-    <p class="info">Carregando...</p>
+    <LoadingFeedback variant="spinner" label="Carregando evento…" />
   {:else if !evento}
-    <p class="info">Nenhum evento próximo encontrado.</p>
+    <EmptyState
+      icon="skillet"
+      title="Sem evento próximo"
+      description="Nenhum evento agendado para hoje ou nos próximos dias."
+    />
   {:else}
     <!-- Evento existe: renderizar sub-cadeia de modos + ProdutosManager (W-A/R2).
          ProdutosManager fica fora da cadeia modoVespera/{:else} para aparecer em
@@ -351,45 +353,13 @@
       <h2 class="secao-titulo">Vagas walk-in</h2>
       <div class="pools-grid">
         {#each MEAL_TYPES as tipo (tipo)}
-          {@const pool = poolPorTipo(tipo)}
-          {@const fechado = pool === 0}
-          {@const overbooking = pool !== null && pool < 0}
-          <div
-            class="pool-card"
-            class:pool-card--fechado={fechado}
-            class:pool-card--over={overbooking}
-          >
-            <span class="pool-label">{LABELS[tipo]}</span>
-            <div class="pool-controles">
-              <button
-                type="button"
-                class="pool-btn"
-                aria-label="Reduzir vagas {LABELS[tipo]}"
-                disabled={salvando || (pool ?? 0) <= 0}
-                onclick={() => atualizarPool(tipo, -1)}>−</button
-              >
-              <span class="pool-valor">
-                {pool ?? "—"}
-              </span>
-              <button
-                type="button"
-                class="pool-btn"
-                aria-label="Aumentar vagas {LABELS[tipo]}"
-                disabled={salvando}
-                onclick={() => atualizarPool(tipo, 1)}>+</button
-              >
-            </div>
-            {#if fechado}
-              <span class="pool-status pool-status--fechado">FECHADO</span>
-            {:else if overbooking}
-              <span class="pool-status pool-status--over">
-                <span class="material-symbols-outlined" aria-hidden="true"
-                  >warning</span
-                >
-                Overbooking
-              </span>
-            {/if}
-          </div>
+          <WalkinControl
+            label={LABELS[tipo]}
+            value={poolPorTipo(tipo)}
+            disabled={salvando}
+            onDecrement={() => atualizarPool(tipo, -1)}
+            onIncrement={() => atualizarPool(tipo, 1)}
+          />
         {/each}
       </div>
     {/if}
@@ -408,17 +378,6 @@
   }
 
   /* ─── Cabeçalho ─────────────────────────────────────────────────────────── */
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-  }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
-  }
   .evento-badge {
     padding: 0.2rem 0.6rem;
     background: var(--m3c-secondary-container);
@@ -596,84 +555,5 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     gap: 0.75rem;
-  }
-  .pool-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 1rem 0.5rem;
-    background: var(--m3c-surface-container-low, var(--m3c-surface));
-    border: 1px solid var(--m3c-outline-variant);
-    border-radius: 0.75rem;
-    text-align: center;
-  }
-  .pool-card--fechado {
-    border-color: var(--m3c-outline);
-    opacity: 0.7;
-  }
-  .pool-card--over {
-    border-color: var(--m3c-error);
-    background: var(--m3c-error-container);
-  }
-  .pool-label {
-    font: var(--m3-label-medium);
-    color: var(--m3c-on-surface-variant);
-    font-weight: 600;
-  }
-  .pool-controles {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .pool-btn {
-    width: 3rem;
-    height: 3rem;
-    border-radius: 50%;
-    border: none;
-    background: var(--m3c-secondary-container);
-    color: var(--m3c-on-secondary-container);
-    font-size: 1.5rem;
-    font-weight: 700;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: background 0.1s;
-    touch-action: manipulation;
-  }
-  .pool-btn:hover {
-    background: var(--m3c-secondary);
-    color: var(--m3c-on-secondary);
-  }
-  .pool-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-  .pool-valor {
-    font-size: 2rem;
-    font-weight: 700;
-    color: var(--m3c-on-surface);
-    font-variant-numeric: tabular-nums;
-    min-width: 3rem;
-    text-align: center;
-    line-height: 1;
-  }
-  .pool-status {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    font: var(--m3-label-small);
-    font-weight: 600;
-  }
-  .pool-status--fechado {
-    color: var(--m3c-on-surface-variant);
-    letter-spacing: 0.05em;
-  }
-  .pool-status--over {
-    color: var(--m3c-on-error-container);
-  }
-  .pool-status--over .material-symbols-outlined {
-    font-size: 16px;
   }
 </style>

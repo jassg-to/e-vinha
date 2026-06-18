@@ -3,6 +3,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/stores";
   import { Button, TextField } from "m3-svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
   import {
     api,
     type Reserva,
@@ -111,15 +112,11 @@
 </script>
 
 <section class="page">
-  <header class="head">
-    <h1 class="headline">Reserva</h1>
-    <Button
-      variant="text"
-      onclick={() => goto(`/almoco/eventos/${eventoId}/reservas`)}
-    >
-      ← Reservas
-    </Button>
-  </header>
+  <PageHeader
+    title="Reserva"
+    backHref={`/almoco/eventos/${eventoId}/reservas`}
+    backLabel="Reservas"
+  />
 
   {#if loaded && reserva}
     <form class="form" onsubmit={onSubmit}>
@@ -180,16 +177,6 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
   }
   .form {
     display: flex;

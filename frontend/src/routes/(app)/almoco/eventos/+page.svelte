@@ -3,6 +3,9 @@
   import { goto } from "$app/navigation";
   import { Button, Card } from "m3-svelte";
   import { api, type Evento } from "$lib/api";
+  import PageHeader from "$lib/components/PageHeader.svelte";
+  import EmptyState from "$lib/components/EmptyState.svelte";
+  import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
   import { snackbarStore } from "$lib/stores/snackbar";
   import {
     formatCAD,
@@ -85,111 +88,112 @@
 </script>
 
 <section class="page">
-  <header class="head">
-    <h1 class="headline">Eventos</h1>
-    <Button variant="text" onclick={() => goto("/almoco")}>← Almoço</Button>
-  </header>
+  <PageHeader title="Eventos" backHref="/almoco" backLabel="Almoço Fraterno" />
 
   <Button variant="filled" onclick={() => goto("/almoco/eventos/novo")}>
     Novo evento
   </Button>
 
-  {#if loaded}
-    {#if eventos.length === 0}
-      <p class="empty">Nenhum evento ainda. Crie o primeiro.</p>
-    {:else}
-      <div class="list">
-        {#each eventos as ev (ev.id)}
-          {@const editavel = isEventoEditavel(ev.date)}
-          {@const futuro = isEventoFuturo(ev.date)}
-          <Card variant="outlined">
-            <div class="card-inner">
-              <div class="card-head">
-                <div>
-                  <span class="mes">{mesAno(ev.date)}</span>
-                  <span class="data">{formatDateBR(ev.date)}</span>
-                </div>
-                <span class="badge" class:ro={!editavel}>
-                  {editavel ? "editável" : "somente leitura"}
-                </span>
+  {#if !loaded}
+    <LoadingFeedback variant="spinner" label="Carregando eventos…" />
+  {:else if eventos.length === 0}
+    <EmptyState
+      icon="event"
+      title="Nenhum evento"
+      description="Crie o primeiro evento para começar."
+    />
+  {:else}
+    <div class="list">
+      {#each eventos as ev (ev.id)}
+        {@const editavel = isEventoEditavel(ev.date)}
+        {@const futuro = isEventoFuturo(ev.date)}
+        <Card variant="outlined">
+          <div class="card-inner">
+            <div class="card-head">
+              <div>
+                <span class="mes">{mesAno(ev.date)}</span>
+                <span class="data">{formatDateBR(ev.date)}</span>
               </div>
+              <span class="badge" class:ro={!editavel}>
+                {editavel ? "editável" : "somente leitura"}
+              </span>
+            </div>
 
-              <dl class="grid">
-                <dt>Adulto</dt>
-                <dd>{formatCAD(ev.precoAdulto)}</dd>
-                <dt>Infantil</dt>
-                <dd>{formatCAD(ev.precoInfantil)}</dd>
-                <dt>Só o pote</dt>
-                <dd>{formatCAD(ev.precoPote)}</dd>
-                <dt>Takeout completo</dt>
-                <dd>{formatCAD(ev.precoTakeoutCompleto)}</dd>
-                <dt>Carne</dt>
-                <dd>{ev.meatRemaining} / {ev.meatCapacity}</dd>
-                <dt>Vegana</dt>
-                <dd>{ev.veganRemaining} / {ev.veganCapacity}</dd>
-              </dl>
+            <dl class="grid">
+              <dt>Adulto</dt>
+              <dd>{formatCAD(ev.precoAdulto)}</dd>
+              <dt>Infantil</dt>
+              <dd>{formatCAD(ev.precoInfantil)}</dd>
+              <dt>Só o pote</dt>
+              <dd>{formatCAD(ev.precoPote)}</dd>
+              <dt>Takeout completo</dt>
+              <dd>{formatCAD(ev.precoTakeoutCompleto)}</dd>
+              <dt>Carne</dt>
+              <dd>{ev.meatRemaining} / {ev.meatCapacity} vagas</dd>
+              <dt>Vegana</dt>
+              <dd>{ev.veganRemaining} / {ev.veganCapacity} vagas</dd>
+            </dl>
 
-              <div class="actions">
-                {#if editavel}
+            <div class="actions">
+              {#if editavel}
+                <Button
+                  variant="tonal"
+                  onclick={() => goto(`/almoco/eventos/${ev.id}`)}
+                >
+                  Editar
+                </Button>
+              {/if}
+              {#if futuro}
+                <Button
+                  variant="text"
+                  disabled={deleting}
+                  onclick={() => startDelete(ev.id)}
+                >
+                  Excluir
+                </Button>
+              {/if}
+            </div>
+
+            {#if confirmingId === ev.id}
+              <div class="confirm">
+                <h2 class="confirm-title">Confirmar exclusão</h2>
+                <p class="confirm-body">
+                  Evento de <strong>{mesAno(ev.date)}</strong>
+                  ({formatDateBR(ev.date)}) será removido.
+                </p>
+                <p class="confirm-body">
+                  {#if reservasCount === null}
+                    Carregando reservas…
+                  {:else if reservasCount === 0}
+                    Nenhuma reserva será afetada.
+                  {:else if reservasCount === 1}
+                    1 reserva também será removida.
+                  {:else}
+                    {reservasCount} reservas também serão removidas.
+                  {/if}
+                </p>
+                <div class="actions">
                   <Button
-                    variant="tonal"
-                    onclick={() => goto(`/almoco/eventos/${ev.id}`)}
+                    variant="filled"
+                    onclick={confirmDelete}
+                    disabled={deleting}
                   >
-                    Editar
+                    Confirmar exclusão
                   </Button>
-                {/if}
-                {#if futuro}
                   <Button
                     variant="text"
                     disabled={deleting}
-                    onclick={() => startDelete(ev.id)}
+                    onclick={() => (confirmingId = null)}
                   >
-                    Excluir
+                    Cancelar
                   </Button>
-                {/if}
-              </div>
-
-              {#if confirmingId === ev.id}
-                <div class="confirm">
-                  <h2 class="confirm-title">Confirmar exclusão</h2>
-                  <p class="confirm-body">
-                    Evento de <strong>{mesAno(ev.date)}</strong>
-                    ({formatDateBR(ev.date)}) será removido.
-                  </p>
-                  <p class="confirm-body">
-                    {#if reservasCount === null}
-                      Carregando reservas…
-                    {:else if reservasCount === 0}
-                      Nenhuma reserva será afetada.
-                    {:else if reservasCount === 1}
-                      1 reserva também será removida.
-                    {:else}
-                      {reservasCount} reservas também serão removidas.
-                    {/if}
-                  </p>
-                  <div class="actions">
-                    <Button
-                      variant="filled"
-                      onclick={confirmDelete}
-                      disabled={deleting}
-                    >
-                      Confirmar exclusão
-                    </Button>
-                    <Button
-                      variant="text"
-                      disabled={deleting}
-                      onclick={() => (confirmingId = null)}
-                    >
-                      Cancelar
-                    </Button>
-                  </div>
                 </div>
-              {/if}
-            </div>
-          </Card>
-        {/each}
-      </div>
-    {/if}
+              </div>
+            {/if}
+          </div>
+        </Card>
+      {/each}
+    </div>
   {/if}
 </section>
 
@@ -198,21 +202,6 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
-  }
-  .empty {
-    margin: 0;
-    color: var(--m3c-on-surface-variant);
-    font: var(--m3-body-medium);
   }
   .list {
     display: flex;
@@ -272,6 +261,9 @@
     display: flex;
     gap: 0.5rem;
     flex-wrap: wrap;
+  }
+  .actions :global(button) {
+    min-height: 44px;
   }
   .confirm {
     display: flex;

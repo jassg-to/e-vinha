@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Select } from "m3-svelte";
   import { canEditModule } from "$lib/admin";
   import type { UserDoc } from "$lib/types";
+  import RoleChipGroup from "./RoleChipGroup.svelte";
 
   type Props = {
     user: UserDoc;
@@ -19,63 +19,91 @@
     onAtendimentoChange,
   }: Props = $props();
 
+  let isPending = $derived(Object.keys(user.roles).length === 0);
   let canEditAlmoco = $derived(canEditModule(viewerRoles, "almoco"));
   let canEditAtendimento = $derived(canEditModule(viewerRoles, "atendimento"));
   let canEditGestao = $derived(viewerRoles.gestao === "admin");
+
+  const ALMOCO_OPTS = [{ label: "membro", value: "membro" }];
+  const ATEND_OPTS = [
+    { label: "membro", value: "membro" },
+    { label: "atendente", value: "atendente" },
+  ];
+  const GESTAO_OPTS = [
+    { label: "delegador", value: "delegador" },
+    { label: "admin", value: "admin" },
+  ];
 </script>
 
-<tr>
-  <td>{user.displayName}</td>
-  <td>{user.email}</td>
+<tr class:pending={isPending}>
   <td>
-    <Select
-      label="Almoço"
-      value={user.roles?.almoco ?? ""}
-      disabled={!canEditAlmoco}
-      options={[
-        { text: "—", value: "" },
-        { text: "membro", value: "membro" },
-      ]}
-      onchange={(e) =>
-        onAlmocoChange(user.uid, (e.target as HTMLSelectElement).value)}
+    <div class="nome-cell">
+      <span class="nome-text">{user.displayName}</span>
+      {#if isPending}
+        <span
+          class="material-symbols-outlined pending-icon"
+          title="Aguardando aprovação"
+          aria-label="Aguardando aprovação">schedule</span
+        >
+      {/if}
+    </div>
+  </td>
+  <td class="email-cell">{user.email}</td>
+  <td>
+    <RoleChipGroup
+      opts={ALMOCO_OPTS}
+      current={user.roles?.almoco ?? ""}
+      canEdit={canEditAlmoco}
+      ariaLabel="Papel no módulo Almoço"
+      onChange={(v) => onAlmocoChange(user.uid, v)}
     />
   </td>
   <td>
-    <Select
-      label="Atendimento"
-      value={user.roles?.atendimento ?? ""}
-      disabled={!canEditAtendimento}
-      options={[
-        { text: "—", value: "" },
-        { text: "membro", value: "membro" },
-        { text: "atendente", value: "atendente" },
-      ]}
-      onchange={(e) =>
-        onAtendimentoChange(user.uid, (e.target as HTMLSelectElement).value)}
+    <RoleChipGroup
+      opts={ATEND_OPTS}
+      current={user.roles?.atendimento ?? ""}
+      canEdit={canEditAtendimento}
+      ariaLabel="Papel no módulo Atendimento"
+      onChange={(v) => onAtendimentoChange(user.uid, v)}
     />
   </td>
   <td>
-    <Select
-      label="Gestão"
-      value={user.roles?.gestao ?? ""}
-      disabled={!canEditGestao}
-      options={[
-        { text: "—", value: "" },
-        { text: "delegador", value: "delegador" },
-        { text: "admin", value: "admin" },
-      ]}
-      onchange={(e) =>
-        onGestaoChange(user.uid, (e.target as HTMLSelectElement).value)}
+    <RoleChipGroup
+      opts={GESTAO_OPTS}
+      current={user.roles?.gestao ?? ""}
+      canEdit={canEditGestao}
+      ariaLabel="Papel no módulo Gestão"
+      onChange={(v) => onGestaoChange(user.uid, v)}
     />
   </td>
 </tr>
 
 <style>
   td {
-    padding: 0.5rem 0.75rem;
+    padding: 0.625rem 0.75rem;
     color: var(--m3c-on-surface);
     border-bottom: 1px solid var(--m3c-outline-variant);
     font: var(--m3-body-medium);
     vertical-align: middle;
+  }
+  .nome-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .nome-text {
+    font: var(--m3-title-small);
+  }
+  .email-cell {
+    font: var(--m3-body-small);
+    color: var(--m3c-on-surface-variant);
+  }
+  tr.pending {
+    opacity: 0.55;
+  }
+  .pending-icon {
+    font-size: 16px;
+    color: var(--m3c-on-surface-variant);
+    flex-shrink: 0;
   }
 </style>

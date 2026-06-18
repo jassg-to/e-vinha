@@ -23,10 +23,6 @@
       <dd>{formatted}</dd>
       <dt>Tipo</dt>
       <dd>{entry.entityType ?? "—"}</dd>
-      <dt>Ator (UID)</dt>
-      <dd class="mono">{entry.actorUid}</dd>
-      <dt>Alvo (UID)</dt>
-      <dd class="mono">{entry.targetUid}</dd>
       <dt>Ação</dt>
       <dd>{entry.action}</dd>
     </dl>
@@ -56,9 +52,5 @@
     color: var(--m3c-on-surface);
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .mono {
-    font-family: var(--m3-font-mono);
-    font-size: 0.9em;
   }
 </style>

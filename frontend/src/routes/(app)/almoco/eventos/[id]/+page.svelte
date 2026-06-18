@@ -3,9 +3,10 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/stores";
   import { Button, TextField } from "m3-svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
   import { api, type Evento, type UpdateEventoPayload } from "$lib/api";
   import { snackbarStore } from "$lib/stores/snackbar";
-  import { parseCADToCents, isEventoEditavel } from "$lib/format";
+  import { parseCADToCents, isEventoEditavel, formatDateBR } from "$lib/format";
   import ProdutosManager from "$lib/components/ProdutosManager.svelte";
 
   // Rota [id] sempre fornece o parâmetro; ?? "" apenas satisfaz o tipo.
@@ -118,12 +119,12 @@
 </script>
 
 <section class="page">
-  <header class="head">
-    <h1 class="headline">Editar evento</h1>
-    <Button variant="text" onclick={() => goto("/almoco/eventos")}>
-      ← Eventos
-    </Button>
-  </header>
+  <PageHeader
+    title="Editar evento"
+    subtitle={evento ? formatDateBR(evento.date) : undefined}
+    backHref="/almoco/eventos"
+    backLabel="Eventos"
+  />
 
   {#if loaded && evento}
     <form onsubmit={onSubmit} class="form">
@@ -201,16 +202,6 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
   }
   .form {
     display: flex;

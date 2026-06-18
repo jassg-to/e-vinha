@@ -1,27 +1,47 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { Button, Card } from "m3-svelte";
+  import { Card } from "m3-svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
 
   type HubCard = {
     href?: string;
     label: string;
     icon: string;
+    description: string;
     disabled?: boolean;
-    // newTab: abre em nova aba (âncora target=_blank), não navega com goto.
-    // Usado pela folha de takeout, que é página standalone print-focused.
     newTab?: boolean;
   };
 
-  // Eventos é a primeira mordida do módulo; as demais jornadas chegam depois.
   const cards: HubCard[] = [
-    { href: "/almoco/eventos", label: "Eventos", icon: "event" },
-    { href: "/almoco/reservas", label: "Reservas", icon: "forum" },
-    { href: "/almoco/caixa", label: "Caixa", icon: "point_of_sale" },
-    { href: "/almoco/cozinha", label: "Cozinha", icon: "skillet" },
+    {
+      href: "/almoco/eventos",
+      label: "Eventos",
+      icon: "event",
+      description: "Crie e configure os eventos de almoço",
+    },
+    {
+      href: "/almoco/reservas",
+      label: "Reservas",
+      icon: "forum",
+      description: "Consulte as reservas de todos os eventos",
+    },
+    {
+      href: "/almoco/caixa",
+      label: "Caixa",
+      icon: "point_of_sale",
+      description: "Registre pagamentos e faça check-ins",
+    },
+    {
+      href: "/almoco/cozinha",
+      label: "Cozinha",
+      icon: "skillet",
+      description: "Acompanhe os pedidos em tempo real",
+    },
     {
       href: "/almoco/folha-takeout",
       label: "Folha de takeout",
       icon: "print",
+      description: "Imprima a lista de reservas para retirada",
       newTab: true,
     },
   ];
@@ -33,6 +53,7 @@
       {card.icon}
     </span>
     <span class="label">{card.label}</span>
+    <span class="desc">{card.description}</span>
     {#if card.disabled}
       <span class="soon">em breve</span>
     {/if}
@@ -40,9 +61,7 @@
 {/snippet}
 
 <section class="page">
-  <h1 class="headline">Almoço Fraterno</h1>
-
-  <Button variant="text" onclick={() => goto("/")}>← Voltar ao hub</Button>
+  <PageHeader title="Almoço Fraterno" backHref="/" backLabel="Início" />
 
   <div class="card-grid">
     {#each cards as card (card.label)}
@@ -70,15 +89,20 @@
     flex-direction: column;
     gap: 1rem;
   }
-  .headline {
-    margin: 0;
-    font: var(--m3-headline-small);
-    color: var(--m3c-on-surface);
-  }
   .card-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    grid-template-columns: 1fr;
     gap: 1rem;
+  }
+  @media (min-width: 480px) {
+    .card-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+  @media (min-width: 640px) {
+    .card-grid {
+      grid-template-columns: repeat(3, 1fr);
+    }
   }
   .card-link {
     display: block;
@@ -90,21 +114,26 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    padding: 2rem 1rem;
+    gap: 0.375rem;
+    padding: 1.5rem 0.75rem;
     text-align: center;
+    min-height: 140px;
   }
   .card-inner.disabled {
     opacity: 0.5;
   }
   .material-symbols-outlined {
-    font-size: 40px;
+    font-size: 36px;
     line-height: 1;
     color: var(--m3c-primary);
   }
   .label {
-    font: var(--m3-title-medium);
+    font: var(--m3-title-small);
     color: var(--m3c-on-surface);
+  }
+  .desc {
+    font: var(--m3-body-small);
+    color: var(--m3c-on-surface-variant);
   }
   .soon {
     font: var(--m3-label-small);
