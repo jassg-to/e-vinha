@@ -38,7 +38,7 @@ func TestListUsers_OnlyOperationalRoleForbidden(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.ListUsers(ctx, map[string]string{"almoco": "membro"})
+	_, err := svc.ListUsers(ctx, map[string]string{"almoco": "voluntario"})
 	expectHTTPError(t, err, 403)
 }
 
@@ -46,8 +46,8 @@ func TestPatchRoles_NoGestaoForbidden(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor", map[string]string{}, "target",
-		admin.RolesPayload{Almoco: json.RawMessage(`"membro"`)})
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{}), "target",
+		admin.RolesPayload{Almoco: json.RawMessage(`"voluntario"`)})
 	expectHTTPError(t, err, 403)
 }
 
@@ -55,8 +55,8 @@ func TestPatchRoles_DelegadorOutOfScopeAlmocoForbidden(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor", map[string]string{"gestao": "delegador"}, "target",
-		admin.RolesPayload{Almoco: json.RawMessage(`"membro"`)})
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "delegador"}), "target",
+		admin.RolesPayload{Almoco: json.RawMessage(`"voluntario"`)})
 	expectHTTPError(t, err, 403)
 }
 
@@ -64,8 +64,17 @@ func TestPatchRoles_DelegadorOutOfScopeAtendimentoForbidden(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor", map[string]string{"gestao": "delegador"}, "target",
-		admin.RolesPayload{Atendimento: json.RawMessage(`"membro"`)})
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "delegador"}), "target",
+		admin.RolesPayload{Atendimento: json.RawMessage(`"voluntario"`)})
+	expectHTTPError(t, err, 403)
+}
+
+func TestPatchRoles_DelegadorOutOfScopeMembrosForbidden(t *testing.T) {
+	svc := admin.NewService(nil)
+	ctx := context.Background()
+
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "delegador"}), "target",
+		admin.RolesPayload{Membros: json.RawMessage(`"voluntario"`)})
 	expectHTTPError(t, err, 403)
 }
 
@@ -73,8 +82,7 @@ func TestPatchRoles_DelegadorInScopeInvalidAlmocoValue(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor",
-		map[string]string{"gestao": "delegador", "almoco": "membro"}, "target",
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "delegador", "almoco": "voluntario"}), "target",
 		admin.RolesPayload{Almoco: json.RawMessage(`"naoexiste"`)})
 	expectHTTPError(t, err, 400)
 }
@@ -83,8 +91,7 @@ func TestPatchRoles_DelegadorSettingGestaoOnOtherForbidden(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor",
-		map[string]string{"gestao": "delegador"}, "target",
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "delegador"}), "target",
 		admin.RolesPayload{Gestao: json.RawMessage(`"delegador"`)})
 	expectHTTPError(t, err, 403)
 }
@@ -93,8 +100,7 @@ func TestPatchRoles_DelegadorSelfPromoteToAdminForbidden(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "self",
-		map[string]string{"gestao": "delegador"}, "self",
+	_, err := svc.PatchRoles(ctx, pr("self", "", map[string]string{"gestao": "delegador"}), "self",
 		admin.RolesPayload{Gestao: json.RawMessage(`"admin"`)})
 	expectHTTPError(t, err, 403)
 }
@@ -103,8 +109,7 @@ func TestPatchRoles_AdminInvalidGestaoValue(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor",
-		map[string]string{"gestao": "admin"}, "target",
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "admin"}), "target",
 		admin.RolesPayload{Gestao: json.RawMessage(`"superadmin"`)})
 	expectHTTPError(t, err, 400)
 }
@@ -113,8 +118,7 @@ func TestPatchRoles_AdminInvalidAlmocoValue(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor",
-		map[string]string{"gestao": "admin"}, "target",
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "admin"}), "target",
 		admin.RolesPayload{Almoco: json.RawMessage(`"invalido"`)})
 	expectHTTPError(t, err, 400)
 }
@@ -123,9 +127,17 @@ func TestPatchRoles_AdminInvalidAtendimentoValue(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor",
-		map[string]string{"gestao": "admin"}, "target",
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "admin"}), "target",
 		admin.RolesPayload{Atendimento: json.RawMessage(`"chefe"`)})
+	expectHTTPError(t, err, 400)
+}
+
+func TestPatchRoles_AdminInvalidMembrosValue(t *testing.T) {
+	svc := admin.NewService(nil)
+	ctx := context.Background()
+
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "admin"}), "target",
+		admin.RolesPayload{Membros: json.RawMessage(`"presidente"`)})
 	expectHTTPError(t, err, 400)
 }
 
@@ -133,8 +145,7 @@ func TestPatchRoles_MalformedGestaoJSON(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor",
-		map[string]string{"gestao": "admin"}, "target",
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "admin"}), "target",
 		admin.RolesPayload{Gestao: json.RawMessage(`{not-json`)})
 	expectHTTPError(t, err, 400)
 }
@@ -143,8 +154,7 @@ func TestPatchRoles_MalformedAlmocoJSON(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor",
-		map[string]string{"gestao": "admin"}, "target",
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "admin"}), "target",
 		admin.RolesPayload{Almoco: json.RawMessage(`{not-json`)})
 	expectHTTPError(t, err, 400)
 }
@@ -153,9 +163,17 @@ func TestPatchRoles_MalformedAtendimentoJSON(t *testing.T) {
 	svc := admin.NewService(nil)
 	ctx := context.Background()
 
-	_, err := svc.PatchRoles(ctx, "actor",
-		map[string]string{"gestao": "admin"}, "target",
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "admin"}), "target",
 		admin.RolesPayload{Atendimento: json.RawMessage(`{not-json`)})
+	expectHTTPError(t, err, 400)
+}
+
+func TestPatchRoles_MalformedMembrosJSON(t *testing.T) {
+	svc := admin.NewService(nil)
+	ctx := context.Background()
+
+	_, err := svc.PatchRoles(ctx, pr("actor", "", map[string]string{"gestao": "admin"}), "target",
+		admin.RolesPayload{Membros: json.RawMessage(`{not-json`)})
 	expectHTTPError(t, err, 400)
 }
 

@@ -13,7 +13,7 @@
 | T1 | **AppBar — nome do usuário como chip** — ocupa espaço desproporcional no header, nomes longos vão transbordar ou truncar sem aviso | 2×3×3 = **18** | Alta |
 | T2 | **Identidade visual ausente** — paleta padrão M3 sem personalidade, sem logo em nenhuma tela autenticada | 2×3×3 = **18** | Alta |
 | T3 | **Dark mode existe mas não foi auditado** — toggle presente em todas as telas; comportamento em dark mode não foi verificado | 2×3×3 = **18** | Alta |
-| T4 | **Linguagem mista pt-BR / inglês** — "Takeout", "Hub", "actor", "walk-in" convivem com português; sem critério consistente | 1×3×3 = **9** | Média |
+| T4 | **Linguagem mista pt-BR / inglês** — "Takeout", "Hub", "actor", "walk-in" convivem com português; sem critério consistente 🐦️(Isso é mais importante no quesito cosistência de terminologia do que consistência de idioma, dado o contexto de comunidade bilíngue.) | 1×3×3 = **9** | Média |
 | T5 | **Navegação de volta inconsistente** — algumas telas usam "← Voltar ao Almoço", outras "← Almoço", outras "← Painel Admin"; sem padrão | 1×3×3 = **9** | Média |
 | T6 | **Alvo de toque dos links de navegação** — links "← Voltar ao X" e "Ver log de auditoria" são texto puro, provavelmente abaixo de 44px | 2×3×3 = **18** | Alta |
 
@@ -49,8 +49,8 @@
 | # | Heurística | Problema | Score | Prioridade |
 |---|---|---|---|---|
 | E1 | H1 — Status do sistema | Nenhuma indicação de progresso nem de que alguém foi notificado — o usuário não sabe se seu pedido existe para alguém | 3×3×3 = **27** | Crítica |
-| E2 | H10 — Ajuda | "Peça ao líder da equipe" — quem é esse líder? Como entrar em contato? A instrução é vaga e não acionável | 2×3×3 = **18** | Alta |
-| E3 | H3 — Controle | Botão "Atualizar" como única ação — forçar o usuário a checar manualmente é anti-pattern; o app já usa Firestore listener que poderia notificar automaticamente | 2×3×3 = **18** | Alta |
+| E2 | H10 — Ajuda | "Peça ao líder da equipe" — quem é esse líder? Como entrar em contato? A instrução é vaga e não acionável 🐦️(O líder varia dependendo da equipe a que essa pessoa está se voluntariando; e ela deve saber isso antes de entrar no sistema pela primeira vez. A ação ocorre fora do sistema: pedir ao líder da equipe, frequentemente ao vivo, cada um no seu celular, um na frente do outro. No sistema, os líderes possuem papel de delegador no módulo de gestão.) | 2×3×3 = **18** | Alta |
+| E3 | H3 — Controle | Botão "Atualizar" como única ação — forçar o usuário a checar manualmente é anti-pattern; o app já usa Firestore listener que poderia notificar automaticamente 🐦️(Concordo! O Firestore listener está implementado nessa tela. O botão é só fallback.) | 2×3×3 = **18** | Alta |
 | E4 | H9 — Minimalismo | 70% da tela vazia abaixo do conteúdo — comunica abandono em vez de espera intencional | 2×3×3 = **18** | Alta |
 | E5 | Mobile — Alvo de toque | Botão "Atualizar" aparece como chip pequeno centralizado — visualmente subvalorizado para a única ação interativa | 2×3×3 = **18** | Alta |
 | E6 | H2 — Linguagem | "Aguardando liberação" é linguagem interna; "Aguardando aprovação" é mais natural para o usuário | 1×3×3 = **9** | Média |
@@ -68,7 +68,7 @@
 | AH2 | H9 — Minimalismo | Grid 2×2 + 1 card órfão na última linha — layout assimétrico visualmente desequilibrado | 1×3×2 = **6** | Baixa |
 | AH3 | H2 — Linguagem | "← Voltar ao hub" — "hub" é linguagem interna/técnica, o usuário não sabe o que é "hub" | 1×3×3 = **9** | Média |
 | AH4 | H7 — Reconhecimento | Menu hamburguer presente mas sem indicação do que contém — o usuário não sabe se vale abrir | 1×3×3 = **9** | Média |
-| AH5 | H5 — Consistência interna | Cada persona deveria ver apenas os cards relevantes ao seu papel — Cozinha não precisa ver Caixa, Reservador não precisa ver Cozinha | 2×3×2 = **12** | Média |
+| AH5 | H5 — Consistência interna | Cada persona deveria ver apenas os cards relevantes ao seu papel — Cozinha não precisa ver Caixa, Reservador não precisa ver Cozinha 🐦️(Esse módulo possui um único papel, pra fins de agilidade; apesar das diversas personas.) | 2×3×2 = **12** | Média |
 
 **Notas:**
 - Alvos de toque dos cards: ✅ tamanho adequado
@@ -100,7 +100,7 @@
 
 | # | Heurística | Problema | Score | Prioridade |
 |---|---|---|---|---|
-| AR1 | **BUG — Rota errada** | A tela `/almoco/reservas` está renderizando o conteúdo de Eventos (título "Eventos", botão "Novo evento", texto de empty state de eventos) — o Reservador chega numa tela que não corresponde ao que espera | 3×3×3 = **27** | Crítica |
+| AR1 | **BUG — Rota errada** | A tela `/almoco/reservas` está renderizando o conteúdo de Eventos (título "Eventos", botão "Novo evento", texto de empty state de eventos) — o Reservador chega numa tela que não corresponde ao que espera 🐦️(Aham, isso ocorre quando nenhum evento foi registrado. A ideia é que quando o reservador está registrando a primeira reserva e esqueceu de criar o evento, isso agiliza a ação de criar o evento.) | 3×3×3 = **27** | Crítica |
 
 **Nota:** Reservas são filhas de um evento (`/almoco/eventos/[id]/reservas`), portanto `/almoco/reservas` sem ID pode estar redirecionando para Eventos por falta de rota própria. Verificar comportamento esperado com a dona do projeto.
 
@@ -129,7 +129,7 @@
 
 | # | Viewport | Heurística | Problema | Score | Prioridade |
 |---|---|---|---|---|---|
-| ACX1 | Mobile | H9 — Minimalismo | Botão "Folha de takeout" aparece no header em mobile — função de impressão não faz sentido em celular | 1×2×1 = **2** | Baixa |
+| ACX1 | Mobile | H9 — Minimalismo | Botão "Folha de takeout" aparece no header em mobile — função de impressão não faz sentido em celular 🐦️(Faz sim! Celulares imprimem, e já tirei proveito disso na correria lá no JASSG.) | 1×2×1 = **2** | Baixa |
 | ACX2 | Ambos | H1 — Status | "Nenhum evento próximo encontrado." — sem contexto de quando haverá um evento | 1×2×1 = **2** | Baixa |
 | ACX3 | Desktop | Layout | Conteúdo não aproveita a largura do desktop no estado atual — auditoria de densidade precisará de dados reais | — | Pendente |
 
@@ -147,7 +147,7 @@
 | ADM1 | Mobile | H8 — Eficiência | 3 dropdowns por usuário empilhados verticalmente — lista de 5 usuários já ocupa a tela inteira; com 20+ usuários o scroll será exaustivo | 3×3×2 = **18** | Alta |
 | ADM2 | Mobile | H7 — Reconhecimento | Sem distinção visual entre usuários aprovados e aguardando aprovação — o admin precisa ler cada card para identificar quem está pendente | 2×3×2 = **12** | Média |
 | ADM3 | Mobile | WCAG — Alvo de toque | Dropdowns de papel têm altura aparentemente próxima de 36px — potencialmente abaixo do mínimo WCAG de 44px | 2×3×2 = **12** | Média |
-| ADM4 | Ambos | H2 — Linguagem | E-mails expostos em texto aberto — em dispositivo compartilhado expõe dados dos usuários desnecessariamente | 1×2×2 = **4** | Baixa |
+| ADM4 | Ambos | H2 — Linguagem | E-mails expostos em texto aberto — em dispositivo compartilhado expõe dados dos usuários desnecessariamente 🐦️(Tudo bem, mas considere que vai ser MUITO comum ter usuários duplicados com seus diversos e-mails.) | 1×2×2 = **4** | Baixa |
 | ADM5 | Ambos | H4 — Consistência | "Ver log de auditoria" é link de texto no mobile e também link de texto no desktop mas em posições diferentes (abaixo do checkbox no mobile, à direita no desktop) | 1×3×2 = **6** | Baixa |
 | ADM6 | Desktop | Layout | Tabela desktop é limpa e bem organizada — ✅ funciona bem para o contexto | — | — |
 
@@ -157,6 +157,8 @@
 
 **Persona:** Admin verificando histórico de alterações de acesso.
 **Screenshot:** `specs/ux-ui-mobile-first/screenshots/baseline/admin-auditoria--mobile.png`
+
+🐦️(Vou ser sincera, devo ter gasto um total de 20 segundos nessa tela. 🫣)
 
 | # | Heurística | Problema | Score | Prioridade |
 |---|---|---|---|---|
@@ -225,7 +227,7 @@
 
 | # | Heurística | Problema | Score | Prioridade |
 |---|---|---|---|---|
-| AED1 | H2 — Linguagem | Capacidade exibida como "73.5 / 90" — o 0.5 vem de crianças que valem meia porção, mas o usuário não entende o número fracionário sem contexto | 2×3×2 = **12** | Média |
+| AED1 | H2 — Linguagem | Capacidade exibida como "73.5 / 90" — o 0.5 vem de crianças que valem meia porção, mas o usuário não entende o número fracionário sem contexto 🐦️(É convenção da equipe há quase dez anos. Queremos um total numérico pra comparar com a quantidade de comida nas panelas e travessas.) | 2×3×2 = **12** | Média |
 | AED2 | Mobile — Alvo de toque | Botões "Editar" e "Excluir" são chips pequenos lado a lado — altura provavelmente abaixo de 44px, alvos adjacentes muito próximos | 2×3×2 = **12** | Média |
 | AED3 | H4 — Consistência | Tag "editável" aparece como chip roxo claro — único elemento visual desse tipo no app, sem padrão de status definido | 1×2×2 = **4** | Baixa |
 
@@ -240,7 +242,7 @@
 | EDD1 | H2 — Linguagem | Data exibida em formato americano "06/21/2026" em vez de pt-BR "21/06/2026" | 2×3×3 = **18** | Alta |
 | EDD2 | Layout desktop | Formulário usa apenas ~35% da largura disponível no desktop — espaço desperdiçado sem intenção de layout de duas colunas | 1×3×2 = **6** | Baixa |
 | EDD3 | H3 — Controle | Botão "Reservas" e botão "Salvar" têm pesos visuais diferentes mas ambos são ações importantes — hierarquia confusa | 1×3×2 = **6** | Baixa |
-| EDD4 | H9 — Minimalismo | "Bebidas e Sobremesas" e "Adicionar produto" ficam na mesma tela de edição do evento — mistura edição de dados do evento com gestão de produtos | 1×2×2 = **4** | Baixa |
+| EDD4 | H9 — Minimalismo | "Bebidas e Sobremesas" e "Adicionar produto" ficam na mesma tela de edição do evento — mistura edição de dados do evento com gestão de produtos 🐦️(Foi feito assim porque eventos diferentes têm lista de produtos diferentes.) | 1×2×2 = **4** | Baixa |
 
 ---
 
@@ -250,10 +252,10 @@
 
 | # | Heurística | Problema | Score | Prioridade |
 |---|---|---|---|---|
-| RD1 | H1 — Status | "A pagar" em vermelho aparece mesmo para reservas com check-in feito — não fica claro se é o valor total ou o saldo devedor | 2×3×3 = **18** | Alta |
+| RD1 | H1 — Status | "A pagar" em vermelho aparece mesmo para reservas com check-in feito — não fica claro se é o valor total ou o saldo devedor 🐦️(Check-in não é pagamento, ele normalmente acontece ao mesmo tempo, mas não necessariamente. O check-in é pra cozinha controlar as quantidades de comida.) | 2×3×3 = **18** | Alta |
 | RD2 | Mobile — Densidade | Cards com 3–4 linhas de texto + 1 ou 2 botões — em mobile com lista longa o scroll é exaustivo sem affordance de onde termina a lista | 2×3×2 = **12** | Média |
 | RD3 | H4 — Consistência | Cards no estado "não pago" mostram "Registrar pagamento" + "Cancelar reserva"; cards com check-in mostram só "Pagamentos" — lógica correta mas sem explicação visual do porquê da diferença | 1×3×2 = **6** | Baixa |
-| RD4 | H2 — Linguagem | "Carne 73.5" e "Vegana 7" nos chips do header — "73.5" é número fracionário sem contexto (mesmo problema de AED1) | 2×3×2 = **12** | Média |
+| RD4 | H2 — Linguagem | "Carne 73.5" e "Vegana 7" nos chips do header — "73.5" é número fracionário sem contexto (mesmo problema de AED1) 🐦️(Convenção da equipe; se aplica aqui também.) | 2×3×2 = **12** | Média |
 
 ---
 
@@ -264,7 +266,7 @@
 | # | Heurística | Problema | Score | Prioridade |
 |---|---|---|---|---|
 | CZD1 | **BUG — Nomes ausentes** | Lista de produtos mostra "$0.00 · 12 restantes" sem o nome do produto — o nome (Pudim, Brigadeiro etc.) não está renderizando | 3×3×2 = **18** | Alta |
-| CZD2 | Contexto persona | Tela muito longa para ambiente de cozinha — requer scroll extenso para chegar nos produtos abaixo dos controles de walk-in; a Cozinha precisa de relance rápido | 3×3×1 = **9** | Média |
+| CZD2 | Contexto persona | Tela muito longa para ambiente de cozinha — requer scroll extenso para chegar nos produtos abaixo dos controles de walk-in; a Cozinha precisa de relance rápido 🐦️(A ideia era os dados de relance no topo, e atualizações de estoque pontuais à parte/embaixo.) | 3×3×1 = **9** | Média |
 | CZD3 | Mobile — Alvo de toque | Botões +/− dos walk-ins são círculos pequenos — necessário medir se atingem 44px; em ambiente de cozinha alvos grandes são críticos | 3×2×1 = **6** | Média* |
 | CZD4 | H9 — Minimalismo | Formulário "Adicionar produto" aparece ao final da tela da Cozinha — função de gestão misturada com função operacional do dia | 1×2×1 = **2** | Baixa |
 | CZD5 | H2 — Linguagem | "Sem bebidas" mesmo com bebidas semeadas no banco — provavelmente mesmo bug de CZD1, mas a mensagem de empty state aparece indevidamente | 2×3×1 = **6** | Média |

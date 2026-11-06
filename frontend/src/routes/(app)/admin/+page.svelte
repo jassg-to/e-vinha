@@ -1,13 +1,26 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { SvelteSet, SvelteMap } from "svelte/reactivity";
   import { goto } from "$app/navigation";
   import { Button } from "m3-svelte";
-  import { userDocStore } from "$lib/stores/userDoc";
+  import { sessaoStore } from "$lib/stores/sessao";
   import { snackbarStore } from "$lib/stores/snackbar";
-  import { api, type UserDoc } from "$lib/api";
+  import { api } from "$lib/api";
+  import type { PessoaUsuario } from "$lib/types";
+  import { mesclarLista, aplicarLinha, novosIds } from "$lib/painelRealtime";
+  import {
+    abrirStreamUsuarios,
+    type EstadoStream,
+  } from "$lib/realtime/usuariosStream";
   import AdminUserRow from "$lib/components/AdminUserRow.svelte";
   import AdminUserCard from "$lib/components/AdminUserCard.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
+
+  // Duração do realce de "conta nova" (D11) — deve bater com a transição
+  // CSS de AdminUserRow/AdminUserCard (1.5s de esmaecimento após a classe
+  // sair, então 4s de exibição dá folga confortável pro olho notar antes de
+  // começar a sumir).
+  const REALCE_MS = 4000;
 
   type Filter =
     | "todos"
@@ -15,7 +28,8 @@
     | "aguardando"
     | "almoco"
     | "atendimento"
-    | "gestao";
+    | "gestao"
+    | "membros";
 
   const FILTERS: { value: Filter; label: string }[] = [
     { value: "todos", label: "Todos" },
@@ -24,45 +38,104 @@
     { value: "almoco", label: "Almoço" },
     { value: "atendimento", label: "Atendimento" },
     { value: "gestao", label: "Gestão" },
+    { value: "membros", label: "Membros" },
   ];
 
-  let users = $state<UserDoc[]>([]);
+  let pessoas = $state<PessoaUsuario[]>([]);
   let activeFilter = $state<Filter>("todos");
 
-  onMount(async () => {
+  // listasDoStream conta as "lista" aplicadas pelo stream — reload() (GET)
+  // guarda o valor ANTES do fetch e descarta a resposta se ele mudou
+  // enquanto o GET estava em voo (D10, "GET × stream", R1-W1): o stream já
+  // entregou algo pelo menos tão recente, ou vai entregar o recálculo
+  // disparado pela própria mutação que motivou o reload.
+  let listasDoStream = $state(0);
+  // realcados: ids com o realce de "conta nova" ativo (D11). SvelteSet, não
+  // `$state(new Set())` mutado — um Set mutado dentro de $state() não é
+  // reativo no Svelte 5 (precedente: ReservaItemsEditor.svelte).
+  const realcados = new SvelteSet<string>();
+  const realceTimers = new SvelteMap<string, ReturnType<typeof setTimeout>>();
+
+  let estadoStream = $state<EstadoStream>("conectando");
+
+  async function reload(): Promise<void> {
+    const contadorAoDisparar = listasDoStream;
     try {
-      users = await api.listUsers();
+      const resposta = await api.listUsers();
+      if (listasDoStream !== contadorAoDisparar) return; // stream já entregou algo mais novo
+      pessoas = mesclarLista(pessoas, resposta);
     } catch {
       snackbarStore.show({
         text: "Erro ao carregar usuários.",
         severity: "error",
       });
     }
+  }
+
+  onMount(() => {
+    // Síncrono de propósito (R1-W4): um callback async devolve Promise, e o
+    // Svelte ignora o valor de retorno — o cleanup abaixo nunca rodaria, e o
+    // stream ficaria aberto depois de navegar pra outra rota.
+    reload();
+    const fecharStream = abrirStreamUsuarios({
+      onLista: (lista) => {
+        for (const id of novosIds(pessoas, lista)) {
+          realcados.add(id);
+          const antigo = realceTimers.get(id);
+          if (antigo) clearTimeout(antigo);
+          realceTimers.set(
+            id,
+            setTimeout(() => {
+              realcados.delete(id);
+              realceTimers.delete(id);
+            }, REALCE_MS),
+          );
+        }
+        listasDoStream += 1;
+        pessoas = mesclarLista(pessoas, lista);
+      },
+      onEstado: (estado) => {
+        estadoStream = estado;
+      },
+    });
+
+    return () => {
+      fecharStream();
+      for (const timer of realceTimers.values()) clearTimeout(timer);
+      realceTimers.clear();
+    };
   });
 
   let displayed = $derived.by(() => {
     switch (activeFilter) {
       case "ativos":
-        return users.filter((u) => Object.keys(u.roles).length > 0);
+        return pessoas.filter((p) => Object.keys(p.roles).length > 0);
       case "aguardando":
-        return users.filter((u) => Object.keys(u.roles).length === 0);
+        return pessoas.filter((p) => Object.keys(p.roles).length === 0);
       case "almoco":
-        return users.filter((u) => u.roles?.almoco);
+        return pessoas.filter((p) => p.roles?.almoco);
       case "atendimento":
-        return users.filter((u) => u.roles?.atendimento);
+        return pessoas.filter((p) => p.roles?.atendimento);
       case "gestao":
-        return users.filter((u) => u.roles?.gestao);
+        return pessoas.filter((p) => p.roles?.gestao);
+      case "membros":
+        return pessoas.filter((p) => p.roles?.membros);
       default:
-        return users;
+        return pessoas;
     }
   });
 
-  let viewerRoles = $derived($userDocStore?.roles ?? {});
+  let viewerRoles = $derived($sessaoStore.roles);
 
-  async function onAlmocoChange(uid: string, value: string): Promise<void> {
+  async function onAlmocoChange(
+    pessoaId: string,
+    value: string,
+  ): Promise<void> {
     try {
-      const updated = await api.patchRoles(uid, { almoco: value || null });
-      users = users.map((u) => (u.uid === uid ? updated : u));
+      const updated = await api.patchRoles(pessoaId, {
+        almoco: value || null,
+      });
+      pessoas = aplicarLinha(pessoas, updated);
     } catch (err: unknown) {
       snackbarStore.show({
         text: (err as Error).message,
@@ -72,14 +145,14 @@
   }
 
   async function onAtendimentoChange(
-    uid: string,
+    pessoaId: string,
     value: string,
   ): Promise<void> {
     try {
-      const updated = await api.patchRoles(uid, {
+      const updated = await api.patchRoles(pessoaId, {
         atendimento: value || null,
       });
-      users = users.map((u) => (u.uid === uid ? updated : u));
+      pessoas = aplicarLinha(pessoas, updated);
     } catch (err: unknown) {
       snackbarStore.show({
         text: (err as Error).message,
@@ -88,10 +161,32 @@
     }
   }
 
-  async function onGestaoChange(uid: string, value: string): Promise<void> {
+  async function onGestaoChange(
+    pessoaId: string,
+    value: string,
+  ): Promise<void> {
     try {
-      const updated = await api.patchRoles(uid, { gestao: value || null });
-      users = users.map((u) => (u.uid === uid ? updated : u));
+      const updated = await api.patchRoles(pessoaId, {
+        gestao: value || null,
+      });
+      pessoas = aplicarLinha(pessoas, updated);
+    } catch (err: unknown) {
+      snackbarStore.show({
+        text: (err as Error).message,
+        severity: "error",
+      });
+    }
+  }
+
+  async function onMembrosChange(
+    pessoaId: string,
+    value: string,
+  ): Promise<void> {
+    try {
+      const updated = await api.patchRoles(pessoaId, {
+        membros: value || null,
+      });
+      pessoas = aplicarLinha(pessoas, updated);
     } catch (err: unknown) {
       snackbarStore.show({
         text: (err as Error).message,
@@ -103,12 +198,22 @@
 
 <section class="page">
   <PageHeader title="Painel Administrativo">
-    {#if $userDocStore?.roles?.gestao === "admin"}
+    <!-- O botão "Mesclar duplicatas" saiu na catalogo-pessoas-crud: a
+         ferramenta mudou de casa para /membros/pessoas, alcançável pelo drawer
+         e pelo hub. Não vira link novo aqui porque a mesclagem deixou de ser
+         ferramenta do painel admin. -->
+    {#if $sessaoStore.roles.gestao === "admin"}
       <Button variant="text" onclick={() => goto("/admin/auditoria")}>
         Ver log de auditoria
       </Button>
     {/if}
   </PageHeader>
+
+  {#if estadoStream === "indisponivel"}
+    <p class="stream-aviso" role="status">
+      Atualização automática indisponível — recarregue para ver mudanças.
+    </p>
+  {/if}
 
   <div class="toolbar">
     <div class="filter-chips" role="group" aria-label="Filtrar usuários">
@@ -131,21 +236,24 @@
     <table>
       <thead>
         <tr>
-          <th>Nome</th>
-          <th>E-mail</th>
+          <th>Pessoa</th>
           <th>Almoço</th>
           <th>Atendimento</th>
           <th>Gestão</th>
+          <th>Membros</th>
         </tr>
       </thead>
       <tbody>
-        {#each displayed as user (user.uid)}
+        {#each displayed as pessoa (pessoa.pessoaId)}
           <AdminUserRow
-            {user}
+            {pessoa}
             {viewerRoles}
             {onGestaoChange}
             {onAlmocoChange}
             {onAtendimentoChange}
+            {onMembrosChange}
+            onVinculoChange={reload}
+            realcado={realcados.has(pessoa.pessoaId)}
           />
         {/each}
       </tbody>
@@ -153,13 +261,16 @@
   </div>
 
   <div class="mobile-only">
-    {#each displayed as user (user.uid)}
+    {#each displayed as pessoa (pessoa.pessoaId)}
       <AdminUserCard
-        {user}
+        {pessoa}
         {viewerRoles}
         {onGestaoChange}
         {onAlmocoChange}
         {onAtendimentoChange}
+        {onMembrosChange}
+        onVinculoChange={reload}
+        realcado={realcados.has(pessoa.pessoaId)}
       />
     {/each}
   </div>
@@ -232,6 +343,16 @@
     font-weight: 400;
     color: var(--m3c-on-surface-variant);
     opacity: 0.6;
+  }
+  /* Faixa discreta (D11) — não é snackbar, some sozinha quando volta a
+     "ativo" (onEstado chama de novo e o {#if} deixa de renderizar). */
+  .stream-aviso {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--m3-shape-small);
+    background: var(--m3c-surface-container-high);
+    color: var(--m3c-on-surface-variant);
+    font: var(--m3-label-medium);
   }
   table {
     width: 100%;

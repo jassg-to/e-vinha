@@ -2,14 +2,15 @@ package almoco_test
 
 import (
 	"context"
-	"net"
 	"testing"
 	"time"
 
 	"cloud.google.com/go/firestore"
-	"google.golang.org/api/option"
 
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
+	"github.com/jassg-to/e-vinha/backend/internal/carga"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
+	"github.com/jassg-to/e-vinha/backend/internal/testsupport"
 )
 
 // Integration tests que exercitam transações, range queries e cascade de delete.
@@ -23,18 +24,7 @@ const torontoTZ = "America/Toronto"
 // newTestClient conecta ao emulador Firestore. Skip quando inalcançável.
 func newTestClient(t *testing.T) *firestore.Client {
 	t.Helper()
-	if _, err := net.DialTimeout("tcp", "localhost:8080", 2*time.Second); err != nil {
-		t.Skipf("firestore emulator not reachable: %v", err)
-	}
-	ctx := context.Background()
-	client, err := firestore.NewClient(ctx, "test-evinha",
-		option.WithEndpoint("localhost:8080"),
-		option.WithoutAuthentication(),
-	)
-	if err != nil {
-		t.Skipf("firestore emulator unavailable: %v", err)
-	}
-	return client
+	return testsupport.NewClient(t)
 }
 
 func clearCollection(t *testing.T, client *firestore.Client, col string) {
@@ -88,7 +78,7 @@ func seedEvento(t *testing.T, client *firestore.Client, date string) string {
 	return ref.ID
 }
 
-func roles() map[string]string { return map[string]string{"almoco": "membro"} }
+func roles() map[string]string { return map[string]string{"almoco": "voluntario"} }
 
 func fullCreate(date string) almoco.CreateEventoPayload {
 	return almoco.CreateEventoPayload{
@@ -110,7 +100,7 @@ func TestIntegration_CreateListUpdateDelete_HappyPath(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	created, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 30)))
+	created, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 30)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
@@ -125,7 +115,7 @@ func TestIntegration_CreateListUpdateDelete_HappyPath(t *testing.T) {
 		t.Fatalf("esperava 1 evento, veio %d", len(list))
 	}
 
-	updated, err := svc.UpdateEvento(ctx, "uid-1", roles(), created.ID,
+	updated, err := svc.UpdateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, created.ID,
 		almoco.UpdateEventoPayload{PrecoAdulto: intPtr(3000)})
 	if err != nil {
 		t.Fatalf("UpdateEvento: %v", err)
@@ -134,7 +124,7 @@ func TestIntegration_CreateListUpdateDelete_HappyPath(t *testing.T) {
 		t.Errorf("precoAdulto = %d, esperava 3000", updated.PrecoAdulto)
 	}
 
-	res, err := svc.DeleteEvento(ctx, "uid-1", roles(), created.ID)
+	res, err := svc.DeleteEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, created.ID)
 	if err != nil {
 		t.Fatalf("DeleteEvento: %v", err)
 	}
@@ -155,16 +145,16 @@ func TestIntegration_ProximityBoundary(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	if _, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 30))); err != nil {
+	if _, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 30))); err != nil {
 		t.Fatalf("create base: %v", err)
 	}
 
 	// 14 dias de distância → dentro da janela inclusiva → 409.
-	_, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 44)))
+	_, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 44)))
 	expectHTTPError(t, err, 409)
 
 	// 15 dias exatos → fora da janela → permitido.
-	if _, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 45))); err != nil {
+	if _, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 45))); err != nil {
 		t.Fatalf("create a 15 dias deveria passar: %v", err)
 	}
 }
@@ -177,7 +167,7 @@ func TestIntegration_FirstEventWithoutPrices(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	_, err := svc.CreateEvento(ctx, "uid-1", roles(),
+	_, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()},
 		almoco.CreateEventoPayload{Date: dateOffset(t, 30)})
 	expectHTTPError(t, err, 400)
 }
@@ -194,7 +184,7 @@ func TestIntegration_FirstEventWithoutPrecoInfantil(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	_, err := svc.CreateEvento(ctx, "uid-1", roles(), almoco.CreateEventoPayload{
+	_, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, almoco.CreateEventoPayload{
 		Date:        dateOffset(t, 30),
 		PrecoAdulto: intPtr(2500),
 		// PrecoInfantil ausente — deve disparar 400 no nil-check do 1º evento.
@@ -214,12 +204,12 @@ func TestIntegration_CopyFieldsFromLatest(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	if _, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 30))); err != nil {
+	if _, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 30))); err != nil {
 		t.Fatalf("create base: %v", err)
 	}
 
 	// Segundo evento a 20 dias (sem conflito), sem preços → copia do mais recente.
-	copied, err := svc.CreateEvento(ctx, "uid-1", roles(),
+	copied, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()},
 		almoco.CreateEventoPayload{Date: dateOffset(t, 50)})
 	if err != nil {
 		t.Fatalf("create cópia: %v", err)
@@ -242,7 +232,7 @@ func TestIntegration_EditOutside90DaysWindow(t *testing.T) {
 	ctx := context.Background()
 
 	id := seedEvento(t, client, dateOffset(t, -100))
-	_, err := svc.UpdateEvento(ctx, "uid-1", roles(), id,
+	_, err := svc.UpdateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, id,
 		almoco.UpdateEventoPayload{PrecoAdulto: intPtr(3000)})
 	expectHTTPError(t, err, 409)
 }
@@ -259,7 +249,7 @@ func TestIntegration_EditRecentPastEventDateOmitted(t *testing.T) {
 	id := seedEvento(t, client, pastWithinWindow)
 
 	// date omitido → mantém a data passada (OK); só muda o preço.
-	updated, err := svc.UpdateEvento(ctx, "uid-1", roles(), id,
+	updated, err := svc.UpdateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, id,
 		almoco.UpdateEventoPayload{PrecoAdulto: intPtr(3000)})
 	if err != nil {
 		t.Fatalf("edit de passado-recente com date omitido deveria passar: %v", err)
@@ -282,7 +272,7 @@ func TestIntegration_PatchPrecoInfantil(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	created, err := svc.CreateEvento(ctx, "uid-pi", roles(), fullCreate(dateOffset(t, 30)))
+	created, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-pi", Roles: roles()}, fullCreate(dateOffset(t, 30)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
@@ -290,7 +280,7 @@ func TestIntegration_PatchPrecoInfantil(t *testing.T) {
 		t.Fatalf("precoInfantil inicial = %d, esperava 1000", created.PrecoInfantil)
 	}
 
-	updated, err := svc.UpdateEvento(ctx, "uid-pi", roles(), created.ID,
+	updated, err := svc.UpdateEvento(ctx, pessoas.Principal{PessoaID: "uid-pi", Roles: roles()}, created.ID,
 		almoco.UpdateEventoPayload{PrecoInfantil: intPtr(800)})
 	if err != nil {
 		t.Fatalf("UpdateEvento (precoInfantil): %v", err)
@@ -314,6 +304,71 @@ func TestIntegration_DeleteNonFutureRejected(t *testing.T) {
 
 	// Evento de hoje não é excluível (apenas date > hoje).
 	id := seedEvento(t, client, dateOffset(t, 0))
-	_, err := svc.DeleteEvento(ctx, "uid-1", roles(), id)
+	_, err := svc.DeleteEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, id)
 	expectHTTPError(t, err, 409)
+}
+
+// observadorFakeAlmoco conta os avisos de guarda suspensa recebidos —
+// espelha o observadorFake de internal/carga, mas local a este pacote porque
+// carga_test.go não exporta o seu.
+type observadorFakeAlmoco struct {
+	avisos []string
+}
+
+func (o *observadorFakeAlmoco) GuardaSuspensa(br string) {
+	o.avisos = append(o.avisos, br)
+}
+
+// TestIntegration_CreateEvento_GuardaSuspensa_ContaLinhasQueTeriaRecusado é o
+// teste do Passo 7 (Architect.md §D4): com BR-ALM-EVT-002 suspensa, data
+// passada É aceita e o Observador conta 1; data futura (condição falsa) não
+// incrementa o contador — prova que a ordem dos operandos do "&&" está certa
+// (invertida, o contador ficaria sempre em 0 e o relatório mentiria).
+func TestIntegration_CreateEvento_GuardaSuspensa_ContaLinhasQueTeriaRecusado(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+
+	auth, err := abrirAutorizacaoDeTeste(t)
+	if err != nil {
+		t.Fatalf("carga.Abrir: %v", err)
+	}
+
+	obs := &observadorFakeAlmoco{}
+	pol, err := carga.ConstruirPolitica(carga.Aplicar, map[string]carga.Regra{"BR-ALM-EVT-002": carga.Suspender}, obs)
+	if err != nil {
+		t.Fatalf("carga.ConstruirPolitica: %v", err)
+	}
+
+	svc := almoco.NewService(client)
+	svc.DefinirPoliticaDeData(auth, pol)
+	ctx := context.Background()
+	pr := pessoas.Principal{PessoaID: "uid-1", Roles: roles()}
+
+	// condição verdadeira (data passada) + suspensa → cria com sucesso, conta 1.
+	if _, err := svc.CreateEvento(ctx, pr, fullCreate(dateOffset(t, -100))); err != nil {
+		t.Fatalf("CreateEvento com guarda suspensa deveria passar: %v", err)
+	}
+	if len(obs.avisos) != 1 || obs.avisos[0] != "BR-ALM-EVT-002" {
+		t.Fatalf("esperava exatamente 1 aviso de BR-ALM-EVT-002, obteve: %v", obs.avisos)
+	}
+
+	// condição falsa (data futura, longe o bastante da anterior para não
+	// colidir em proximidade) + suspensa → contador NÃO incrementa.
+	if _, err := svc.CreateEvento(ctx, pr, fullCreate(dateOffset(t, 100))); err != nil {
+		t.Fatalf("CreateEvento com data futura deveria passar: %v", err)
+	}
+	if len(obs.avisos) != 1 {
+		t.Fatalf("condição falsa (data futura) não deveria incrementar o contador, obteve: %v", obs.avisos)
+	}
+}
+
+// abrirAutorizacaoDeTeste devolve um token carga.Autorizacao de destino
+// emulador, reusando a mesma FIRESTORE_EMULATOR_HOST que testsupport já
+// garantiu estar setada e alcançável.
+func abrirAutorizacaoDeTeste(t *testing.T) (carga.Autorizacao, error) {
+	t.Helper()
+	_, auth, err := carga.Abrir(context.Background(), carga.Opcoes{})
+	return auth, err
 }

@@ -133,7 +133,7 @@ Why? → ordem documentada do Vite: .env → .env.local → .env.[mode] → .env
 
 | Erro | Causa comum | Onde olhar |
 |------|-------------|------------|
-| 401 em rota privada | Token expirado ou middleware fora do `r.Group(authMW)` | `cmd/server/main.go` (registro de rotas) |
+| 401 em rota privada | Token expirado ou rota fora de `/api/v1` (sem `authmw.Authenticator`) | `cmd/server/main.go` (registro de rotas) |
 | 403 em ação aparentemente válida | Service checa role antes de I/O — pode estar lendo role errado | `service.go` da feature; ver [backend-go.md §5](../../conventions/backend-go.md) |
 | `cannot find module github.com/jassg-to/...` | Path do módulo errado (provável `\` em vez de `/`) | `go.mod` + import — slash entre `evinha` e `backend` ([backend-go.md §2](../../conventions/backend-go.md)) |
 | Erro de CORS no browser | Origin não bate em `FRONTEND_ORIGINS` ou preview prefix | `corsMiddleware` em `cmd/server/main.go`; checar `.env` do backend |
@@ -175,7 +175,7 @@ Why? → ordem documentada do Vite: .env → .env.local → .env.[mode] → .env
 
 ### Backend
 
-```powershell
+```bash
 cd backend
 go vet ./...                       # static checks
 go test ./...                      # tests
@@ -186,10 +186,10 @@ just api                           # local com vars injetadas
 
 ### Frontend
 
-```powershell
+```bash
 cd frontend
 npm run check                      # svelte-check (tipos)
-npm run build 2>&1 | Select -First 50  # primeiros erros de build
+npm run build                      # erros de build (portável: PowerShell e bash; `| head` não existe em PowerShell)
 npm run lint                       # prettier + eslint
 npm run test                       # vitest
 ```
@@ -200,7 +200,7 @@ npm run test                       # vitest
 
 ### Logs Cloud Run
 
-```powershell
+```bash
 gcloud run services logs read evinha-api --project test-evinha --limit 100
 gcloud run revisions list --service evinha-api --project test-evinha
 ```

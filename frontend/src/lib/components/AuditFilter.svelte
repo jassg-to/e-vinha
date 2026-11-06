@@ -1,37 +1,52 @@
 <script lang="ts">
+  import PessoaPicker from "./pessoas/PessoaPicker.svelte";
+
+  // Filtro da tela de auditoria (P5/D8, fecha AU1/AUD2). O ator é escolhido
+  // NO CATÁLOGO, não digitado: o Analyst exige que o operador não precise
+  // conhecer nem digitar identificador técnico, e um campo de texto livre
+  // sobre `actorNome` erra em homônimo e em quem foi renomeado depois da ação.
+  // `allowCreate={false}` porque isto é seleção pura — criar Pessoa a partir
+  // de uma tela de log não faz sentido (mesmo precedente da mesclagem).
+  //
+  // `actorPessoaId` vai para o BACKEND (`GET /audit?actorPessoaId=`, que usa o
+  // índice composto actorPessoaId+timestamp); `acao` fica no cliente, porque
+  // não há índice para busca por substring e a ação já vem no conjunto lido.
   type Props = {
-    onFilter: (params: { nome?: string; acao?: string }) => void;
+    onFilter: (params: { actorPessoaId?: string; acao?: string }) => void;
   };
 
   let { onFilter }: Props = $props();
 
-  let nome = $state("");
+  let atorNome = $state("");
+  let atorContact = $state("");
+  let atorPessoaId = $state("");
   let acao = $state("");
 
   function submit(e: SubmitEvent): void {
     e.preventDefault();
     onFilter({
-      nome: nome.trim() || undefined,
+      actorPessoaId: atorPessoaId || undefined,
       acao: acao.trim() || undefined,
     });
   }
 
   function clear(): void {
-    nome = "";
+    atorNome = "";
+    atorContact = "";
+    atorPessoaId = "";
     acao = "";
     onFilter({});
   }
 </script>
 
 <form class="audit-filter" onsubmit={submit}>
-  <div class="field-group">
-    <label class="field-label" for="audit-nome">Nome</label>
-    <input
-      id="audit-nome"
-      type="text"
-      class="field-input"
-      placeholder="Nome"
-      bind:value={nome}
+  <div class="field-group picker-group">
+    <PessoaPicker
+      bind:name={atorNome}
+      bind:contact={atorContact}
+      bind:pessoaId={atorPessoaId}
+      nameLabel="Autor"
+      allowCreate={false}
     />
   </div>
   <div class="field-group">
@@ -63,6 +78,11 @@
     gap: 0.25rem;
     flex: 1;
     min-width: 160px;
+  }
+  /* O picker traz seus próprios campos (nome + telefone) e a lista de
+     sugestões; precisa de mais largura que um input solto. */
+  .picker-group {
+    flex: 2 1 280px;
   }
   .field-label {
     font: var(--m3-label-medium);

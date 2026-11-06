@@ -112,7 +112,7 @@
   /* ── Sidebar ── */
   .sidebar {
     position: fixed;
-    top: 0;
+    top: var(--ambiente-faixa-altura, 0px);
     left: 0;
     bottom: 0;
     width: 88px;

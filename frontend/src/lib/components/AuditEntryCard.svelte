@@ -21,6 +21,8 @@
     <dl>
       <dt>Data</dt>
       <dd>{formatted}</dd>
+      <dt>Autor</dt>
+      <dd>{entry.actorNome}</dd>
       <dt>Tipo</dt>
       <dd>{entry.entityType ?? "—"}</dd>
       <dt>Ação</dt>

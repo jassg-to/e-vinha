@@ -235,13 +235,13 @@ dine-in, o contador do tipo correspondente é decrementado automaticamente.
 Pool = 0 → walk-ins fechados para esse tipo (UI avisa; API permite ir negativo).
 ```
 
-Nenhum indicador de presença necessário — reservas somente takeout têm zero itens presenciais e portanto contribuem 0 para `nao_chegaram_T` automaticamente.
+`nao_chegaram_T` de fato ignora take-out: reservas somente takeout têm zero itens dine-in e portanto contribuem 0 automaticamente — a cozinha mede demanda de panela, e take-out não ocupa panela. Isso é sobre o contador da cozinha; não significa que o take-out não tem indicador de presença nenhum. Desde 2026-09-04 (`caixa-checkin-takeout`/AD-050), a tela de caixa registra a retirada de encomendas de take-out no balcão pelo mesmo controle de check-in usado para dine-in — a cozinha simplesmente não lê esse dado.
 
 ---
 
 ## Modelo de Domínio — Atendimento Fraterno
 
-Sessões ocorrem toda quarta-feira das 18:00 às 20:00. Cada sessão pode ter até 6 consultas distribuídas em 4 slots (máx. 2 por slot), mais walk-ins ilimitados. Além das consultas, a sessão inclui passes e pode gerar encaminhamentos para serviços mensais.
+Sessões ocorrem toda quarta-feira das 18:00 às 20:00. Cada sessão pode ter até 6 consultas distribuídas em 4 slots (recomendado até 2 por slot — aviso, não bloqueio), mais walk-ins ilimitados. Além das consultas, a sessão inclui passes e pode gerar encaminhamentos para serviços mensais.
 
 ### Agendamento
 
@@ -249,20 +249,22 @@ Sessões ocorrem toda quarta-feira das 18:00 às 20:00. Cada sessão pode ter at
 Agendamento
 ├── id
 ├── attendeeName: string
-├── phone: string
+├── contact: string
 ├── date: Date                         deve ser quarta-feira, salvo isEmergency
 ├── slot: "18:10"|"18:35"|"19:00"|"19:30" | null   null para walk-in e emergenciais
 ├── status: agendado | confirmado | walk-in | realizado | cancelado | remarcado | no-show
 ├── isEmergency: bool                  emergenciais aceitam qualquer data; criados direto com realizado
-├── plannedVolunteerUid: string | null  voluntário preferido (continuidade de caso)
-├── actualVolunteerUid: string | null   atendente que realizou; opcional; DEVE referenciar usuário com roles.atendimento = "atendente"; ao definir, aplica travamento
-├── createdByUid: string               auditoria
+├── plannedVolunteerPessoaId: string | null  voluntário previsto (continuidade de caso); referencia pessoas/{id}
+├── actualVolunteerPessoaId: string | null   atendente que realizou; opcional; DEVE referenciar uma Pessoa com roles.atendimento = "atendente" (AD-041); ao definir, aplica travamento
+├── createdBy: string                   pessoaId de auditoria (AD-041 — não é mais o uid do login)
 └── createdAt
 ```
 
-Regra de travamento: quando `status = realizado` e `actualVolunteerUid` está definido, somente esse atendente pode editar ou cancelar o registro. Sem `actualVolunteerUid`, qualquer membro pode editar mesmo após `realizado`.
+`plannedVolunteerName`/`actualVolunteerName` e `locked` NÃO são campos persistidos: são derivados na resposta (join vivo com `pessoas/{id}` os dois nomes; `locked` calculado a partir de `actualVolunteerPessoaId`/`isEmergency`/`date`/hora atual) — mesmo padrão de `name`/`contact` do atendido desde a P7 (`agendamento-pessoa-obrigatoria`).
 
-Regra de slot: para uma dada `(date, slot)`, o número de agendamentos com status ≠ `cancelado` DEVE ser ≤ 2. A API rejeita criação ou edição que violaria esse limite.
+Regra de travamento: quando `actualVolunteerPessoaId` está definido, o registro trava às 00:00 (fuso `America/Toronto`) do dia `date + 2` — imediatamente se `isEmergency = true`. Até a fronteira, qualquer voluntário com acesso ao módulo AF pode editar o registro, mesmo com `actualVolunteerPessoaId` definido; depois dela, somente essa Pessoa pode editar ou cancelar. Sem `actualVolunteerPessoaId`, qualquer voluntário pode editar mesmo após `realizado`. Decisão original registrada como D14; refinamento da janela (2026-07-09) e o rename de campos (2026-08-16) documentados lá.
+
+Regra de slot: para uma dada `(date, slot)`, o recomendado é no máximo 2 agendamentos com status ≠ `cancelado`. A UI de agendamentos avisa antes de salvar (confirmação em dois passos) quando há 2 ou mais; a API e a importação aceitam sem bloqueio.
 
 ### PrescricaoPasse
 
@@ -273,7 +275,7 @@ PrescricaoPasse
 ├── id
 ├── appointmentId: string              agendamento de origem
 ├── attendeeName: string               copiado do agendamento
-├── phone: string                      copiado do agendamento
+├── contact: string                    copiado do agendamento
 ├── totalPrescrito: int                ex.: 6
 ├── passesRecebidos: int               começa em 0; incrementado a cada PasseSessao vinculada criada
 ├── ultimoPasseEm: timestamp | null    timestamp do último PasseSessao vinculado; null se passesRecebidos = 0
@@ -300,7 +302,7 @@ Registra uma ocorrência individual de passe dado em uma sessão — seja vincul
 PasseSessao
 ├── id
 ├── attendeeName: string
-├── phone: string
+├── contact: string
 ├── sessionDate: Date              a quarta-feira em que o passe foi dado
 ├── prescricaoId: string | null    null = passe avulso; string = vinculado a PrescricaoPasse
 ├── appointmentId: string | null   referência ao Agendamento da mesma sessão, se houver
@@ -314,32 +316,55 @@ Ao criar uma PasseSessao com `prescricaoId` definido: incrementa `PrescricaoPass
 
 **Nova prescrição conclui a anterior:** ao criar uma `PrescricaoPasse` para uma pessoa que já tem uma prescrição `ativo`, a prescrição anterior é marcada `concluida` imediatamente (registrando quantos passes foram recebidos até ali).
 
+> **Refinamento (af-passes-prescricoes, 2026-08-19) — modelo implementado diverge do esboço acima em cinco pontos, todos derivados da entidade `Pessoa` do catálogo central (inexistente quando os blocos ASCII acima e D15/D17/D24/D25/D26/D38 foram escritos):**
+> 1. **`attendeeName`/`contact` não são campos persistidos** em nenhuma das duas entidades — são `name`/`contact` **DERIVADOS** (join vivo com `pessoas/{pessoaId}` no momento da resposta), mesmo padrão do `Agendamento` desde a P7. `pessoaId` é o campo canônico e obrigatório desde o dia 1 (sem período de snapshot a migrar, ao contrário do `Agendamento`).
+> 2. **`ultimoPasseEm` é a DATA da sessão** (`"YYYY-MM-DD"`, o mesmo valor de `PasseSessao.sessionDate`), não um `timestamp` do instante da escrita — um passe retroativo (até 15 dias no passado, `BR-AF-PSS-011`) tem de contar a partir de quando a pessoa de fato compareceu, senão a janela de 28 dias (D25) mediria errado. `createdAt` continua sendo o instante real, para auditoria.
+> 3. **Grafia do status é feminina em todo o pacote: `ativo | concluida | cancelado`** (não `concluido`, que aparece nos blocos ASCII e em D38 acima por inconsistência de grafia anterior à implementação — as BRs sempre usaram a forma feminina).
+> 4. **`PrescricaoPasse` ganha `mergedInto`/`mergedAt`** (mesmos nomes e semântica de `Pessoa`): quando a mesclagem de duas pessoas encontra duas séries `ativo`, consolida numa só e a absorvida vira tombstone (nunca apagada) — ver `BR-ACL-019` (P3/`af-passes-prescricoes`) para o desenho completo.
+> 5. **Autoria é por `pessoaId`, não `uid`** (`prescritoPorUid`/`registradoPorUid` viram `createdBy` com o `pessoaId` de quem agiu, AD-041) — `PrescritoPorNome` é join vivo sobre `createdBy` tal como gravado, **não** re-apontado pela mesclagem (AD-041 D6): reflete a Pessoa histórica, não a canônica.
+
 ### ServicoMensal
 
-Representa a capacidade de um serviço de encaminhamento (Irradiação ou Atendimento Espiritual à Distância) para um período específico.
+Representa a capacidade de um serviço de encaminhamento (Irradiação ou Atendimento Espiritual à Distância) para um período específico. Id determinístico (`{tipo}_{periodo}`) — a unicidade de `(tipo, periodo)` é o próprio path do documento, não uma regra checada à parte (`BR-AF-SVC-016`).
 
 ```
 ServicoMensal
-├── id
-├── tipo: irradiacao | AED
-├── periodo: string                    "2026-06" (ano-mês)
-├── capacidade: int
-├── vagasRestantes: int                contador denormalizado; decrementado em transação a cada inscrição
-└── createdAt
+├── id                                  "irradiacao_2026-09" (determinístico, {tipo}_{periodo})
+├── tipo: irradiacao | aed              minúsculo, sem acento — entra no id (A3)
+├── periodo: string                     "2026-09" (ano-mês, zero-padded)
+├── capacidade: int                     sempre > 0 (BR-AF-SVC-017)
+├── vagasRestantes: int                 contador denormalizado; negativo em irradiacao (soft cap), nunca em aed (hard cap)
+├── createdAt
+├── updatedAt
+├── createdBy: string                   pessoaId (AD-041), nunca uid de login
+└── criadoAutomaticamente: bool         true quando o mês nasceu de uma inscrição (SVC-005) — rastro de auditoria
 ```
 
 ### InscricaoServicoMensal
 
+Id automático (não determinístico, diferente de `ServicoMensal`) — `pessoaId` muda quando a mesclagem re-aponta, e um id que codificasse a chave de unicidade ficaria mentindo depois da primeira mesclagem.
+
 ```
 InscricaoServicoMensal
 ├── id
-├── servicoId: string
-├── attendeeName: string
-├── phone: string
-├── appointmentId: string | null       referência ao agendamento de origem (se prescrito em consulta)
-├── inscritoPorUid: string
-└── createdAt
+├── servicoMensalId: string
+├── tipo: irradiacao | aed              denormalizado (A6) — imutável por regra
+├── periodo: string                     denormalizado (A6) — imutável por regra
+├── pessoaId: string                    canônico, resolvido do agendamento de origem — NUNCA o valor cru (pode ser tombstone)
+├── appointmentId: string                referência ao agendamento de origem — SEMPRE preenchido nesta mordida (Q5), não nullable
+├── createdAt
+├── createdBy: string                   pessoaId do voluntário efetivo (SVC-009)
+└── updatedAt                           NÃO É CAMPO MORTO — a mesclagem grava nele a cada re-apontamento (classe uniforme)
 ```
+
+> **Cinco divergências entre este bloco e o esboço original do Architect.md, achadas ao implementar (harden R1-W4):**
+> 1. **`AED` → `aed` minúsculo.** O tipo entra no id determinístico do documento (`{tipo}_{periodo}`) — maiúsculo tornaria o id sensível a caixa.
+> 2. **`servicoId` → `servicoMensalId`.** Nome do campo de referência ajustado para bater com o nome da entidade.
+> 3. **`attendeeName`/`contact` deixam de ser persistidos** — a inscrição vincula-se ao catálogo (`BR-AF-SVC-009`, decisão da dona Q1): identidade é join vivo com `pessoas/{pessoaId}` no momento da resposta (`InscricaoView.Nome`/`Contact`), mesmo padrão de `Agendamento` (P7) e `PrescricaoPasse`/`PasseSessao` (bloco acima).
+> 4. **`inscritoPorUid` → `createdBy`** com o `pessoaId` de quem agiu (AD-041), não o `uid` de login.
+> 5. **`appointmentId` deixa de ser `nullable`** — nesta mordida existe um único caminho de criação (`BR-AF-SVC-009`), e por ele a referência ao agendamento está sempre presente; a opcionalidade no tipo Go é tolerância de modelo a um caminho futuro, não caminho de UI hoje (`BR-AF-SVC-010`, Analyst Q5).
+>
+> Além dos dois blocos: `ServicoMensal` ganha `updatedAt`, `createdBy` e `criadoAutomaticamente`, nenhum dos quais estava no esboço original.
 
 A API atualiza `vagasRestantes` dentro de uma transação Firestore para evitar race condition (mesmo padrão de `meat_remaining` no Almoço). Reduzir a capacidade abaixo do número atual de inscritos é rejeitado.
 
@@ -469,13 +494,17 @@ O propósito é resolver na recepção casos em que a pessoa chega para passe ma
 
 ### D14: Travamento pós-atendimento no Atendimento Fraterno
 
-**Decisão**: `actualVolunteerUid` é opcional ao marcar `realizado`, mas DEVE referenciar um usuário com `roles.atendimento = "atendente"` quando informado. Ao definir `actualVolunteerUid`, o registro é travado: somente esse atendente pode editar ou cancelar. Sem `actualVolunteerUid`, qualquer membro pode editar o registro mesmo após `realizado`. Prescrições de passe e encaminhamentos mensais só ficam disponíveis em registros com `actualVolunteerUid` definido.
+**Decisão**: `actualVolunteerPessoaId` é opcional ao marcar `realizado`, mas DEVE referenciar uma `Pessoa` com `roles.atendimento = "atendente"` quando informado (AD-041 — o papel vive em `pessoas/{id}.roles`, não em `users/{uid}`). Ao definir `actualVolunteerPessoaId`, o registro é travado: somente essa Pessoa pode editar ou cancelar. Sem `actualVolunteerPessoaId`, qualquer voluntário pode editar o registro mesmo após `realizado`. Prescrições de passe e encaminhamentos mensais só ficam disponíveis em registros com `actualVolunteerPessoaId` definido.
 
 **Justificativa**: Nem todo atendimento é conduzido por um atendente credenciado — walk-ins e sessões informais podem ser registrados por qualquer voluntário. Quando um atendente conduz a sessão, o travamento protege a integridade do registro clínico. O campo opcional preserva a flexibilidade sem impor burocracia nos casos simples.
 
 **Alternativa descartada**: Bloquear edição de agendamentos passados para todos — descartado porque o atendente pode precisar corrigir dados após registrar o desfecho (ex.: nome digitado errado, telefone incorreto).
 
-**Limitação conhecida**: se o atendente identificado em `actualVolunteerUid` sair da organização e tiver acesso revogado, o registro permanece travado para ele sem mecanismo de override admin. Aceito conscientemente — correções com mais de uma semana de atraso são extremamente raras na prática do JASSG.
+**Refinamento da janela (decisão da dona, 2026-07-09)**: a decisão original não especificava quando exatamente o travamento entra em vigor — só que era "pós-atendimento". Interpretação fixada: o registro permanece editável durante todo o dia `date` e todo o dia seguinte (`date + 1`); trava às 00:00 (fuso `America/Toronto`) do dia `date + 2`, garantindo pelo menos 24h de janela após qualquer momento da sessão. Agendamentos emergenciais (`isEmergency = true`) são a exceção: travam imediatamente ao definir `actualVolunteerPessoaId`, sem janela — o atendimento já nasce `realizado`. Ver `BR-AF-AGD-013`.
+
+**Rename de campos + sujeito (decisão da dona, 2026-08-16 — grounding pass de `specs/af-agendamentos-atendente`)**: os dois campos de voluntário, antes sufixados para referenciar `users/{uid}` diretamente, passaram a `plannedVolunteerPessoaId`/`actualVolunteerPessoaId` (referenciando `Pessoa`) quando AD-041 moveu os papéis de `users/{uid}.roles` para `pessoas/{id}.roles`. O nome do voluntário deixou de ser candidato a snapshot: é join vivo com `pessoas/{id}`, mesmo padrão de `name`/`contact` do atendido desde a P7 — não há quatro campos (dois de referência + dois de nome denormalizado) como o texto acima de D14 chegou a cogitar, só os dois `*PessoaId` persistidos.
+
+**Limitação conhecida**: se a Pessoa identificada em `actualVolunteerPessoaId` tiver seu `roles.atendimento` revogado posteriormente, o registro permanece travado para ela sem mecanismo de override admin — e continua exibindo o nome corretamente (join vivo com `pessoas/{id}`, que sobrevive à revogação do papel). Aceito conscientemente — correções com mais de uma semana de atraso são extremamente raras na prática do JASSG.
 
 ---
 
@@ -487,13 +516,17 @@ O propósito é resolver na recepção casos em que a pessoa chega para passe ma
 
 **Implicação**: Prescrições com mais de 28 dias sem comparecimento ficam ocultas da lista (ver D25), mas permanecem com `status = ativo` para histórico.
 
+> **Refinamento (af-passes-prescricoes, 2026-08-19):** a lista de check-in ganhou dois ajustes no harden, além do modelo de entidade divergir do esboço original (ver nota após o bloco `PasseSessao` acima, seção "Entidades"): (a) a fonte de `Agendamento` inclui o dia inteiro **sem filtro de status** (os três status aqui citados dizem quem é *esperado*, não o que a Recepção mostra — filtrar apagaria o emergencial, o desfazer de "não compareceu" e o atalho de remarcação); (b) uma série que conclui **na própria data** listada permanece visível em estado terminal (sem a ação "Recebeu passe", com a de desfazer) até o fim do dia — sem isso, o único caminho de desfazer desapareceria junto com a entrada. Detalhe em `BR-AF-PSS-001`.
+
 ---
 
 ### D16: Slots fixos com capacidade máxima de 2 por slot
 
-**Decisão**: Os atendimentos da quarta-feira são distribuídos em 4 slots fixos (`18:10`, `18:35`, `19:00`, `19:30`). A API rejeita criação ou edição que coloca mais de 2 agendamentos com status ≠ `cancelado` no mesmo `(date, slot)`.
+**Decisão**: Os atendimentos da quarta-feira são distribuídos em 4 slots fixos (`18:10`, `18:35`, `19:00`, `19:30`). O recomendado é no máximo 2 agendamentos com status ≠ `cancelado` no mesmo `(date, slot)` — a UI avisa antes de salvar e pede confirmação; a API aceita.
 
 **Justificativa**: O controle de slot é para evitar que todos cheguem ao mesmo tempo — a equipe não é rígida com pontualidade, mas quer distribuição mínima. Walk-ins e emergenciais ficam fora do controle de slot (campo `slot = null`).
+
+**Revisado (2026-10-06, AD-072)**: o limite de 2 por `(date, slot)` deixou de ser rejeitado pela API. A UI de agendamentos avisa antes de salvar (confirmação em dois passos) e a API aceita; o importador aceita sem aviso. Sem teto; o número 2 é fixo.
 
 ---
 
@@ -504,6 +537,8 @@ O propósito é resolver na recepção casos em que a pessoa chega para passe ma
 **Justificativa**: A recorrência de passes segue o ritmo real de comparecimento — a pessoa pode faltar uma semana e continuar a série depois. Agendar datas fixas criaria registros de "falta" que precisariam ser gerenciados. O modelo de contador com `ultimoPasseEm` é suficiente para check-in, relatório anual e controle de visibilidade.
 
 **Alternativa descartada**: Gerar automaticamente um `Agendamento` de retorno por semana para cada passe prescrito — descartado por criar dezenas de registros por prescrição e exigir lógica de geração/limpeza sem benefício prático.
+
+> **Refinamento (af-passes-prescricoes, 2026-08-19):** `ultimoPasseEm` é a data de sessão do último passe, não um timestamp do instante — ver nota após o bloco `PasseSessao` acima ("Entidades") para os cinco pontos de divergência do modelo implementado.
 
 ---
 
@@ -551,7 +586,7 @@ Regras derivadas:
 - Remover todas as chaves = revogar acesso (sem campo `disabled` separado)
 - `role = "admin"` é ortogonal a `roles` — admin sem módulos vê apenas o painel admin
 - `role = "delegador"` permite atribuir/revogar módulos para outros usuários, restrito aos módulos que o próprio delegador possui em `roles`
-- `roles.atendimento = "atendente"` habilita: ser selecionado como `actualVolunteerUid` em agendamentos, ajustar capacidade e cancelar inscrições de `ServicoMensal`, e prescrever passes (a partir de registros onde o próprio é o `actualVolunteer`)
+- `roles.atendimento = "atendente"` habilita: ser selecionado como `actualVolunteerPessoaId`/`plannedVolunteerPessoaId` em agendamentos (referência a `Pessoa`, AD-041), ajustar capacidade e cancelar inscrições de `ServicoMensal`, e prescrever passes (a partir de registros onde o próprio é o `actualVolunteer`)
 
 **Bootstrap**: O primeiro usuário a completar o OAuth recebe `role = "admin"` automaticamente. A API verifica, em transação Firestore, se a coleção `users` está vazia antes de criar o documento. Qualquer usuário subsequente inicia com `roles = {}`, `role = "trabalhador"`.
 
@@ -573,12 +608,18 @@ Regras derivadas:
 
 **Decisão**: Meses de `ServicoMensal` são criados automaticamente pelo backend na primeira inscrição. O frontend trata meses reais e virtuais de forma idêntica no picker.
 
-**Janela retornada pela API por tipo** (`GET /servicos-mensais?tipo=...`):
-1. Todos os meses reais com `periodo ≥ mês atual`
+**Janela retornada pela API, UNIFICADA para os dois tipos** (`GET /atendimento/servicos-mensais`, sem parâmetro `tipo` — divergência do esboço original abaixo):
+1. Todos os meses reais com `mês atual ≤ periodo ≤` teto da janela
 2. Meses virtuais adicionados até a janela ter pelo menos 3 meses (mês atual + 2)
-3. Se o último mês da janela tiver ao menos 1 inscrição (`vagasRestantes < capacidade`) → adiciona 1 mês virtual extra
+3. Se **qualquer um** dos dois serviços do último período já tiver ao menos 1 inscrição (`vagasRestantes < capacidade`) → adiciona 1 mês virtual extra, para **todos** os tipos
 
-Capacidade dos meses virtuais = capacidade do mês real mais recente do mesmo tipo; se nenhum existir: `irradiacao = 3`, `AED = 2`.
+Capacidade dos meses virtuais = capacidade do mês real mais recente do mesmo tipo (o de **maior período**, não o criado por último — `BR-AF-SVC-006`, Analyst Q7); se nenhum existir: `irradiacao = 3`, `aed = 2`.
+
+> **Sexta divergência do esboço original (harden R2-F5), fora dos blocos de modelo acima:**
+> - A janela deixou de ser `GET /servicos-mensais?tipo=...` (uma consulta por tipo) e passou a ser **unificada** — um único `GET /atendimento/servicos-mensais` devolve os dois tipos agrupados por período (`BR-AF-SVC-011`), o que o picker único de encaminhamento e a tela de administração precisam.
+> - "Todos os meses reais com `periodo ≥ mês atual`" ganhou o teto `<=`: sem ele, um mês real muito distante no futuro (criado manualmente) entraria sempre na janela, inflando-a sem limite.
+> - O mês extra da regra 3 passou a ser decidido **por período** (qualquer um dos dois tipos do último período com inscrição estica a janela para os dois), não por tipo — esticar por tipo produziria uma janela com buraco (um tipo com um período a mais que o outro), que é exatamente o que `BR-AF-SVC-008`/`011` mandam evitar.
+> - Mesmo conserto de caixa do bloco de modelo: `AED` → `aed`.
 
 **Criação automática**: ao receber inscrição para `periodo` inexistente, o backend cria o `ServicoMensal` (capacidade copiada do mês anterior ou padrão) e processa a inscrição em uma única transação Firestore.
 
@@ -615,6 +656,8 @@ Capacidade dos meses virtuais = capacidade do mês real mais recente do mesmo ti
 
 **Justificativa:** Sem PasseSessao, o sistema sabia que uma pessoa recebeu N passes mas não sabia quando, nem conseguia registrar passes avulsos, nem suportar conversão de avulso para início de prescrição. O relatório anual de passes totais é derivável como `COUNT(PasseSessao)` por ano.
 
+> **Refinamento (af-passes-prescricoes, 2026-08-19):** o modelo implementado (`name`/`contact` derivados por join, não persistidos; autoria por `pessoaId`) diverge do esboço original — ver nota após o bloco `PasseSessao` na seção "Entidades", acima.
+
 ---
 
 ### D25: PrescricaoPasse — ocultamento após 4 semanas sem comparecer
@@ -622,6 +665,8 @@ Capacidade dos meses virtuais = capacidade do mês real mais recente do mesmo ti
 **Decisão:** Uma PrescricaoPasse ativa só aparece na lista de check-in se `ultimoPasseEm ≥ hoje − 28 dias` (ou, se nunca recebeu passe, `createdAt ≥ hoje − 28 dias`). Prescrições mais antigas continuam com `status = ativo` mas ficam ocultas da lista.
 
 **Justificativa:** Sem esse filtro, prescrições de pessoas que pararam de comparecer acumulam na lista indefinidamente. O status não é alterado automaticamente para não perder o histórico — apenas a visibilidade na lista muda.
+
+> **Refinamento (af-passes-prescricoes, 2026-08-19):** uma série que conclui **na própria data** da lista continua visível em estado terminal até o fim do dia, mesmo já estando fora da janela de 28 dias por definição de estar concluída hoje — sem essa exceção, o único caminho de desfazer (ver D38) desapareceria junto com a entrada no instante em que o último passe a completa. Detalhe em `BR-AF-PSS-001` e na nota após D15.
 
 ---
 
@@ -631,15 +676,20 @@ Capacidade dos meses virtuais = capacidade do mês real mais recente do mesmo ti
 
 **Justificativa:** Na prática, uma pessoa pode tomar passe antes de ser atendida — o atendente decide prescrever depois. Vincular o passe já dado evita subcontagem. A conclusão automática da prescrição anterior garante que não existam duas prescrições ativas para a mesma pessoa.
 
+> **Refinamento (af-passes-prescricoes, harden, 2026-08-19):** "avulso" deixou de significar "veio pela porta de passe avulso" e passou a significar "a pessoa não tinha NENHUMA série `ativo` no momento do registro" — sempre que o registro não nomeia uma série explicitamente (nem `pessoaId` nem `appointmentId` bastam para nomear uma), o sistema busca a série `ativo` da pessoa (mesmo oculta pela janela de 28 dias, D25) e vincula a ela antes de nascer avulso. Sem isso, a janela de 28 dias viraria cancelamento silencioso da série. Detalhe em `BR-AF-PSS-010`/`019`.
+
 ---
 
-### D27: Campo `phone` — heurística de formato e link
+### D27: Campo `contact` — heurística de formato e link
 
-**Decisão:** O campo `phone` é string livre com heurística aplicada na UI para exibir o link correto:
-- Começa com dígitos → UI tenta inferir país (Canada `+1` se 10 dígitos, Brasil `+55` se 11 dígitos com DDD); exibe link WhatsApp com número normalizado
-- Começa com `+` → aceitar qualquer número; aviso se não for `+1` ou `+55`
-- Começa com `@` → link do Instagram (`instagram.com/{handle}`)
-- Começa com letra → texto livre, sem link automático
+> **Atualizado por `contato-whatsapp-pessoa` (D1/D2, 2026-09).** O campo foi renomeado de `phone` para `contact` (persistência, wire, e toda a propagação por join), e a tabela de roteamento abaixo substitui a redação original — ver `BR-AF-AGD-020` para o texto canônico. Registro histórico preservado: a decisão original tratava `@` como Instagram; a decisão da dona em 2026-09-16 reatribuiu `@` para WhatsApp por username, e Instagram passou a exigir o marcador explícito `ig:`.
+
+**Decisão:** O campo `contact` é string livre com heurística aplicada na UI (e espelhada em Go para a chave de busca) para exibir o link correto:
+- Só dígitos, ou começa com `+` → **WhatsApp por número** — UI tenta inferir país (Canada `+1` se 10 dígitos, Brasil `+55` se 11 dígitos com DDD); aviso se `+` explícito não for `+1` ou `+55`
+- `@<username>` → **WhatsApp por username** (`wa.me/<handle>`) — `@` removido antes de montar o link
+- `<username>` pelado, casando a gramática oficial (3–30 chars, minúsculas/dígitos/`.`/`_`, ao menos uma letra, sem espaço) → **WhatsApp por username**
+- `ig:<handle>` (case-insensitive) → **Instagram** (`instagram.com/{handle}`)
+- Qualquer outra coisa → texto livre, sem link automático
 
 A API não valida formato — aceita qualquer string.
 
@@ -689,6 +739,8 @@ A API não valida formato — aceita qualquer string.
 
 **Justificativa:** O único benefício imediato de um registro central de pessoa é o autocomplete. Módulos futuros (biblioteca, anuidade) justificarão a entidade completa.
 
+> **Superseded (2026-07-19, spec `specs/catalogo-pessoas`):** esta decisão foi invertida. A mordida `catalogo-pessoas` criou a entidade `Pessoa` (coleção `pessoas`) como registro de identidade comum aos módulos; o autocomplete passou a ser servido pelo catálogo via `GET /pessoas?nome=|contato=` (renomeado de `?telefone=` por `contato-whatsapp-pessoa`/D1), substituindo o lookup agregador descrito acima. O texto da **Decisão** acima fica como registro histórico (não reescrito). Ver BR-AF-AGD-021.
+
 ---
 
 ### D35: `vegan_walkin_remaining` — mesmo padrão de pools de carne
@@ -721,6 +773,8 @@ A API não valida formato — aceita qualquer string.
 
 **Justificativa:** O cenário previsto é erro de input (clique na pessoa errada). Sem exclusão, o erro fica permanente no histórico e distorce o relatório anual. Uma confirmação simples é suficiente — não é necessário restringir por papel, pois a equipe trabalha com alto nível de confiança mútua.
 
+> **Refinamento (af-passes-prescricoes, 2026-08-19):** grafia correta do status é `concluida` (feminino, em todo o pacote — ver nota após o bloco `PasseSessao` na seção "Entidades"). A reversão `concluida → ativo` **cede à precedência de `BR-AF-PSS-007`** (série única `ativo` por pessoa, A8): se a mesma pessoa já tem outra série `ativo` no momento da exclusão, a reversão é **suprimida** — a série excluída permanece `concluida` e a resposta (`200`, não `204`) explica o motivo em `ResultadoExclusaoPasse.motivo`, nunca em silêncio. `ultimoPasseEm` recalculado é a data de sessão do passe restante mais recente (não timestamp — ver a mesma nota).
+
 ---
 
 ## Riscos / Trade-offs
@@ -750,7 +804,7 @@ A API não valida formato — aceita qualquer string.
 - Travamento pós-atendimento: **Resolvido — somente `actualVolunteer` edita após `realizado` (ver D14).**
 - Override admin para registro travado? **Resolvido — fora de escopo; aceito conscientemente (ver D14).**
 - Lista de check-in separada de passes e agendamentos? **Resolvido — lista unificada com PasseSessao (ver D15).**
-- Slots fixos ou horário livre? **Resolvido — 4 slots fixos, máx. 2 por slot (ver D16).**
+- Slots fixos ou horário livre? **Resolvido — 4 slots fixos, recomendado até 2 por slot (ver D16).**
 - Passes com datas de retorno ou contador simples? **Resolvido — contador simples com janela de 28 dias (ver D17, D25).**
 - Encaminhamentos mensais no escopo? **Resolvido — sim, com capacidade transacional (ver D18).**
 - Passe avulso e conversão para prescrição? **Resolvido — entidade PasseSessao; conversão requer confirmação explícita (ver D24, D26).**
@@ -763,4 +817,4 @@ A API não valida formato — aceita qualquer string.
 ### Global
 - Delegador pode promover a `atendente`? **Resolvido — sim, a qualquer papel que o próprio possui (ver D32).**
 - Formato de telefone? **Resolvido — heurística de inferência de país e tipo de link (ver D27).**
-- Registro central de Pessoa? **Adiado — autocomplete via lookup endpoint por ora; entidade completa para módulos futuros (ver D34).**
+- Registro central de Pessoa? **Resolvido (2026-07-19) — entidade `Pessoa` criada pela mordida `catalogo-pessoas` (fundação + integração com Agendamento do AF); autocomplete servido pelo catálogo. Supersede o "adiado" de D34.**

@@ -8,7 +8,7 @@ Prefixo: `BR-ALM-EVT`
 
 **BR-ALM-EVT-001** — _(revisado 2026-05-29)_ Um evento DEVE estar a **pelo menos 15 dias de distância** (medida em `date`) de qualquer outro evento. A API rejeita a criação se existir outro evento cuja data diste **menos de 15 dias** (ou seja, ≤ 14 dias) da data informada; exatamente 15 dias de distância é permitido. O objetivo é prevenir **duplicação acidental** (dois eventos criados por engano com poucos dias de diferença, sem ninguém perceber). Não há mais restrição de "um por mês de calendário" — eventos legítimos podem cair em meses adjacentes (ex.: dia 1 do mês seguinte por motivo operacional). _(Antes desta revisão: a combinação `(ano, mês)` era única por evento.)_
 
-**BR-ALM-EVT-002** — A data do evento DEVE ser hoje ou futura. Datas no passado são rejeitadas pela API.
+**BR-ALM-EVT-002** — A data do evento DEVE ser hoje ou futura. Datas no passado são rejeitadas pela API. _(Nota 2026-09-04: existe um caminho de carga histórica — o importador de dados reais 2026 — em que esta guarda é suspendível por configuração nomeada, com default `aplicar` idêntico ao de produção. Ver AD-051 em `specs/STATE.md`.)_
 
 **BR-ALM-EVT-003** — _(revisado 2026-06-07)_ Na criação, **todos** os campos configuráveis do evento — os quatro preços (`preco_adulto`, `preco_infantil`, `preco_pote`, `preco_takeout_completo`) e as duas capacidades (`meat_capacity`, `vegan_capacity`) — são copiados automaticamente do evento mais recente. Se não existir evento anterior (primeiro evento do sistema), o usuário informa todos manualmente. Não há valores default hardcoded — a regra de cópia é uniforme para todos os campos.
 

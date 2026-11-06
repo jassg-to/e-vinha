@@ -11,7 +11,7 @@ arquivos_lidos:
 resumo_persona: >-
   Voluntário presente na sessão de quarta-feira que recebe as pessoas na porta e opera
   a lista de check-in unificada em tempo real em computador fixo na entrada do centro. Coordena quem está
-  aguardando consulta e quem veio receber passes. Papel técnico roles.atendimento = "membro"
+  aguardando consulta e quem veio receber passes. Papel técnico roles.atendimento = "voluntario"
   (ou "atendente"), mas a distinção desta persona é de contexto operacional — não de acesso.
   Não pode prescrever passes nem ajustar capacidade de serviços mensais sem papel atendente.
 
@@ -19,12 +19,12 @@ resumo_regras:
   - "A lista de check-in combina agendamentos do dia, prescrições de passe ativas (≤ 28 dias sem comparecer) e passes avulsos da sessão (BR-AF-PSS-001)"
   - "Ações globais na lista: Nova pessoa para passe (cria PasseSessao avulso) e Walk-in AF (cria Agendamento com status = walk-in) (BR-AF-PSS-002)"
   - "Prescrições com mais de 28 dias sem passe ficam ocultas da lista, mas permanecem ativas no histórico (BR-AF-PSS-003)"
-  - "Passe avulso (prescricaoId = null) pode ser criado por qualquer membro com acesso ao módulo AF (BR-AF-PSS-010)"
+  - "Passe avulso (prescricaoId = null) pode ser criado por qualquer voluntário com acesso ao módulo AF (BR-AF-PSS-010)"
   - "Passe vinculado a prescrição incrementa passesRecebidos e pode concluir a série automaticamente (BR-AF-PSS-012)"
-  - "Excluir PasseSessao é permitido para qualquer membro — serve para corrigir erros de input (BR-AF-PSS-013)"
+  - "Excluir PasseSessao é permitido para qualquer voluntário — serve para corrigir erros de input (BR-AF-PSS-013)"
   - "Cancelamento de PrescricaoPasse ativa requer confirmação e move status para cancelado (BR-AF-PSS-018)"
   - "Walk-ins aceitam datas até 15 dias no passado e qualquer dia da semana (BR-AF-AGD-004)"
-  - "Durante as primeiras 24h após a data do atendimento, a recepção pode editar agendamentos com status = realizado mesmo com actualVolunteerUid definido (BR-AF-AGD-013)"
+  - "Durante todo o dia do atendimento e o dia seguinte (date e date + 1), a recepção pode editar agendamentos com status = realizado mesmo com actualVolunteerPessoaId definido; trava às 00:00 (fuso America/Toronto) do dia date + 2 (BR-AF-AGD-013)"
 
 houve_lacunas_bloqueantes: false
 total_jornadas: 16
@@ -128,11 +128,17 @@ jornadas:
       - Usuário autenticado com roles.atendimento definido
       - Pessoa pode ou não estar na lista (com prescrição ativa ou sem nenhum vínculo)
     pos_condicoes:
-      - PasseSessao avulso criado com prescricaoId = null; pessoa aparece na lista
+      - >-
+        PasseSessao criado; se a pessoa tem uma série ativa (mesmo oculta pelos 28 dias),
+        vincula automaticamente a ela e a faz progredir — prescricaoId = null só quando ela
+        não tem NENHUMA série ativa (RECONCILIADO no harden af-passes-prescricoes, R1-B5:
+        "avulso" deixou de significar "veio pela porta de passe avulso" e passou a significar
+        "não tinha série ativa"; ver BR-AF-PSS-010/019)
+      - pessoa aparece na lista
     regras_de_negocio_aplicadas:
       - regra: "BR-AF-PSS-002 — ação Nova pessoa para passe cria PasseSessao avulso"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
-      - regra: "BR-AF-PSS-010 — qualquer membro pode criar passe avulso"
+      - regra: "BR-AF-PSS-010 — qualquer voluntário pode criar passe avulso"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
       - regra: "BR-AF-PSS-011 — sessionDate aceita datas até 15 dias no passado"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
@@ -155,12 +161,19 @@ jornadas:
       - Pessoa chegou fisicamente para receber o passe
     pos_condicoes:
       - PasseSessao criado vinculado à prescrição; passesRecebidos incrementado; se atingiu totalPrescrito, prescrição marcada como concluida
+      - >-
+        RECONCILIADO no harden af-passes-prescricoes (R1-B2): se a série concluiu HOJE, a
+        entrada NÃO é removida da lista — permanece visível em estado terminal (sem a ação
+        Recebeu passe, com a ação de desfazer) até o fim do dia, quando some sozinha sem
+        nenhuma escrita. É o que mantém alcançável o desfazer de J08.
     regras_de_negocio_aplicadas:
       - regra: "BR-AF-PSS-012 — criar PasseSessao vinculado incrementa passesRecebidos e atualiza ultimoPasseEm em transação"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
       - regra: "BR-AF-PSS-009 — ao atingir totalPrescrito, prescrição marcada como concluida na mesma transação"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
       - regra: "BR-AF-PSS-019 — ao clicar Recebeu passe em item de Agendamento, sistema cria PasseSessao com appointmentId; se há PrescricaoPasse ativa para a mesma pessoa, também preenche prescricaoId"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+      - regra: "BR-AF-PSS-001 — fonte 2 da lista inclui a série concluída na própria data D, em estado terminal (refinamento R1-B2)"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
     etapas:
       - passo: 1
@@ -169,8 +182,11 @@ jornadas:
         feature_necessaria: Renderização de entrada de prescrição na lista de check-in com contador de passes e ação de confirmação
       - passo: 2
         acao_do_usuario: Clica em Recebeu passe
-        expectativa: PasseSessao criado; contador atualizado; se série concluída, prescrição removida da lista com indicador de conclusão
-        feature_necessaria: Ação Recebeu passe vinculada à prescrição com atualização em tempo real do contador
+        expectativa: >-
+          PasseSessao criado; contador atualizado; se a série concluiu, a entrada PERMANECE na
+          lista em estado terminal com indicador de conclusão e a ação de desfazer (RECONCILIADO
+          no harden, R1-B2 — não é mais removida da lista; some sozinha só no dia seguinte)
+        feature_necessaria: Ação Recebeu passe vinculada à prescrição com atualização em tempo real do contador; estado terminal da entrada concluída hoje
 
   - id: J07
     nome: Confirmar recebimento de passe via item de agendamento (com prescrição ativa)
@@ -197,21 +213,31 @@ jornadas:
     pre_condicoes:
       - PasseSessao foi criado erroneamente
       - Usuário tem acesso ao módulo AF
+      - >-
+        RECONCILIADO no harden af-passes-prescricoes (R1-B2): quando o passe errado é o que
+        completou a série HOJE, a entrada continua alcançável na PRÓPRIA lista de check-in
+        (estado terminal, ver J06) — não é preciso ir ao histórico por pessoa para desfazer.
     pos_condicoes:
       - PasseSessao excluído; se vinculado a prescrição, passesRecebidos decrementado e ultimoPasseEm recalculado
+      - >-
+        Se a exclusão era do passe que completou a série HOJE, status volta para ativo —
+        EXCETO se a mesma pessoa já tem outra série ativo (A8/BR-AF-PSS-007 vence): nesse
+        caso a série permanece concluida e a API explica o motivo, nunca em silêncio.
     regras_de_negocio_aplicadas:
-      - regra: "BR-AF-PSS-013 — qualquer membro pode excluir PasseSessao após confirmação simples"
+      - regra: "BR-AF-PSS-013 — qualquer voluntário pode excluir PasseSessao após confirmação simples"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
-      - regra: "BR-AF-PSS-014 — ao excluir PasseSessao vinculado, decrementar passesRecebidos e recalcular ultimoPasseEm em transação"
+      - regra: "BR-AF-PSS-014 — ao excluir PasseSessao vinculado, decrementar passesRecebidos e recalcular ultimoPasseEm em transação; a reversão concluida→ativo cede à precedência de BR-AF-PSS-007 (A8)"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
     etapas:
       - passo: 1
         acao_do_usuario: Localiza o passe registrado erroneamente na lista de check-in
-        expectativa: Ação de exclusão disponível no item do passe
+        expectativa: >-
+          Ação de exclusão disponível no item do passe — inclusive quando a série já concluiu
+          hoje, a entrada continua na lista (estado terminal, RECONCILIADO no harden R1-B2)
         feature_necessaria: Ação de exclusão de PasseSessao acessível na lista de check-in
       - passo: 2
         acao_do_usuario: Confirma a exclusão
-        expectativa: Passe excluído; se estava vinculado a prescrição, contador decrementado e prescrição volta a ativa se estava concluída
+        expectativa: Passe excluído; se estava vinculado a prescrição, contador decrementado e prescrição volta a ativa se estava concluída (a menos que a pessoa já tenha outra série ativa — A8)
         feature_necessaria: API de exclusão de PasseSessao com recálculo transacional da prescrição vinculada
 
   - id: J09
@@ -223,7 +249,7 @@ jornadas:
     pos_condicoes:
       - PrescricaoPasse com status = cancelado; removida da lista de check-in
     regras_de_negocio_aplicadas:
-      - regra: "BR-AF-PSS-018 — qualquer membro pode cancelar PrescricaoPasse ativa com confirmação prévia"
+      - regra: "BR-AF-PSS-018 — qualquer voluntário pode cancelar PrescricaoPasse ativa com confirmação prévia"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
     etapas:
       - passo: 1
@@ -261,18 +287,33 @@ jornadas:
       - Pessoa não aparece na lista de check-in do dia
     pos_condicoes:
       - Pessoa adicionada à lista do dia; prescrição ativa oculta visível no histórico pelo toque no nome
+      - >-
+        RECONCILIADO no harden af-passes-prescricoes (R1-B5): o passe registrado para essa
+        pessoa NÃO nasce avulso — vincula automaticamente à série ativa oculta e a faz
+        progredir. Sem essa regra a janela de 28 dias (BR-AF-PSS-003) viraria, na prática, um
+        cancelamento silencioso da série (o passe nasceria avulso e a série nunca mais
+        progrediria). Ver BR-AF-PSS-010/019.
     regras_de_negocio_aplicadas:
       - regra: "BR-AF-PSS-003 — prescrições com mais de 28 dias sem comparecimento ficam ocultas (status permanece ativo)"
+        arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
+      - regra: "BR-AF-PSS-019 — vinculação automática à série ativa vale por pessoa em qualquer caminho que não nomeie uma série, não só no caminho do agendamento (refinamento R1-B5)"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
     etapas:
       - passo: 1
         acao_do_usuario: Busca a pessoa por nome na lista de check-in; não encontra
-        expectativa: Estado "ninguém encontrado" exibido com CTA para adicionar a pessoa ao check-in diretamente
-        feature_necessaria: Campo de busca na lista de check-in com estado vazio e CTA de criação de entrada
+        expectativa: >-
+          Campo "Filtrar por nome" não encontra ninguém na lista de hoje; a ação global "Nova
+          pessoa para passe" (sempre visível no topo, não um CTA que nasce do estado vazio —
+          RECONCILIADO: a versão implementada é mais simples que a originalmente imaginada
+          aqui) permanece disponível para adicionar a pessoa
+        feature_necessaria: Filtro por nome na lista de check-in com estado vazio acionável
       - passo: 2
-        acao_do_usuario: Clica no CTA e escolhe o tipo de entrada (passe avulso, pois veio para passe)
-        expectativa: Nova entrada criada; pessoa aparece imediatamente na lista do dia
-        feature_necessaria: Criação de passe avulso ou walk-in direto do estado vazio da busca sem sair da lista
+        acao_do_usuario: Usa "Nova pessoa para passe" e seleciona a pessoa no catálogo
+        expectativa: >-
+          Passe registrado; como a pessoa TEM série ativa oculta, o passe vincula
+          automaticamente a ela (RECONCILIADO, R1-B5) em vez de nascer avulso; pessoa aparece
+          imediatamente na lista do dia
+        feature_necessaria: Registro de passe via "Nova pessoa para passe" com vinculação automática à série ativa da pessoa, mesma oculta pelos 28 dias
       - passo: 3
         acao_do_usuario: Toca no nome da pessoa recém-adicionada para ver o histórico
         expectativa: Tela de histórico abre e revela a prescrição ativa oculta (além de 28 dias) — recepção entende a situação completa
@@ -344,27 +385,27 @@ jornadas:
         feature_necessaria: Interface responsiva — desktop-first para o computador da recepção no dia a dia; mobile-first para quem aprende no próprio celular no onboarding
 
   - id: J15
-    nome: Complementar registro de agendamento realizado dentro da janela de 24h
+    nome: Complementar registro de agendamento realizado antes da fronteira de travamento
     job_to_be_done: Corrigir ou adicionar dados de atendimento que acabou de acontecer antes do travamento entrar em vigor
     tipo: edge_case
     pre_condicoes:
-      - Agendamento com status = realizado e actualVolunteerUid de outro atendente
-      - Ainda não se passaram 24h desde a data do agendamento (janela de graça ativa)
+      - Agendamento com status = realizado e actualVolunteerPessoaId de outro atendente
+      - Ainda não chegou 00:00 (fuso America/Toronto) do dia date + 2 do agendamento (janela de correção ativa)
       - Usuário logado não é o actualVolunteer
     pos_condicoes:
-      - Dado corrigido ou complementado com sucesso; registro permanece acessível até encerrar a janela de 24h
+      - Dado corrigido ou complementado com sucesso; registro permanece acessível até a fronteira de travamento (00:00, fuso America/Toronto, de date + 2)
     regras_de_negocio_aplicadas:
-      - regra: "BR-AF-AGD-013 — nas primeiras 24h após a data do atendimento, qualquer membro AF pode editar mesmo com actualVolunteerUid definido"
+      - regra: "BR-AF-AGD-013 — durante date e date + 1, qualquer voluntário AF pode editar mesmo com actualVolunteerPessoaId definido; trava às 00:00 (fuso America/Toronto) de date + 2"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
     etapas:
       - passo: 1
         acao_do_usuario: Localiza agendamento realizado hoje na lista e tenta editá-lo
-        expectativa: Botão de edição habilitado; sem indicador de travamento pois a janela de 24h ainda não expirou
-        feature_necessaria: Verificação de janela de 24h antes de aplicar bloqueio de edição em agendamento realizado
+        expectativa: Botão de edição habilitado; sem indicador de travamento pois a fronteira de travamento (00:00, fuso America/Toronto, de date + 2) ainda não chegou
+        feature_necessaria: Verificação da fronteira de travamento (00:00, fuso America/Toronto, do dia date + 2) antes de aplicar bloqueio de edição em agendamento realizado
       - passo: 2
         acao_do_usuario: Corrige um dado (ex. nome ou telefone) e salva
         expectativa: Edição bem-sucedida; dado atualizado sem bloqueio
-        feature_necessaria: Permissão de edição temporária em agendamento realizado para qualquer membro AF durante janela de 24h
+        feature_necessaria: Permissão de edição temporária em agendamento realizado para qualquer voluntário AF durante date e date + 1 (antes da fronteira de travamento)
 
   - id: J16
     nome: Acessar histórico completo de prescrições e passes pelo toque no nome
@@ -396,6 +437,7 @@ features_necessarias_consolidadas:
     jornadas_afetadas: [J01, J02, J03, J06, J07, J09, J11, J12, J13, J14]
     criticidade: alta
     justificativa: Core absoluto da persona — toda operação da recepção acontece nesta tela
+    status: "atendida (af-passes-prescricoes, 2026-08-19) — GET /checkin substitui listAgendamentos(hoje) na Recepção"
 
   - nome: Botão Walk-in AF com formulário mínimo
     descricao_funcional: >-
@@ -407,11 +449,13 @@ features_necessarias_consolidadas:
 
   - nome: Botão Nova pessoa para passe com formulário mínimo
     descricao_funcional: >-
-      Ação de acesso rápido que cria PasseSessao avulso (prescricaoId = null) via
-      formulário com nome obrigatório e telefone opcional.
+      Ação de acesso rápido que registra um PasseSessao para uma pessoa do catálogo —
+      vincula à série ativa se ela existir (mesmo oculta pelos 28 dias, R1-B5); nasce
+      avulso (prescricaoId = null) só quando não há nenhuma série ativa.
     jornadas_afetadas: [J05, J11, J12, J14]
     criticidade: alta
     justificativa: Segunda ação mais frequente da recepção; par com Walk-in AF
+    status: "atendida (af-passes-prescricoes, 2026-08-19) — descrição funcional RECONCILIADA (R1-B5, ver J05/J11)"
 
   - nome: Ação Recebeu passe em itens de prescrição e agendamento
     descricao_funcional: >-
@@ -420,6 +464,7 @@ features_necessarias_consolidadas:
     jornadas_afetadas: [J06, J07]
     criticidade: alta
     justificativa: Finalidade central de parte significativa dos comparecimentos
+    status: "atendida (af-passes-prescricoes, 2026-08-19)"
 
   - nome: Seletor de status de agendamento na lista de check-in
     descricao_funcional: >-
@@ -436,6 +481,7 @@ features_necessarias_consolidadas:
     jornadas_afetadas: [J08]
     criticidade: media
     justificativa: Necessária para corrigir erros de input sem contato com atendente
+    status: "atendida (af-passes-prescricoes, 2026-08-19)"
 
   - nome: Ação de cancelamento de PrescricaoPasse com confirmação
     descricao_funcional: >-
@@ -444,6 +490,7 @@ features_necessarias_consolidadas:
     jornadas_afetadas: [J09]
     criticidade: media
     justificativa: Permite encerrar series de passes obsoletas sem intervenção do atendente
+    status: "atendida (af-passes-prescricoes, 2026-08-19)"
 
   - nome: Exibição de progresso de passes na entrada de prescrição
     descricao_funcional: >-
@@ -452,15 +499,23 @@ features_necessarias_consolidadas:
     jornadas_afetadas: [J06, J13]
     criticidade: alta
     justificativa: Informação essencial para recepção decidir se registra passe ou encaminha para atendente
+    status: "atendida (af-passes-prescricoes, 2026-08-19)"
 
   - nome: Campo de busca na lista de check-in com estado vazio e CTA de criação
     descricao_funcional: >-
-      Campo de busca por nome na lista de check-in; quando a busca não encontra ninguém,
-      exibe estado vazio com CTA que abre o seletor de tipo (walk-in AF ou passe avulso)
-      e cria a entrada diretamente sem sair da tela.
+      Campo "Filtrar por nome" na lista de check-in; quando o filtro não encontra ninguém,
+      exibe estado vazio com ação de limpar o filtro. A ação global "Nova pessoa para passe"
+      (sempre visível no topo da tela) continua disponível para adicionar quem não apareceu —
+      não é um CTA que nasce especificamente do estado vazio da busca.
     jornadas_afetadas: [J11, J12]
     criticidade: alta
     justificativa: Fluxo principal para pessoas não listadas; unifica busca e criação em um passo só
+    status: >-
+      atendida parcialmente (af-passes-prescricoes, 2026-08-19) — RECONCILIADO: a versão
+      entregue é um filtro simples com "Limpar filtro" no estado vazio, não o CTA de criação
+      direta originalmente imaginado aqui (que abriria o seletor walk-in/passe avulso a partir
+      do próprio estado vazio). A capacidade de criar continua a um clique (toolbar), só não
+      nasce do estado vazio da busca. Ver etapas de J11 reconciliadas.
 
   - nome: Tela de histórico por pessoa acessível pelo toque no nome
     descricao_funcional: >-
@@ -470,6 +525,9 @@ features_necessarias_consolidadas:
     jornadas_afetadas: [J11, J13, J16]
     criticidade: alta
     justificativa: Confirmado em V04; permite à recepção verificar prescrições ocultas sem precisar chamar o atendente
+    status: >-
+      atendida (af-passes-prescricoes, 2026-08-19) — rota /atendimento/passes; edição a
+      excluir passe é a ÚNICA mutação disponível ali (R1-B1), o resto é leitura
 
   - nome: Filtro automático de prescrições por janela de 28 dias
     descricao_funcional: >-
@@ -478,15 +536,16 @@ features_necessarias_consolidadas:
     jornadas_afetadas: [J01, J11]
     criticidade: alta
     justificativa: Requisito explícito BR-AF-PSS-003; evita poluição da lista com prescrições antigas
+    status: "atendida (af-passes-prescricoes, 2026-08-19)"
 
-  - nome: Verificação de janela de 24h antes de bloquear edição de agendamento realizado
+  - nome: Verificação da fronteira de travamento antes de bloquear edição de agendamento realizado
     descricao_funcional: >-
       Lógica de controle de acesso que permite edição de agendamentos com status = realizado
-      e actualVolunteerUid definido por qualquer membro AF durante as primeiras 24h após a
-      data do atendimento; após esse prazo, apenas o actualVolunteer pode editar.
+      e actualVolunteerPessoaId definido por qualquer voluntário AF durante date e date + 1; a fronteira cai às
+      00:00 (fuso America/Toronto) do dia date + 2; após a fronteira, apenas o actualVolunteer pode editar.
     jornadas_afetadas: [J15]
     criticidade: alta
-    justificativa: Janela de 24h é requisito explícito BR-AF-AGD-013; recepção frequentemente complementa registros de atendimentos do mesmo dia
+    justificativa: Janela de correção de ao menos 24h (até 00:00, fuso America/Toronto, do dia date + 2) é requisito explícito BR-AF-AGD-013; recepção frequentemente complementa registros de atendimentos do mesmo dia
 
 inconsistencias_encontradas: []
 

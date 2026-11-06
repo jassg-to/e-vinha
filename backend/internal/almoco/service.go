@@ -13,11 +13,13 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/jassg-to/e-vinha/backend/internal/audit"
+	"github.com/jassg-to/e-vinha/backend/internal/carga"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 const (
-	collection      = "eventos"
-	reservasSub     = "reservas"
+	collection      = EventosCollection
+	reservasSub     = ReservasSubcollection
 	dateLayout      = "2006-01-02"
 	proximityDays   = 14 // janela inclusiva [date-14d, date+14d] → conflito se distância ≤14d (regra: ≥15 dias)
 	editWindowDays  = 90 // edição permitida se date >= hoje-90d
@@ -34,14 +36,64 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("%d: %s", e.Code, e.Message)
 }
 
+// MsgPessoaDuplicadaNoEvento é a mensagem do 409 *soft* de pessoa já vinculada
+// a outra reserva no mesmo evento, dispensável por force. Constante exportada
+// única (P10, CriticReview R1-T2/§Risco 7): desde a mordida de vínculo editável
+// existem DOIS produtores (CreateReserva e UpdateReserva) e DOIS consumidores —
+// o próprio backend (comparação nos testes) e o frontend, que decide o
+// OverrideConfirm comparando por igualdade de string
+// (MOTIVO_PESSOA_DUPLICADA em frontend/src/routes/(app)/almoco/caixa/+page.svelte
+// e na edição inline de reserva). Mudar este texto sem atualizar o espelho do
+// Vitest desliga o override em silêncio nas duas telas.
+const MsgPessoaDuplicadaNoEvento = "já existe uma reserva vinculada a esta pessoa neste evento"
+
+// MsgReservaSemItem é a mensagem do 400 de reserva sem nenhum item de prato
+// ou produto — invariante estrutural, nunca dispensável por Force. Constante
+// exportada porque o importador de dados reais 2026 (internal/importacao)
+// precisa distinguir esta recusa esperada (Analyst.md §Comportamento: "linha
+// só com nome" vira recusa reportada, não aborta a carga) de qualquer outro
+// erro de CreateReserva, que continua fatal.
+const MsgReservaSemItem = "a reserva deve ter ao menos um item de prato ou produto"
+
 // Service detém o cliente Firestore e implementa a regra de negócio de eventos.
 type Service struct {
 	fs *firestore.Client
+
+	// politica é a política de suspensão das guardas de data configuráveis
+	// (BR-ALM-EVT-002, BR-ACL-014 — Architect.md §D4, specs/archive/2026-09-05-importacao-dados-reais-2026).
+	// Zero value = tudo aplicado = comportamento de produção. O binário do
+	// servidor (cmd/server/main.go) nunca chama DefinirPoliticaDeData, e o
+	// zero value já é seguro: esquecer só pode endurecer, nunca afrouxar.
+	politica carga.Politica
+
+	// cargaAutorizada é setada pela MESMA chamada que instala a política —
+	// prova de que um destino de carga foi verificado (carga.Autorizacao não
+	// é nil). Habilita SetCheckinEm (§D4): fora do caminho de carga, esse
+	// método devolve 409 antes de qualquer I/O.
+	cargaAutorizada bool
 }
 
 // NewService cria um novo Service.
 func NewService(fs *firestore.Client) *Service {
 	return &Service{fs: fs}
+}
+
+// DefinirPoliticaDeData instala a política de guardas de data (BR-ALM-EVT-002,
+// BR-ACL-014) para o caminho de carga histórica. O parâmetro é
+// carga.Autorizacao (interface), NÃO *carga.Autorizacao (R1-B3) — é exatamente
+// o que carga.Abrir/AbrirProducao devolvem, depois de o destino estar
+// provado. O BINÁRIO DO SERVIDOR nunca chega aqui: cmd/server/main.go não
+// chama, e o zero value do Service já é "tudo aplicado" — nem chamar seria
+// seguro sem uma Autorizacao de verdade.
+//
+// Chamar com a == nil é bug de programação, não estado alcançável a partir de
+// código externo (a interface é selada): panic é a resposta certa.
+func (s *Service) DefinirPoliticaDeData(a carga.Autorizacao, p carga.Politica) {
+	if a == nil {
+		panic("almoco: política de data exige autorização de destino")
+	}
+	s.politica = p
+	s.cargaAutorizada = true
 }
 
 // requireAlmoco garante roles.almoco presente (qualquer valor) antes de qualquer I/O.
@@ -156,8 +208,8 @@ func validateDateFormat(date string) error {
 // CreateEvento cria um novo evento. Valida formato/futuro/preços antes do I/O;
 // copia campos ausentes do evento mais recente (primeiro evento exige tudo);
 // checa proximidade ±14d dentro da transação e grava evento + audit atomicamente.
-func (s *Service) CreateEvento(ctx context.Context, actorUID string, callerRoles map[string]string, p CreateEventoPayload) (*Evento, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) CreateEvento(ctx context.Context, pr pessoas.Principal, p CreateEventoPayload) (*Evento, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 
@@ -169,7 +221,13 @@ func (s *Service) CreateEvento(ctx context.Context, actorUID string, callerRoles
 	if err != nil {
 		return nil, err
 	}
-	if p.Date < today {
+	// BR-ALM-EVT-002 — suspendível pelo caminho de carga histórica
+	// (specs/archive/2026-09-05-importacao-dados-reais-2026, Architect.md §D4). Condição
+	// PRIMEIRO, Suspensa depois: é a ordem que garante que o contador do
+	// Observador conta "linhas que a guarda teria recusado", não "linhas
+	// processadas" (invertê-la faria o && curto-circuitar e o contador
+	// zeraria em silêncio).
+	if p.Date < today && !s.politica.Suspensa("BR-ALM-EVT-002") {
 		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "a data do evento não pode estar no passado"}
 	}
 	for _, preco := range []*int{p.PrecoAdulto, p.PrecoInfantil, p.PrecoPote, p.PrecoTakeoutCompleto} {
@@ -185,7 +243,7 @@ func (s *Service) CreateEvento(ctx context.Context, actorUID string, callerRoles
 	}
 	novo := &Evento{
 		Date:      p.Date,
-		CreatedBy: actorUID,
+		CreatedBy: pr.PessoaID,
 	}
 	if latest == nil {
 		// Primeiro evento do sistema: todos os campos configuráveis são obrigatórios.
@@ -227,7 +285,7 @@ func (s *Service) CreateEvento(ctx context.Context, actorUID string, callerRoles
 		var bebidasSnaps []*firestore.DocumentSnapshot
 		if latest != nil {
 			bebidasSnaps, err = tx.Documents(
-				s.fs.Collection(collection).Doc(latest.ID).Collection(produtosSub).Where("category", "==", "bebida"),
+				s.fs.Collection(collection).Doc(latest.ID).Collection(ProdutosSubcollection).Where("category", "==", "bebida"),
 			).GetAll()
 			if err != nil {
 				return err
@@ -246,11 +304,11 @@ func (s *Service) CreateEvento(ctx context.Context, actorUID string, callerRoles
 				Category:  "bebida",
 				Price:     src.Price,
 				Remaining: -1,
-				CreatedBy: actorUID,
+				CreatedBy: pr.PessoaID,
 				CreatedAt: now,
 				UpdatedAt: now,
 			}
-			copiaRef := s.fs.Collection(collection).Doc(ref.ID).Collection(produtosSub).NewDoc()
+			copiaRef := s.fs.Collection(collection).Doc(ref.ID).Collection(ProdutosSubcollection).NewDoc()
 			copia.ID = copiaRef.ID
 			if err := tx.Create(copiaRef, produtoData(copia)); err != nil {
 				return err
@@ -258,7 +316,7 @@ func (s *Service) CreateEvento(ctx context.Context, actorUID string, callerRoles
 		}
 
 		return tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "evento", ref.ID, "evento criado: "+novo.Date))
+			audit.Data(pr.PessoaID, pr.Nome, "evento", ref.ID, "evento criado: "+novo.Date))
 	})
 	if err != nil {
 		return nil, err
@@ -285,8 +343,8 @@ func (s *Service) ListEventos(ctx context.Context, callerRoles map[string]string
 // UpdateEvento edita um evento dentro da janela de 90 dias. date omitido mantém
 // a data existente (mesmo passada); date fornecido deve ser hoje-ou-futura.
 // Ajusta remaining pelo delta de capacidade. Audit na mesma transação.
-func (s *Service) UpdateEvento(ctx context.Context, actorUID string, callerRoles map[string]string, id string, p UpdateEventoPayload) (*Evento, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) UpdateEvento(ctx context.Context, pr pessoas.Principal, id string, p UpdateEventoPayload) (*Evento, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 
@@ -304,6 +362,9 @@ func (s *Service) UpdateEvento(ctx context.Context, actorUID string, callerRoles
 		if err := validateDateFormat(*p.Date); err != nil {
 			return nil, err
 		}
+		// sem desvio: fora do caminho de carga (Architect.md §D4, R1-W1) — duplicata
+		// inline de BR-ALM-EVT-002 que NÃO é suspendível: editar um evento para uma
+		// data passada não é uma operação da carga histórica.
 		if *p.Date < today {
 			return nil, &HTTPError{Code: http.StatusBadRequest, Message: "a data do evento não pode estar no passado"}
 		}
@@ -322,6 +383,9 @@ func (s *Service) UpdateEvento(ctx context.Context, actorUID string, callerRoles
 		ev := snapToEvento(snap)
 
 		// Janela de edição: date >= hoje-90d (TZ Toronto).
+		// sem desvio: fora do caminho de carga (Architect.md §D4, R1-W1) — duplicata
+		// inline de BR-ACL-014 que NÃO é suspendível aqui: é o próprio evento sendo
+		// editado, não um produto sob carga histórica.
 		editFloor, err := editWindowFloor()
 		if err != nil {
 			return err
@@ -383,7 +447,7 @@ func (s *Service) UpdateEvento(ctx context.Context, actorUID string, callerRoles
 		}
 		updated = ev
 		return tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "evento", id, "evento editado: "+ev.Date))
+			audit.Data(pr.PessoaID, pr.Nome, "evento", id, "evento editado: "+ev.Date))
 	})
 	if err != nil {
 		return nil, err
@@ -393,8 +457,8 @@ func (s *Service) UpdateEvento(ctx context.Context, actorUID string, callerRoles
 
 // DeleteEvento remove um evento estritamente futuro (date > hoje) e, em cascata
 // atômica, suas reservas (vazio nesta mordida). Audit na mesma transação.
-func (s *Service) DeleteEvento(ctx context.Context, actorUID string, callerRoles map[string]string, id string) (*DeleteEventoResult, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) DeleteEvento(ctx context.Context, pr pessoas.Principal, id string) (*DeleteEventoResult, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 	today, err := todayToronto()
@@ -416,6 +480,9 @@ func (s *Service) DeleteEvento(ctx context.Context, actorUID string, callerRoles
 			return err
 		}
 		ev := snapToEvento(snap)
+		// sem desvio: fora do caminho de carga (Architect.md §D4, R1-W1) — duplicata
+		// inline de BR-ALM-EVT-002 que NÃO é suspendível: excluir um evento passado
+		// não é uma operação da carga histórica.
 		if ev.Date <= today {
 			return &HTTPError{Code: http.StatusConflict, Message: "apenas eventos futuros podem ser excluídos"}
 		}
@@ -425,7 +492,7 @@ func (s *Service) DeleteEvento(ctx context.Context, actorUID string, callerRoles
 		if err != nil {
 			return err
 		}
-		produtoSnaps, err := tx.Documents(ref.Collection(produtosSub)).GetAll()
+		produtoSnaps, err := tx.Documents(ref.Collection(ProdutosSubcollection)).GetAll()
 		if err != nil {
 			return err
 		}
@@ -447,30 +514,12 @@ func (s *Service) DeleteEvento(ctx context.Context, actorUID string, callerRoles
 			return err
 		}
 		return tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "evento", id, "evento excluído: "+ev.Date))
+			audit.Data(pr.PessoaID, pr.Nome, "evento", id, "evento excluído: "+ev.Date))
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &DeleteEventoResult{EventoID: id, ReservasRemovidas: reservasRemovidas, ProdutosRemovidos: produtosRemovidos}, nil
-}
-
-// CallerRoles lê users/{uid} e devolve o mapa de roles do chamador.
-// Usado pelo middleware InjectCallerRoles (espelha admin.InjectCallerInfo).
-func (s *Service) CallerRoles(ctx context.Context, uid string) (map[string]string, error) {
-	snap, err := s.fs.Collection("users").Doc(uid).Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	roles := map[string]string{}
-	if v, ok := snap.Data()["roles"].(map[string]interface{}); ok {
-		for k, val := range v {
-			if str, ok := val.(string); ok {
-				roles[k] = str
-			}
-		}
-	}
-	return roles, nil
 }
 
 // --- helpers internos ---

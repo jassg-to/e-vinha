@@ -11,13 +11,16 @@ describe("canEditModule", () => {
 
   it("delegador returns true only for owned non-gestao modules", () => {
     expect(
-      canEditModule({ gestao: "delegador", almoco: "membro" }, "almoco"),
+      canEditModule({ gestao: "delegador", almoco: "voluntario" }, "almoco"),
     ).toBe(true);
   });
 
   it("delegador out-of-scope module returns false", () => {
     expect(
-      canEditModule({ gestao: "delegador", almoco: "membro" }, "atendimento"),
+      canEditModule(
+        { gestao: "delegador", almoco: "voluntario" },
+        "atendimento",
+      ),
     ).toBe(false);
   });
 
@@ -26,14 +29,14 @@ describe("canEditModule", () => {
   });
 
   it("user without gestao returns false everywhere", () => {
-    expect(canEditModule({ almoco: "membro" }, "almoco")).toBe(false);
+    expect(canEditModule({ almoco: "voluntario" }, "almoco")).toBe(false);
     expect(canEditModule({}, "almoco")).toBe(false);
   });
 
   it("empty module string returns false", () => {
     expect(canEditModule({ gestao: "admin" }, "")).toBe(false);
-    expect(canEditModule({ gestao: "delegador", almoco: "membro" }, "")).toBe(
-      false,
-    );
+    expect(
+      canEditModule({ gestao: "delegador", almoco: "voluntario" }, ""),
+    ).toBe(false);
   });
 });

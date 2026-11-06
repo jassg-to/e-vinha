@@ -4,11 +4,13 @@ import {
   parseCADToCents,
   formatDateBR,
   todayTorontoISO,
+  todayLocalISO,
   isEventoFuturo,
   isEventoEditavel,
   isEventoAtivo,
   formatCapacity,
   classificarAPagar,
+  formatDateTimeBR,
 } from "$lib/format";
 
 describe("formatCAD", () => {
@@ -120,5 +122,42 @@ describe("helpers de data (Toronto)", () => {
     expect(isEventoAtivo("2026-06-30")).toBe(true); // teto exato = dentro
     expect(isEventoAtivo("2026-07-01")).toBe(false); // 1 dia além do teto = fora
     expect(isEventoAtivo("2026-06-14")).toBe(false); // passado = fora
+  });
+});
+
+describe("todayLocalISO", () => {
+  it("devolve a data local como YYYY-MM-DD com zero à esquerda", () => {
+    const d = new Date();
+    const expected = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    expect(todayLocalISO()).toBe(expected);
+    expect(todayLocalISO()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe("formatDateTimeBR", () => {
+  it("converte UTC para a hora de Toronto (dia anterior em Toronto)", () => {
+    // 02:30Z de 13/10 = 22:30 de 12/10 em Toronto (EDT, UTC-4).
+    expect(formatDateTimeBR(new Date("2026-10-13T02:30:00Z"))).toBe(
+      "12/10/2026 22:30",
+    );
+  });
+
+  it("usa 24h depois das 12h", () => {
+    expect(formatDateTimeBR(new Date("2026-10-12T18:05:00Z"))).toBe(
+      "12/10/2026 14:05",
+    );
+  });
+
+  it("logo depois da meia-noite de Toronto sai 00:MM, nunca 24:MM", () => {
+    // 04:05Z de 13/10 = 00:05 de 13/10 em Toronto.
+    expect(formatDateTimeBR(new Date("2026-10-13T04:05:00Z"))).toBe(
+      "13/10/2026 00:05",
+    );
+  });
+
+  it("respeita horário de inverno (EST, UTC-5)", () => {
+    expect(formatDateTimeBR(new Date("2026-12-15T05:07:00Z"))).toBe(
+      "15/12/2026 00:07",
+    );
   });
 });

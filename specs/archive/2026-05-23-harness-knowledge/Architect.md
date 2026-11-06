@@ -3,7 +3,7 @@
 > Phase 2 — Design decisions. Approved before coding begins.
 > Implementation checklist is in [tasks.md](tasks.md).
 
-> **Nota sobre o template:** o skill `sdd-architect` foi escrito originalmente para features de aplicação (FastAPI + SQLAlchemy + Procrastinate). Esta feature é puramente documentação/infra (zero código de aplicação), então seções como "API Contract", "Data Model Changes" e "WebSocket NOTIFY" foram substituídas por equivalentes apropriados: "Content Layout", "Source Mapping" e "Cross-references". A separação design (este arquivo) vs execução (tasks.md), atomicidade dos passos e declaração de dependências/paralelismo continuam valendo.
+> **Nota sobre o template:** o skill `sdd-arquiteto` foi escrito originalmente para features de aplicação (FastAPI + SQLAlchemy + Procrastinate). Esta feature é puramente documentação/infra (zero código de aplicação), então seções como "API Contract", "Data Model Changes" e "WebSocket NOTIFY" foram substituídas por equivalentes apropriados: "Content Layout", "Source Mapping" e "Cross-references". A separação design (este arquivo) vs execução (tasks.md), atomicidade dos passos e declaração de dependências/paralelismo continuam valendo.
 
 ---
 
@@ -320,7 +320,7 @@ Nenhum par de tasks toca o mesmo arquivo. Paralelização completa de T01–T13 
 
 ## Risks & Open Questions
 
-Pontos para o Critic (Phase 3 - sdd-harden) escrutinar:
+Pontos para o Critic (Phase 3 - sdd-fortalecer) escrutinar:
 
 1. **Risco de paráfrase ruim na extração** — coder pode "melhorar a redação" do que está em CLAUDE.md e introduzir nuance errada. **Mitigação:** cada convention file inclui cross-ref pra seção canônica em CLAUDE.md; quando em dúvida, redação fica idêntica ao CLAUDE.md.
 
@@ -340,7 +340,7 @@ Pontos para o Critic (Phase 3 - sdd-harden) escrutinar:
 
 9. **Procedures para Windows-only paths** — `LOCAL_DEV.md` cobre PowerShell, mas alguns comandos (e.g., `gcloud auth login`) são idênticos. Critic deve verificar se a duplicação PS/bash gerou ruído desnecessário ou se ficou útil.
 
-10. **Status.json precisa update no fim** — T16 marca completed. Se coder pular T16, sdd-eval pode falhar checando status. Critic deve verificar que T16 está explícito como step (não assumido).
+10. **Status.json precisa update no fim** — T16 marca completed. Se coder pular T16, sdd-avaliador pode falhar checando status. Critic deve verificar que T16 está explícito como step (não assumido).
 
 ---
 

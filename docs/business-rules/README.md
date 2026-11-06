@@ -16,7 +16,8 @@ Documentação de regras de negócio do sistema de gestão de atividades do Cent
 | [almoco-fraterno/eventos.md](almoco-fraterno/eventos.md) | Eventos, criação, edição, capacidade, pools de walk-in, preços | `BR-ALM-EVT` |
 | [almoco-fraterno/reservas.md](almoco-fraterno/reservas.md) | Reservas, itens, pagamentos, check-in, divisão | `BR-ALM-RSV` |
 | [almoco-fraterno/produtos.md](almoco-fraterno/produtos.md) | Bebidas, sobremesas, estoque | `BR-ALM-PRD` |
-| [almoco-fraterno/caixa.md](almoco-fraterno/caixa.md) | Fundo de caixa, folha de takeout, tabela do caixa | `BR-ALM-CXA` |
+| [almoco-fraterno/caixa.md](almoco-fraterno/caixa.md) | Fundo de caixa, folha de takeout, relatório financeiro, tabela do caixa | `BR-ALM-CXA` |
+| [membros.md](membros.md) | Cadastro, renovação anual, status derivado, visibilidade por papel | `BR-MBR` |
 
 ---
 

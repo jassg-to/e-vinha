@@ -1,0 +1,96 @@
+{
+  "feature": "importador-fonte-google-sheets",
+  "status": "archived",
+  "phase": "5-avaliador-completo",
+  "fase": 5,
+  "atualizado_em": "2026-10-06",
+  "proxima_fase": "nenhuma — spec arquivada em specs/archive/2026-09-27-importador-fonte-google-sheets",
+  "current_step": 33,
+  "total_steps": 33,
+  "completed_steps": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    "10b",
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    "19b",
+    20,
+    21,
+    22,
+    23,
+    24,
+    "24a",
+    "24b",
+    25,
+    26,
+    27,
+    28,
+    29
+  ],
+  "errors": [],
+  "notes": "Spec concluída e arquivada em 2026-10-06. Fase 4 completa (33 passos: 1-29 mais 10b, 19b, 24a e 24b, incluindo o incremento AD-071: 24a, 24b, 25-29); Passos 23 e 24 fechados. Fase 5: rodada 1 (2026-09-23, commit 2d31118) PARTIAL PASS, F1/F2/F3/F6 corrigidos, F4 aceito pela dona (Architect.md §D13), F5 resolvido pelo AD-064; rodada 2 (2026-09-27, commit 4710989, incremento AD-071) PASS sem findings. Histórico detalhado de sessões da Fase 4 (carga real, guardas, AD-063/064/071) permanece no git (versões anteriores deste arquivo) e em specs/STATE.md.",
+  "avaliacao": {
+    "rodada_1": {
+      "date": "2026-09-23",
+      "commit": "2d31118",
+      "verdict": "PARTIAL PASS",
+      "report": "EvalReport.md",
+      "findings": [
+        "F1 sem timeout na busca (main.go:188)",
+        "F2 Baixar/NovoCliente sem teste; googlesheets 68.4%",
+        "F3 chave revogada provavelmente classificada como transporte",
+        "F4 aba sem linhas de dado nao recusa",
+        "F5 integracao nao afirma data de Setembro",
+        "F6 mudancas de parsing de 2026-09-23 sem registro em STATE.md"
+      ],
+      "correcoes": {
+        "date": "2026-09-23",
+        "F1": "corrigido - main.go:188 usa context.WithTimeout(60s) so na fase de busca (abrir cliente + guarda de abas + baixar as 3 fontes), com defer cancel(); a fase de escrita segue com context.Background() novo, sem herdar o prazo da busca. Erro de timeout ja cai na classe Transporte existente (googlesheets/erros.go), mensagem pt-BR, sem corpo de resposta.",
+        "F2": "corrigido - backend/internal/googlesheets/cliente_test.go ganhou testes de Baixar (opcoes UNFORMATTED_VALUE/SERIAL_NUMBER/ROWS na requisicao capturada via http.RoundTripper falso, erro quando len(ValueRanges) < len(faixas), casamento por indice faixa<->ValueRange, conversao numerica sem notacao cientifica, classificacao de erro de transporte sem vazar detalhe) e de NovoCliente (credencial valida constroi cliente, credencial inexistente/JSON invalido recusam). Cobertura do pacote foi de 68.4% para 88.0%. O escopo readonly em si (WithScopes) continua nao observavel em teste unitario sem round-trip de token real - o proprio Architect.md ja registra isso; a garantia continua sendo leitura de codigo da linha cliente.go:28.",
+        "F3": "corrigido - investigado ao vivo (chamada real ao endpoint de token do Google, sem credencial real, invalid_grant/'account not found'): a troca de token OAuth2 falha com *oauth2.RetrieveError, nao *googleapi.Error, e ClassificarErro nao reconhecia o tipo - caia no fallback generico e classificava como ClasseTransporte em vez de ClasseAutenticacao. backend/internal/googlesheets/erros.go ganhou branch para *oauth2.RetrieveError (errors.As, antes do fallback generico), classificando sempre como ClasseAutenticacao, mensagem pt-BR sem interpolar .Body/.ErrorDescription/.Response (mesma disciplina do *googleapi.Error ja existente). golang.org/x/oauth2 promovido de indireta a direta em go.mod/go.sum (go mod tidy). Testes novos em erros_test.go: TestClassificarErro_RetrieveErrorEhAutenticacao e TestClassificarErro_RetrieveErrorEnvolvidoComWrap_AindaClassifica.",
+        "F4": "aceito e documentado - Liz decidiu manter o comportamento atual (aba com cabecalho e zero linhas de dado vira evento vazio em silencio, sem recusa) em vez de implementar a validacao que o Analyst pedia. Documentado como divergencia deliberada em specs/archive/2026-09-27-importador-fonte-google-sheets/Architect.md, secao nova D13, com data e motivo. Nenhum codigo mudou (ResolverColunas e o fixture de integracao permanecem como estavam).",
+        "F5": "resolvido em 2026-09-24, junto da implementacao de AD-064 - importacao_integration_test.go agora afirma o conjunto exato de datas dos 6 eventos aceitos ({2026-01-01, 2026-02-01, 2026-03-01, 2026-04-01, 2026-05-31, 2026-09-27}), confirmando que o serial de Setembro (46292) vira 2026-09-27 de verdade no teste de integracao, nao so em teste unitario isolado. Ver AD-064 em STATE.md.",
+        "F6": "corrigido - specs/STATE.md ganhou AD-063 (as quatro mudancas de parsing de 2026-09-23: aba Setembro no Almoco, A1 como serial de data, regra b2 de Membros, meses em ingles + guarda nova no Passe) e L-017 (licao: 'passes = 0 em silencio desde o .xlsx', bug de longa data so achado na verificacao ao vivo desta spec).",
+        "gate": "just vet limpo; suite completa (EVINHA_REQUIRE_EMULATOR=1, emulador subido via 'just test-emu') verde em todos os pacotes, incluindo TestIntegration_Executar_Pipeline10Pontos PASS; googlesheets 88.0% de cobertura."
+      }
+    },
+    "rodada_2": {
+      "date": "2026-09-27",
+      "commit": "4710989",
+      "escopo": "incremento AD-071 (Almoço: só a primeira aba visível), Passos 24a-29",
+      "verdict": "PASS",
+      "report": "EvalReport.md",
+      "findings": []
+    }
+  },
+  "observacoes_conhecidas": {
+    "O1": "resolvido/desatualizado - TOTAL da Passe 1187 vs 1190 em 2026-09-23; em 2026-10-06 planilha e importador mostram 1236 e batem.",
+    "O2": "resolvido - mês desconhecido na aba Passe 2026 agora vira Recusa em vez de herdar o mês anterior (commit d7404ea).",
+    "O3": "obsoleto - o EvalReport apontava importacao_integration_test.go:232/:247 checando 'contact' duas vezes (find-replace phone->contact da spec contato-whatsapp-pessoa); verificado em 2026-10-06: o arquivo não tem mais essas linhas nem a lista de campos (grep de \"contact\" vazio); o invariante AD-046 não é mais checado nele. Sem ação nesta spec.",
+    "O4": "resolvido - notes do status.json reescritas ao arquivar.",
+    "O5": "sem ação - incidente do lefthook documentado em .claude/conventions/git-workflow.md §6.",
+    "O6": "menor, aceito - mensagem 'nenhuma aba visível' (fontes.go) sem ponto final, diferente das outras três mensagens de §D15; nenhum teste ou contrato depende.",
+    "O7": "resolvido - TestIntegration_UsuariosStream_PerdaDeGestaoEncerraEmAteCincoSegundos corrigido pelo f5ffe59 (realtime-painel-admin).",
+    "O8": "verificação ao vivo do Passo 29 registrada só pelo Coder neste status.json; não reproduzida pelo eval."
+  },
+  "limitacoes_conhecidas": [
+    "F4 aceito (Architect.md §D13): aba com cabeçalho e zero linhas de dado vira evento vazio em silêncio, sem recusa.",
+    "Credencial: o escopo readonly da credencial (WithScopes) não é observável em teste unitário; garantia por leitura de código (cliente.go:28).",
+    "O6: ponto final ausente na mensagem 'nenhuma aba visível' (cosmético)."
+  ]
+}

@@ -10,9 +10,19 @@
     eventoId: string;
     evento: Evento | null;
     somaDinheiroCents: number;
+    // Só de saída (o pai faz bind:): rascunho não salvo em alguma seção /
+    // gravação em voo. O Caixa usa as duas na guarda da troca de evento.
+    sujo?: boolean;
+    salvando?: boolean;
   };
 
-  let { eventoId, evento, somaDinheiroCents }: Props = $props();
+  let {
+    eventoId,
+    evento,
+    somaDinheiroCents,
+    sujo = $bindable(false),
+    salvando = $bindable(false),
+  }: Props = $props();
 
   // Contagem zerada usada como ponto de partida para um editor vazio.
   const ZEROS: ContaDenominacoes = {
@@ -94,6 +104,29 @@
   let salvandoInicial = $state(false);
   let salvandoFinal = $state(false);
   let salvandoFlag = $state(false);
+
+  $effect(() => {
+    sujo = iniHasEdits || finalHasEdits;
+  });
+  $effect(() => {
+    salvando = salvandoInicial || salvandoFinal || salvandoFlag;
+  });
+
+  // Descarta o rascunho da seção: re-semeia do valor salvo e zera o sujo.
+  // Sem API e sem snackbar (R3-D1).
+  function descartarInicial(): void {
+    draftInicial = evento?.fundoCaixaInicial
+      ? { ...evento.fundoCaixaInicial }
+      : { ...ZEROS };
+    iniHasEdits = false;
+  }
+
+  function descartarFinal(): void {
+    draftFinal = evento?.fundoCaixaFinal
+      ? { ...evento.fundoCaixaFinal }
+      : { ...ZEROS };
+    finalHasEdits = false;
+  }
 
   function parseQty(raw: string): number {
     // Garante int ≥ 0 (R3/L-001: type="number" entrega número via oninput, mas o input
@@ -256,13 +289,24 @@
             {:else}
               <span class="nao-contado">Não contado</span>
             {/if}
-            <Button
-              variant="filled"
-              onclick={salvarInicial}
-              disabled={salvandoInicial || salvandoFinal}
-            >
-              {salvandoInicial ? "Salvando…" : "Salvar inicial"}
-            </Button>
+            <div class="secao-acoes">
+              {#if iniHasEdits}
+                <Button
+                  variant="text"
+                  onclick={descartarInicial}
+                  disabled={salvandoInicial || salvandoFinal}
+                >
+                  Descartar
+                </Button>
+              {/if}
+              <Button
+                variant="filled"
+                onclick={salvarInicial}
+                disabled={salvandoInicial || salvandoFinal}
+              >
+                {salvandoInicial ? "Salvando…" : "Salvar inicial"}
+              </Button>
+            </div>
           </div>
         </div>
 
@@ -321,13 +365,24 @@
             {:else}
               <span class="nao-contado">Não contado</span>
             {/if}
-            <Button
-              variant="filled"
-              onclick={salvarFinal}
-              disabled={salvandoInicial || salvandoFinal}
-            >
-              {salvandoFinal ? "Salvando…" : "Salvar final"}
-            </Button>
+            <div class="secao-acoes">
+              {#if finalHasEdits}
+                <Button
+                  variant="text"
+                  onclick={descartarFinal}
+                  disabled={salvandoInicial || salvandoFinal}
+                >
+                  Descartar
+                </Button>
+              {/if}
+              <Button
+                variant="filled"
+                onclick={salvarFinal}
+                disabled={salvandoInicial || salvandoFinal}
+              >
+                {salvandoFinal ? "Salvando…" : "Salvar final"}
+              </Button>
+            </div>
           </div>
         </div>
       </div>
@@ -530,6 +585,12 @@
     gap: 0.5rem;
     margin-top: 0.75rem;
     flex-wrap: wrap;
+  }
+
+  .secao-acoes {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
   }
 
   .persistido-label {

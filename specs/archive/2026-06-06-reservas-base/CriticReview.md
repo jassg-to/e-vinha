@@ -171,11 +171,11 @@ real estão de pé. Porém **2 itens exigem ação antes de o coder atacar a tri
    criação". Decisão 7 mantida; PATCH/DELETE ignoram `reservationsOpen`. Sem mudança no plano.
 
 **Ambos os warnings da Round 3 resolvidos.** Sem blocker pendente. **Round 1 + Round 2
-(abaixo) seguem válidos.** Pronto para `sdd-coder`.
+(abaixo) seguem válidos.** Pronto para `sdd-codificador`.
 
 ---
 
-**Aprovado para `sdd-coder` (com as 2 ações acima).** O spec está bem amarrado ao pacote `almoco` real — todos os
+**Aprovado para `sdd-codificador` (com as 2 ações acima).** O spec está bem amarrado ao pacote `almoco` real — todos os
 helpers reusados existem com a assinatura certa, a invariante leituras-antes-de-escritas está
 documentada por fluxo, e a colisão `force`×sentinel-`-1` (o achado mais material) foi resolvida
 pela dona do domínio com a Opção C, eliminando o único bug silencioso de integridade. Riscos

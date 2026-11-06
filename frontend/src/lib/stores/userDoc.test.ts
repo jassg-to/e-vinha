@@ -106,7 +106,7 @@ describe("userDoc store", () => {
       displayName: "Alice",
       email: "alice@a.com",
       photoURL: "",
-      roles: { gestao: "admin" },
+      pessoaId: "p1",
       createdAt: "2024-01-01T00:00:00Z",
       lastLoginAt: "2024-01-01T00:00:00Z",
     };
@@ -121,7 +121,7 @@ describe("userDoc store", () => {
     expect(get(userDocStore)).toMatchObject({
       uid: "uid-1",
       displayName: "Alice",
-      roles: { gestao: "admin" },
+      pessoaId: "p1",
     });
   });
 
@@ -162,7 +162,7 @@ describe("userDoc store", () => {
       displayName: "Bob",
       email: "bob@b.com",
       photoURL: "",
-      roles: { almoco: "membro" },
+      pessoaId: "p2",
       createdAt: "2024-01-01T00:00:00Z",
       lastLoginAt: "2024-01-01T00:00:00Z",
     };
@@ -179,7 +179,7 @@ describe("userDoc store", () => {
     expect(get(userDocStore)).toMatchObject({
       uid: "uid-3",
       displayName: "Bob",
-      roles: { almoco: "membro" },
+      pessoaId: "p2",
     });
   });
 

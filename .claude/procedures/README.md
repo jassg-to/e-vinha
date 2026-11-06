@@ -19,6 +19,16 @@
 - Encoding: UTF-8 sem BOM, line endings LF
 - Quando um runbook é executado: adicionar `## Status: COMPLETED em YYYY-MM-DD` no topo — **não deletar**, manter para referência histórica
 
+**Runbooks existentes:**
+- [BRANCH_PROTECTION.md](BRANCH_PROTECTION.md) — branch protection rules (aplicar logo depois que o repo ficar público)
+- [DATA_RESET_P5.md](DATA_RESET_P5.md) — limpeza total de dados (corte de formato P5), destrutiva e reexecutável
+- [FIREBASE_AUTH_SETUP.md](FIREBASE_AUTH_SETUP.md) — one-time setup do Identity Platform + Google OAuth
+- [FIRESTORE_BOOTSTRAP.md](FIRESTORE_BOOTSTRAP.md) — one-time setup do banco Firestore num projeto novo
+- [GITHUB_ENVIRONMENTS.md](GITHUB_ENVIRONMENTS.md) — migração CI/CD `cicd-environments`
+- [IMPORTACAO_DADOS_REAIS.md](IMPORTACAO_DADOS_REAIS.md) — carga de dados reais (Almoço/Atendimento Fraterno/Membros) para Firestore, **por fonte, com recarga**, nos três destinos (emulador/nuvem/produção)
+- [LOCAL_DEV.md](LOCAL_DEV.md) — setup completo de ambiente de desenvolvimento local (Linux/NixOS primário; seção secundária de Windows nativo/PowerShell 7)
+- [VERIFICACAO_WINDOWS.md](VERIFICACAO_WINDOWS.md) — checklist de regressão, sob demanda, para manter o suporte a Windows nativo (PowerShell 7)
+
 **Cross-references:**
 - [.claude/conventions/git-workflow.md](../conventions/git-workflow.md) — deploy/preview workflows
 - [.claude/conventions/firebase.md](../conventions/firebase.md) §4 (Auth), §5 (security rules), §6 (região) — bootstrap manual por env

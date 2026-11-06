@@ -1,0 +1,82 @@
+# mise-toolchain — instala as ferramentas do job a partir do mise.toml (fonte única de versão).
+# Spec: specs/archive/2026-08-26-mise-cicd/Architect.md §D1–D4
+#
+# Por que composite local e não jdx/mise-action direto em cada job: o pin do action, o
+# cache de dependências (D3) e a verificação de PATH (D4) ficariam repetidos em 10 jobs.
+# Composite é um step, não um job — o nome do check (context de branch protection) continua
+# sendo o `name:` do job. Exige `actions/checkout` antes (a action é local).
+#
+# `tools` instala só o subconjunto do job (nomes de chave do mise.toml, separados por
+# espaço); lefthook/gitleaks/govulncheck/just não entram no CI. Versão do binário do mise
+# não pinada de propósito (v5 aplica atraso de 24h em releases novas).
+#
+# actions/cache v6 (conferido em 2026-10-09): v6.0.0 = migração para ESM; v6.1.0 = acesso
+# read-only ao cache. Nenhum input de path/key/restore-keys mudou — sem efeito aqui.
+#
+# A verificação final existe porque o runner ubuntu-26.04 já traz Go/Node/Java ambiente:
+# se o PATH do mise não ganhasse precedência, o job passaria verde com a versão errada.
+# O script vive em arquivo (verify-path.sh) porque o actionlint não linta `run:` de dentro
+# de composite; em arquivo ele passa por shellcheck e teste local.
+name: mise-toolchain
+description: Instala as ferramentas pedidas a partir do mise.toml e confere que o PATH aponta para elas.
+
+inputs:
+  tools:
+    description: 'Chaves do mise.toml a instalar, separadas por espaço (ex.: "go node java npm:firebase-tools").'
+    required: true
+  go-cache:
+    description: 'Cachear GOMODCACHE e GOCACHE (chave: GOVERSION + backend/go.sum).'
+    required: false
+    default: 'false'
+  npm-cache:
+    description: 'Cachear ~/.npm (chave: frontend/package-lock.json).'
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@v5
+      with:
+        install_args: ${{ inputs.tools }}
+
+    # Depois do mise-action: o `go env` precisa do Go do mise no PATH. Não presumir ~/go.
+    - name: Locate Go caches
+      if: inputs.go-cache == 'true'
+      id: go-env
+      shell: bash
+      run: |
+        {
+          echo "modcache=$(go env GOMODCACHE)"
+          echo "buildcache=$(go env GOCACHE)"
+          echo "version=$(go env GOVERSION)"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Cache Go modules and build
+      if: inputs.go-cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ${{ steps.go-env.outputs.modcache }}
+          ${{ steps.go-env.outputs.buildcache }}
+        key: go-${{ runner.os }}-${{ steps.go-env.outputs.version }}-${{ hashFiles('backend/go.sum') }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ steps.go-env.outputs.version }}-
+
+    - name: Cache npm
+      if: inputs.npm-cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.npm
+        key: npm-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+        restore-keys: |
+          npm-${{ runner.os }}-
+
+    # Falha fechada: o binário no PATH tem de ser o instalado pelo mise (ver cabeçalho).
+    - name: Verify mise tools are first on PATH
+      shell: bash
+      env:
+        TOOLS: ${{ inputs.tools }}
+      run: |
+        bash "$GITHUB_ACTION_PATH/verify-path.sh"
+        mise ls --current

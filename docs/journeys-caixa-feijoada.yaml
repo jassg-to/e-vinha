@@ -14,7 +14,7 @@ resumo_persona: >-
   em um computador desktop com monitor amplo. É o equivalente digital da planilha Google
   Sheets atual — processa check-ins, pagamentos e walk-ins em tempo real. Tem permissão
   para forçar reservas além da capacidade e com reservations_open = false, e pode criar
-  o evento mensal. Papel técnico roles.almoco = "membro".
+  o evento mensal. Papel técnico roles.almoco = "voluntario".
 
 resumo_regras:
   - "Tabela compacta com uma linha por reserva; suporta busca por nome, filtros de status e ordenação por coluna (BR-ALM-CXA-005, BR-ALM-CXA-006)"
@@ -35,7 +35,7 @@ jornadas:
     job_to_be_done: Localizar rapidamente a reserva de um convidado que chegou ao evento
     tipo: happy_path
     pre_condicoes:
-      - Usuário autenticado com roles.almoco = membro
+      - Usuário autenticado com roles.almoco = voluntario
       - Evento com reservas cadastradas
     pos_condicoes:
       - Reserva do convidado encontrada e visível na tabela
@@ -50,14 +50,14 @@ jornadas:
 
   - id: J02
     nome: Registrar check-in de convidado com reserva
-    job_to_be_done: Confirmar a chegada física do convidado ao evento
+    job_to_be_done: Confirmar a entrega do pedido ao convidado — presença no salão, para quem come lá, ou retirada de encomenda de take-out no balcão
     tipo: happy_path
     pre_condicoes:
       - Reserva encontrada na tabela com checked_in_at = null
     pos_condicoes:
       - checked_in_at preenchido com timestamp atual; checkbox Chegou? marcado na tabela
     regras_de_negocio_aplicadas:
-      - regra: "BR-ALM-RSV-013 — checked_in_at registra timestamp de chegada física"
+      - regra: "BR-ALM-RSV-013 — checked_in_at registra timestamp da entrega do pedido: chegada presencial ou retirada de take-out"
         arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
       - regra: "BR-ALM-CXA-005 — tabela exibe checkbox Chegou? refletindo checked_in_at != null"
         arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
@@ -251,13 +251,13 @@ jornadas:
         arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
     etapas:
       - passo: 1
-        acao_do_usuario: Clica em Nova reserva / Walk-in na tabela do caixa
-        expectativa: Formulário simplificado de reserva abre com campos de nome, itens e modo
-        feature_necessaria: Ação de criar reserva walk-in acessível na tabela do caixa
+        acao_do_usuario: Clica no botão/rótulo de Nome da linha permanente de walk-in na tabela do caixa
+        expectativa: Linha expande com PessoaPicker (nome + contato + autocomplete do catálogo), itens e modo
+        feature_necessaria: Linha permanente de walk-in com expansão contendo PessoaPicker como única fonte de nome+contato (D3, catalogo-pessoas-almoco)
       - passo: 2
-        acao_do_usuario: Preenche nome e seleciona itens; confirma
-        expectativa: Reserva criada; check-in pode ser imediato; remaining decrementado
-        feature_necessaria: Criação rápida de reserva walk-in pelo caixa com validação de capacidade
+        acao_do_usuario: Digita o nome (ou seleciona sugestão do catálogo/cria pessoa nova) e seleciona itens; confirma
+        expectativa: Reserva criada; check-in pode ser imediato; remaining decrementado; pessoaId vinculado quando aplicável
+        feature_necessaria: Criação rápida de reserva walk-in pelo caixa com validação de capacidade e vínculo opcional ao catálogo de pessoas
 
   - id: J12
     nome: Forçar reserva com capacidade de carne esgotada
@@ -448,14 +448,14 @@ jornadas:
 
   - id: J20
     nome: Filtrar reservas por Não chegaram
-    job_to_be_done: Identificar convidados com reserva que ainda não apareceram ao evento
+    job_to_be_done: Identificar reservas — dine-in ou take-out — que ainda não fizeram check-in (chegada ao salão ou retirada de encomenda)
     tipo: happy_path
     pre_condicoes:
-      - Tabela com reservas variadas (chegaram e não chegaram)
+      - Tabela com reservas variadas (dine-in e take-out, com e sem check-in)
     pos_condicoes:
       - Tabela filtrada mostrando somente reservas com checked_in_at = null
     regras_de_negocio_aplicadas:
-      - regra: "BR-ALM-CXA-006 — filtro Não chegaram disponível na barra de filtros"
+      - regra: "BR-ALM-CXA-006 — filtro Não chegaram lista toda reserva sem check-in, dine-in ou take-out"
         arquivo_origem: docs/business-rules/almoco-fraterno/caixa.md
     etapas:
       - passo: 1
@@ -514,7 +514,7 @@ jornadas:
     tipo: happy_path
     pre_condicoes:
       - Nenhum evento existe para o mês em questão
-      - Usuário autenticado com roles.almoco = membro
+      - Usuário autenticado com roles.almoco = voluntario
     pos_condicoes:
       - Evento criado com data, capacidades, preços e bebidas padrão herdadas do evento anterior
     regras_de_negocio_aplicadas:

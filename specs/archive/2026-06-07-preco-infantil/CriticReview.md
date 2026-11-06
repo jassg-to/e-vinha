@@ -72,7 +72,7 @@ uma finding de escopo de documentação.
 
 ## Veredito
 
-**Aprovado para `sdd-coder`.** Round 1 confirmou a base e estreitou o escopo de docs stale
+**Aprovado para `sdd-codificador`.** Round 1 confirmou a base e estreitou o escopo de docs stale
 (R1-W1). Round 2 achou 2 blockers reais de verification (R2-B1 teste de floor secundário;
 R2-B2 divergência de fiação de capacidade) + 1 warning de execução (R2-W1 assert novo) —
 todos aplicados. O risco nº1 (dessincronia de chave Firestore) está bem mapeado; os gates

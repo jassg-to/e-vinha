@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { seedPessoa } from "./global-setup.ts";
 
 /**
  * Smoke E2E de edição inline + menu de produtos 1-clique (feature caixa-produtos-inline).
@@ -67,9 +68,13 @@ async function seedReserva(
   name: string,
   now: string,
 ): Promise<void> {
+  // P11: toda reserva precisa de vínculo — semeia a Pessoa antes.
+  const pessoaId = `e2e-pessoa-${reservaId}`;
+  await seedPessoa(pessoaId, name, "");
+
   const url =
     `${EVENTOS_BASE}/${SEED_EVENTO_ID}/reservas/${reservaId}` +
-    `?updateMask.fieldPaths=name&updateMask.fieldPaths=contact` +
+    `?updateMask.fieldPaths=pessoaId` +
     `&updateMask.fieldPaths=items&updateMask.fieldPaths=productItems` +
     `&updateMask.fieldPaths=extraCharge&updateMask.fieldPaths=payments` +
     `&updateMask.fieldPaths=checkedInAt&updateMask.fieldPaths=createdAt` +
@@ -82,8 +87,7 @@ async function seedReserva(
     },
     body: JSON.stringify({
       fields: {
-        name: { stringValue: name },
-        contact: { stringValue: "" },
+        pessoaId: { stringValue: pessoaId },
         items: {
           arrayValue: {
             values: [
@@ -248,18 +252,30 @@ test.describe("almoço — edição inline e menu de produtos", () => {
     await expect(produtoBtn).toBeVisible({ timeout: 5000 });
 
     // 1º clique → badge ×1; preview A pagar: $25.00 + $5.00 = $30.00
+    // Escopado ao .edicao-apagar: o valor também aparece no "Total dos itens"
+    // do resumo unificado do editor (mesma soma sem pagamentos).
     await produtoBtn.click();
     await expect(page.getByText("×1")).toBeVisible({ timeout: 3000 });
     const edicaoTr = page.locator("tr.tr-edicao");
-    await expect(edicaoTr.getByText("$30.00")).toBeVisible({ timeout: 3000 });
+    const apagarPreview = edicaoTr.locator(".edicao-apagar");
+    await expect(apagarPreview).toContainText("$30.00", { timeout: 3000 });
 
     // 2º clique → badge ×2; preview: $25.00 + $10.00 = $35.00
     await produtoBtn.click();
     await expect(page.getByText("×2")).toBeVisible({ timeout: 3000 });
-    await expect(edicaoTr.getByText("$35.00")).toBeVisible({ timeout: 3000 });
+    await expect(apagarPreview).toContainText("$35.00", { timeout: 3000 });
 
     // Salvar
     await page.getByRole("button", { name: "Salvar", exact: true }).click();
+
+    // Aguarda o editor fechar ANTES de checar a linha colapsada: sem isso,
+    // row1 (filtro por texto) pode ambiguar entre a linha colapsada e o
+    // tr-edicao ainda fechando — que agora carrega mais conteúdo (bloco de
+    // correção inline do VinculoPessoaControl, P11) e pode levar um instante
+    // a mais para desmontar do que antes.
+    await expect(page.locator("tr.tr-edicao")).toHaveCount(0, {
+      timeout: 5000,
+    });
 
     // Snapshot reflete: linha da tabela mostra $35.00 (sem reload)
     await expect(row1.getByText("$35.00")).toBeVisible({ timeout: 8000 });
@@ -278,18 +294,36 @@ test.describe("almoço — edição inline e menu de produtos", () => {
     const row1 = page.getByRole("row").filter({ hasText: "Inline E2E" });
     await row1.getByRole("button", { name: "Editar reserva" }).click();
 
-    // Torna sujo: edita o nome (diff de valor = dirty independente de estado anterior)
-    const nomeInput = page.locator("tr.tr-edicao input[type='text']").first();
-    await expect(nomeInput).toBeVisible({ timeout: 5000 });
-    await nomeInput.fill("Inline E2E Editado");
+    // Torna sujo: nome/contato saíram do editor inline (P11 — identidade vem
+    // da Pessoa vinculada, correção mora em VinculoPessoaControl e não conta
+    // pra reservaDraftDirty). Adicionar um produto via menu 1-clique muda
+    // productItems, que reservaDraftDirty rastreia.
+    const produtoBtn = page.getByRole("button", {
+      name: "Adicionar Pudim E2E",
+    });
+    await expect(produtoBtn).toBeVisible({ timeout: 5000 });
+    // Badge ×N: não fixar N — a reserva é compartilhada com o teste anterior
+    // ("edição inline + Salvar") na mesma suíte, então a quantidade
+    // já-persistida do produto pode ser > 0 antes deste clique.
+    const badge = page.getByText(/×\d+/);
+    await produtoBtn.click();
+    await expect(badge).toBeVisible({ timeout: 3000 });
+    const badgeTextAntes = await badge.textContent();
 
     // Tenta abrir editor de outra linha
     const row2 = page.getByRole("row").filter({ hasText: "Exclusividade E2E" });
     await row2.getByRole("button", { name: "Editar reserva" }).click();
 
-    // Abertura recusada: o editor da primeira linha continua visível
-    await expect(nomeInput).toBeVisible({ timeout: 3000 });
-    await expect(nomeInput).toHaveValue("Inline E2E Editado");
+    // Abertura recusada: o editor da primeira linha continua aberto (mesmo
+    // badge de antes persiste); a segunda linha nunca chegou a abrir.
+    await expect(produtoBtn).toBeVisible({ timeout: 3000 });
+    await expect(badge).toHaveText(badgeTextAntes ?? "");
+    await expect(
+      row1.getByRole("button", { name: "Fechar edição" }),
+    ).toBeVisible();
+    await expect(
+      row2.getByRole("button", { name: "Editar reserva" }),
+    ).toBeVisible();
   });
 
   test("menu 1-clique na criação de reserva (Reservador)", async ({
@@ -297,8 +331,13 @@ test.describe("almoço — edição inline e menu de produtos", () => {
   }) => {
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
 
-    // Preenche o nome (primeiro input texto da página)
+    // Preenche o nome (primeiro input texto da página) e resolve o vínculo —
+    // P11: pessoaId passou a ser obrigatório na criação, "Criar reserva"
+    // fica desabilitado até uma Pessoa ser selecionada/criada no picker.
     await page.locator('input[type="text"]').first().fill("Novo E2E Produto");
+    await page
+      .getByRole("button", { name: 'Criar "Novo E2E Produto"' })
+      .click();
 
     // Menu 1-clique do produto — mesmo componente ReservaItemsEditor refatorado
     const produtoBtn = page.getByRole("button", {
@@ -311,9 +350,15 @@ test.describe("almoço — edição inline e menu de produtos", () => {
     // Submete
     await page.getByRole("button", { name: "Criar reserva" }).click();
 
-    // Redireciona para lista de reservas; reserva persiste com o produto
+    // Redireciona para lista de reservas; reserva persiste com o produto.
+    // exact:true: o snackbar "Pessoa "Novo E2E Produto" criada e vinculada."
+    // (disparado ao criar a Pessoa no picker) pode continuar visível por
+    // alguns segundos (AUTO_CLOSE_MS) e contém o nome como substring — sem
+    // exact, ambiguaria com o card da reserva na lista.
     await expect(page).toHaveURL(/\/reservas\/?$/, { timeout: 8000 });
-    await expect(page.getByText("Novo E2E Produto")).toBeVisible({
+    await expect(
+      page.getByText("Novo E2E Produto", { exact: true }),
+    ).toBeVisible({
       timeout: 8000,
     });
   });

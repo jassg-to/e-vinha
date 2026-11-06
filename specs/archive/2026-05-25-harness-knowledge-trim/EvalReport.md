@@ -1,6 +1,6 @@
 # Eval Report: harness-knowledge-trim (Fase D do LLM Harness)
 
-> Phase 4b — Post-implementation evaluation. Run after sdd-coder completed and spec was archived (2026-05-25).
+> Phase 4b — Post-implementation evaluation. Run after sdd-codificador completed and spec was archived (2026-05-25).
 > Evaluator (sonnet, general-purpose subagent) had no access to the coder's reasoning — fresh context, spec + actual files on disk only.
 
 ## Computational Sensors

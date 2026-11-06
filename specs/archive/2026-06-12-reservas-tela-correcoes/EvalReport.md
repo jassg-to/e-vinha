@@ -1,6 +1,6 @@
 # Eval Report: Correções da tela de reservas
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco.
 > Feature 100% frontend (sem backend) → sensores de backend N/A.
 

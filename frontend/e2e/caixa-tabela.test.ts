@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { seedPessoa } from "./global-setup.ts";
 
 /**
  * Smoke E2E da tabela do Caixa (feature caixa-tabela / mordida #5).
@@ -76,9 +77,13 @@ async function seedReserva(
   name: string,
   now: string,
 ): Promise<void> {
+  // P11: toda reserva precisa de vínculo — semeia a Pessoa antes.
+  const pessoaId = `e2e-pessoa-${reservaId}`;
+  await seedPessoa(pessoaId, name, "");
+
   const url =
     `${EVENTOS_BASE}/${SEED_EVENTO_ID}/reservas/${reservaId}` +
-    `?updateMask.fieldPaths=name&updateMask.fieldPaths=contact` +
+    `?updateMask.fieldPaths=pessoaId` +
     `&updateMask.fieldPaths=items&updateMask.fieldPaths=productItems` +
     `&updateMask.fieldPaths=extraCharge&updateMask.fieldPaths=payments` +
     `&updateMask.fieldPaths=checkedInAt&updateMask.fieldPaths=createdAt` +
@@ -91,8 +96,7 @@ async function seedReserva(
     },
     body: JSON.stringify({
       fields: {
-        name: { stringValue: name },
-        contact: { stringValue: "" },
+        pessoaId: { stringValue: pessoaId },
         items: {
           arrayValue: {
             values: [
@@ -283,16 +287,43 @@ test.describe("almoço — tabela do Caixa", () => {
       timeout: 10000,
     });
 
-    // Walk-in nasce sem pratos (bug G2-5): preencher nome, abrir o editor e adicionar
-    // um prato (default simples, adulto, q=1) antes de "Adicionar".
-    await page.getByPlaceholder("+ Novo pedido (nome)").fill("Walk-in E2E");
-    await page.getByRole("button", { name: /Sem itens/ }).click();
-    await page.getByRole("button", { name: "+ Adicionar prato" }).click();
-    // exact:true: distingue de "+ Adicionar prato" (agora no DOM com o editor aberto).
+    // Walk-in nasce sem pratos (bug G2-5): o nome agora é preenchido no
+    // PessoaPicker da expansão (D3/catalogo-pessoas-almoco) — o input inline
+    // "+ Novo pedido (nome)" saiu da linha permanente. Clicar no botão/rótulo
+    // de Nome abre a MESMA expansão onde vivem o PessoaPicker e o
+    // ReservaItemsEditor — não é mais preciso clicar no botão de itens
+    // ("Sem itens") depois, pois ele alterna (toggle) a mesma expansão e
+    // fecharia o painel já aberto. O campo Nome é o 1º input[type="text"]
+    // dentro da expansão (precedente AD-039/testing.md §7 — getByLabel não é
+    // confiável no m3-svelte).
+    await page
+      .getByRole("button", { name: "+ Novo pedido", exact: true })
+      .click();
+    const expansaoWalkin = page.locator("tr.tr-walkin + tr");
+    await expansaoWalkin
+      .locator('input[type="text"]')
+      .first()
+      .fill("Walk-in E2E");
+    // P11: walk-in exige vínculo resolvido — cria a Pessoa a partir do nome
+    // digitado no PessoaPicker (sem isso wiPessoaId fica vazio e o botão
+    // "Adicionar" permanece desabilitado).
+    await expansaoWalkin
+      .getByRole("button", { name: 'Criar "Walk-in E2E"' })
+      .click();
+    await page
+      .getByRole("button", { name: "Adicionar Simples Adulto" })
+      .click();
+    // exact:true: distingue das células "Adicionar <tipo> <categoria>" da grade.
     await page.getByRole("button", { name: "Adicionar", exact: true }).click();
 
-    // A nova reserva aparece via snapshot (sem reload).
-    const walkInRow = page.getByRole("row").filter({ hasText: "Walk-in E2E" });
+    // A nova reserva aparece via snapshot (sem reload). Escopar às linhas de
+    // dados reais (class="tr", sem "tr-walkin") — getByRole("row") sozinho
+    // também casa a linha permanente de walk-in e sua expansão, que ainda
+    // podem conter o texto "Walk-in E2E" por um instante até o reset local
+    // (resetWalkIn) propagar, causando strict-mode violation intermitente.
+    const walkInRow = page
+      .locator("tr.tr:not(.tr-walkin)")
+      .filter({ hasText: "Walk-in E2E" });
     await expect(walkInRow).toBeVisible({ timeout: 8000 });
 
     // Nasce presente: o toggle da linha já está em "Desfazer check-in"

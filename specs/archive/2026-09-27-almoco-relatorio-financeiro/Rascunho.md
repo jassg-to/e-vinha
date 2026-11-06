@@ -1,0 +1,5 @@
+- Precisamos de um relatorio financeiro do almoco para conferencia depois do evento.
+- Listar todos os pagamentos ordenados por forma de pagamento.
+- Os pagamentos em dinheiro sao conferidos no dia pra confirmar que o cash de entrada e saida bateram.
+- Os pagamentos em square e etransfer sao conferidos alguns dias depois na mesma semana pra ver que todos os nomes batem.
+- Usar formado imprimivel estilo folha de takeout.

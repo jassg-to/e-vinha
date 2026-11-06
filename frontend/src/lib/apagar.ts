@@ -20,6 +20,7 @@
  */
 
 import type { Evento, Reserva } from "$lib/types";
+import { precoCategoria } from "$lib/reservaItens";
 
 /**
  * computeAPagarReserva calcula o valor líquido a pagar de uma reserva persistida.
@@ -36,21 +37,8 @@ export function computeAPagarReserva(
   let total = 0;
 
   for (const item of r.items) {
-    switch (item.categoria) {
-      case "adulto":
-        total += item.quantidade * ev.precoAdulto;
-        break;
-      case "infantil":
-        // precoInfantil é independente (não derivado de adulto — AD-028)
-        total += item.quantidade * ev.precoInfantil;
-        break;
-      case "pote":
-        total += item.quantidade * ev.precoPote;
-        break;
-      case "takeout-completo":
-        total += item.quantidade * ev.precoTakeoutCompleto;
-        break;
-    }
+    // precoCategoria centraliza o mapa categoria→campo (AD-028)
+    total += item.quantidade * precoCategoria(item.categoria, ev);
   }
 
   for (const pi of r.productItems) {

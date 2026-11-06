@@ -77,4 +77,4 @@ testes e consistência entre arquivos. Achou 1 warning + 1 note.
 **Aprovado.** Spec sólido e implementação-ready. Zero blockers nas duas rodadas; lista de
 arquivos verificada completa por grep. As correções aplicadas são de precisão de
 descrição (Passo 3, Passo 11) e registro de risco residual (R1-W1) — nenhuma exige
-redesign. Pronto para `sdd-coder`.
+redesign. Pronto para `sdd-codificador`.

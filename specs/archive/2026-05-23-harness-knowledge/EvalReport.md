@@ -1,6 +1,6 @@
 # Eval Report: harness-knowledge (Fase A do LLM Harness)
 
-> Phase 4b — Post-implementation evaluation. Run after sdd-coder completes.
+> Phase 4b — Post-implementation evaluation. Run after sdd-codificador completes.
 > Evaluator had no access to the coder's reasoning — fresh context only.
 
 ## Computational Sensors

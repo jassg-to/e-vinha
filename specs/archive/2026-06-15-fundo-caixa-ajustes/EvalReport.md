@@ -1,6 +1,6 @@
 # Eval Report: Fundo de Caixa — Acordeon + Inclusão do fundo inicial no final
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder (2026-06-15).
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador (2026-06-15).
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco.
 
 ## Sensores computacionais

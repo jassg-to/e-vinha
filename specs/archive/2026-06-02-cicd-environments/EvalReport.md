@@ -1,6 +1,6 @@
 # Eval Report: CI/CD — `develop`/`test`/`main`, projeto `test-evinha`, GitHub Environments
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco.
 > Feature de infra/CI-CD: quase não toca código de aplicação (workflows, environments, IAM, projeto Firebase novo, DNS, docs). Os 35 passos da spec estão `[x]` e `status.json` = `"complete"`.
 

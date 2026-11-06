@@ -6,6 +6,17 @@
 
 pre-commit:
   commands:
+    # Gate contra dado pessoal real — vem antes do resto por ser o mais barato de
+    # falhar e o mais caro de deixar passar. Dois comandos, não um (Architect.md
+    # §D9, R1-B6): "area-de-dados" roda SEM glob de propósito, porque o lefthook
+    # filtra {staged_files} pelo glob ANTES de invocar o script e pula o comando
+    # inteiro quando nada casa — um relatório .md ou uma credencial .json sob
+    # dados-reais/ nunca chegaria ao script se ele tivesse glob de planilha.
+    planilhas:
+      glob: "*.{xlsx,xlsm,xls,xlsb,csv,tsv,ods}"
+      run: node scripts/no-planilhas.mjs --extensao {staged_files}
+    area-de-dados:
+      run: node scripts/no-planilhas.mjs --area {staged_files}
     gofmt:
       root: "backend/"
       glob: "*.go"
@@ -29,8 +40,12 @@ pre-commit:
 pre-push:
   parallel: true
   commands:
+    # Range vem do stdin do git (refs + shas empurrados), não de {push_files}: no
+    # Windows o lefthook fatia listas longas em várias execuções e o gate precisa do
+    # range inteiro. Ver o cabeçalho do script.
     archive-gate-mirror:
-      run: node .claude/hooks/lefthook-prepush-archive-gate.mjs {push_files}
+      run: node .claude/hooks/lefthook-prepush-archive-gate.mjs
+      use_stdin: true
     go-vet:
       root: "backend/"
       run: go vet ./...

@@ -1,0 +1,9 @@
+{
+  "feature": "af-recepcao-base",
+  "status": "complete",
+  "current_step": 17,
+  "total_steps": 17,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+  "errors": [],
+  "notes": "Fase 4 completa. Backend: go vet + go test -p 1 -cover ./... limpos sob emulador (atendimento 72.3%, 7 TestIntegration_* em --- PASS, não SKIP). Frontend: lint+check+build limpos, 18 testes Vitest em phone.test.ts. Smoke e2e: 55/55 verde (5 novos de AF: matriz de acesso + happy-path walk-in). Ícones Material Symbols verificados visualmente. Pronto para sdd-avaliador."
+}

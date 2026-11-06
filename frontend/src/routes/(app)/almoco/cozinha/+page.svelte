@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
+  import { replaceState } from "$app/navigation";
   import { Button } from "m3-svelte";
   import { api } from "$lib/api";
   import type { Evento, Produto } from "$lib/types";
-  import { todayTorontoISO, formatDateBR } from "$lib/format";
+  import { todayTorontoISO } from "$lib/format";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
@@ -20,6 +21,16 @@
     type TipoRefeicao,
   } from "$lib/cozinhaPreparo";
   import ProdutosManager from "$lib/components/ProdutosManager.svelte";
+  import SeletorEvento from "$lib/components/SeletorEvento.svelte";
+  import { criarAssinaturaPorEvento } from "$lib/realtime/assinaturaEvento";
+  import {
+    MSG_ERRO_EVENTOS,
+    MSG_EVENTO_NAO_ENCONTRADO,
+    MSG_SEM_EVENTOS,
+    opcoesSeletor,
+    resolverSelecao,
+    textoAvisoNaoPadrao,
+  } from "$lib/eventoSelecao";
 
   // ─── Estado ──────────────────────────────────────────────────────────────
 
@@ -29,9 +40,29 @@
   let carregando = $state(true);
   let erroListener = $state(false);
   let salvando = $state(false);
-  let unsubscribeReservas: (() => void) | null = null;
-  let unsubscribeEvento: (() => void) | null = null;
-  let unsubscribeProdutos: (() => void) | null = null;
+  // Gravação de produto em andamento (ProdutosManager, bind:salvando).
+  let produtosSalvando = $state(false);
+  // Troca de listeners por evento (encerra antes de assinar + guarda de geração).
+  const assinatura = criarAssinaturaPorEvento();
+
+  // ─── Seleção de evento (almoco-seletor-evento) ───────────────────────────
+  // `eventoId` é a fonte da verdade (lido uma vez de ?evento no mount;
+  // replaceState não atualiza page.url). Só aponta para evento resolvido, ou null.
+  let eventos = $state<Evento[]>([]);
+  let eventoId = $state<string | null>(null);
+  let padrao = $state<Evento | null>(null);
+  let hoje = $state(todayTorontoISO());
+  let estadoSelecao = $state<
+    "carregando" | "erro" | "sem-eventos" | "nao-encontrado" | "ok"
+  >("carregando");
+
+  let opcoes = $derived(opcoesSeletor(eventos, hoje, eventoId));
+  let eventoSelecionado = $derived(
+    evento && evento.id === eventoId
+      ? evento
+      : (eventos.find((e) => e.id === eventoId) ?? null),
+  );
+  let aviso = $derived(textoAvisoNaoPadrao(eventoSelecionado, padrao));
 
   // Inputs para "Abrir o dia"
   let abrirTrad = $state(0);
@@ -50,101 +81,150 @@
 
   onMount(async () => {
     try {
-      const eventos = await api.listEventos();
-      const today = todayTorontoISO();
-      const proximo =
-        eventos
-          .filter((e) => e.date >= today)
-          .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
+      eventos = await api.listEventos();
+      hoje = todayTorontoISO();
+      const idDaUrl =
+        new URLSearchParams(window.location.search).get("evento") || null;
+      const sel = resolverSelecao(eventos, hoje, idDaUrl);
 
-      if (!proximo) {
+      if (sel.estado === "sem-eventos") {
+        estadoSelecao = "sem-eventos";
         carregando = false;
         return;
       }
 
-      iniciarListeners(proximo.id);
+      padrao = sel.padrao;
+      if (sel.estado === "nao-encontrado") {
+        // Id inválido da URL é descartado (eventoId = null, R1-W1).
+        estadoSelecao = "nao-encontrado";
+        carregando = false;
+        return;
+      }
+
+      eventoId = sel.evento.id;
+      estadoSelecao = "ok";
+      ativarEvento(sel.evento.id, { resetInteracao: true });
     } catch (e: unknown) {
       snackbarStore.show({ text: (e as Error).message, severity: "error" });
+      estadoSelecao = "erro";
       carregando = false;
     }
   });
 
   onDestroy(() => {
-    unsubscribeReservas?.();
-    unsubscribeEvento?.();
-    unsubscribeProdutos?.();
+    assinatura.encerrar();
   });
 
-  function iniciarListeners(eventoId: string): void {
-    unsubscribeReservas?.();
-    unsubscribeEvento?.();
-    unsubscribeProdutos?.();
+  // ativarEvento é a única função que liga listeners: mount, troca de evento e
+  // Recarregar passam por ela. Ordem estrita (Architect §6).
+  function ativarEvento(
+    id: string,
+    { resetInteracao }: { resetInteracao: boolean },
+  ): void {
+    // Zera o estado do evento anterior. `evento` recebe a semente da lista
+    // para que `evento.id` seja o do evento novo desde o primeiro instante:
+    // as escritas (pools, "Abrir o dia") leem evento.id (R1-B4).
+    reservas = [];
+    produtos = [];
+    evento = eventos.find((e) => e.id === id) ?? null;
     erroListener = false;
+    carregando = true;
+    produtosSalvando = false;
 
-    unsubscribeReservas = subscribeReservas(
-      eventoId,
-      (dados) => {
-        reservas = dados;
-        carregando = false;
-        erroListener = false;
-      },
-      (err) => {
-        console.error("reservas onSnapshot falhou:", err);
-        snackbarStore.show({
-          text: 'Erro ao receber reservas. Use "Recarregar" para tentar novamente.',
-          severity: "error",
-        });
-        erroListener = true;
-        carregando = false;
-      },
-    );
+    // S4: os inputs de "Abrir o dia" voltam a zero na troca.
+    if (resetInteracao) {
+      abrirTrad = 0;
+      abrirSimp = 0;
+      abrirVeg = 0;
+    }
 
-    unsubscribeEvento = subscribeEvento(
-      eventoId,
-      (dados) => {
-        evento = dados;
-        carregando = false;
-        erroListener = false;
-      },
-      (err) => {
-        console.error("evento onSnapshot falhou:", err);
-        snackbarStore.show({
-          text: 'Erro ao receber dados do evento. Use "Recarregar" para tentar novamente.',
-          severity: "error",
-        });
-        erroListener = true;
-        carregando = false;
-      },
-    );
-
-    // Usar param eventoId (não evento.id): evento ainda é null neste momento,
-    // pois é populado pelo callback de subscribeEvento (W4/R1, cozinha-produtos).
-    unsubscribeProdutos = subscribeProdutos(
-      eventoId,
-      (dados) => {
-        produtos = dados;
-      },
-      (err) => {
-        console.error("produtos onSnapshot falhou:", err);
-        snackbarStore.show({
-          text: 'Erro ao receber produtos. Use "Recarregar" para tentar novamente.',
-          severity: "error",
-        });
-        erroListener = true;
-      },
-    );
+    assinatura.trocar((vivo) => [
+      subscribeReservas(
+        id,
+        (dados) => {
+          if (!vivo()) return;
+          reservas = dados;
+          carregando = false;
+          erroListener = false;
+        },
+        (err) => {
+          if (!vivo()) return;
+          console.error("reservas onSnapshot falhou:", err);
+          snackbarStore.show({
+            text: 'Erro ao receber reservas. Use "Recarregar" para tentar novamente.',
+            severity: "error",
+          });
+          erroListener = true;
+          carregando = false;
+        },
+      ),
+      subscribeEvento(
+        id,
+        (dados) => {
+          if (!vivo()) return;
+          evento = dados;
+          carregando = false;
+          erroListener = false;
+        },
+        (err) => {
+          if (!vivo()) return;
+          console.error("evento onSnapshot falhou:", err);
+          snackbarStore.show({
+            text: 'Erro ao receber dados do evento. Use "Recarregar" para tentar novamente.',
+            severity: "error",
+          });
+          erroListener = true;
+          carregando = false;
+        },
+      ),
+      subscribeProdutos(
+        id,
+        (dados) => {
+          if (!vivo()) return;
+          produtos = dados;
+        },
+        (err) => {
+          if (!vivo()) return;
+          console.error("produtos onSnapshot falhou:", err);
+          snackbarStore.show({
+            text: 'Erro ao receber produtos. Use "Recarregar" para tentar novamente.',
+            severity: "error",
+          });
+          erroListener = true;
+        },
+      ),
+    ]);
   }
 
   async function recarregar(): Promise<void> {
-    if (!evento) return;
+    if (!eventoId) return;
     carregando = true;
     try {
       await refreshToken();
-      iniciarListeners(evento.id);
+      // R1-B2: `eventoId` é lido DEPOIS do await. O seletor segue habilitado
+      // durante o refreshToken; um id capturado antes religaria o evento anterior.
+      if (!eventoId) {
+        carregando = false;
+        return;
+      }
+      ativarEvento(eventoId, { resetInteracao: false });
     } catch (e: unknown) {
       snackbarStore.show({ text: (e as Error).message, severity: "error" });
       carregando = false;
     }
+  }
+
+  // Troca de evento pelo seletor (onescolher). `false` recusa e o <select>
+  // reverte. Bloqueada durante gravação (pools ou produtos). Não há guarda de
+  // rascunho: os únicos inputs são os de "Abrir o dia", que zeram (S4).
+  function escolherEvento(id: string): boolean {
+    if (id === eventoId) return true;
+    if (salvando || produtosSalvando) return false;
+    eventoId = id;
+    estadoSelecao = "ok";
+    replaceState(`?evento=${encodeURIComponent(id)}`, {});
+    ativarEvento(id, { resetInteracao: true });
+    return true;
   }
 
   // ─── Ações ───────────────────────────────────────────────────────────────
@@ -226,12 +306,23 @@
 <section class="page">
   <PageHeader title="Cozinha" backHref="/almoco" backLabel="Almoço Fraterno">
     {#if evento}
-      <span class="evento-badge">{formatDateBR(evento.date)}</span>
       <span class="modo-badge" class:modo-badge--dia={!modoVespera}>
         {modoVespera ? "Véspera" : "Dia"}
       </span>
     {/if}
   </PageHeader>
+
+  <!-- Seletor fora do {#if carregando}: fica visível durante a carga do evento
+       novo. Linha própria, largura cheia (celular). -->
+  <div class="seletor-faixa">
+    <SeletorEvento
+      {opcoes}
+      selecionadoId={eventoId}
+      {aviso}
+      disabled={salvando || produtosSalvando}
+      onescolher={escolherEvento}
+    />
+  </div>
 
   {#if erroListener}
     <div class="banner banner-erro" role="alert">
@@ -241,14 +332,16 @@
     </div>
   {/if}
 
-  {#if carregando}
+  {#if estadoSelecao === "erro"}
+    <EmptyState icon="error" title={MSG_ERRO_EVENTOS} />
+  {:else if estadoSelecao === "sem-eventos"}
+    <EmptyState icon="skillet" title={MSG_SEM_EVENTOS} />
+  {:else if estadoSelecao === "nao-encontrado"}
+    <EmptyState icon="event_busy" title={MSG_EVENTO_NAO_ENCONTRADO} />
+  {:else if carregando}
     <LoadingFeedback variant="spinner" label="Carregando evento…" />
   {:else if !evento}
-    <EmptyState
-      icon="skillet"
-      title="Sem evento próximo"
-      description="Nenhum evento agendado para hoje ou nos próximos dias."
-    />
+    <EmptyState icon="event_busy" title={MSG_EVENTO_NAO_ENCONTRADO} />
   {:else}
     <!-- Evento existe: renderizar sub-cadeia de modos + ProdutosManager (W-A/R2).
          ProdutosManager fica fora da cadeia modoVespera/{:else} para aparecer em
@@ -365,7 +458,14 @@
     {/if}
 
     <!-- ─── Produtos (visível em véspera e dia) ──────────────────────────── -->
-    <ProdutosManager eventoId={evento.id} editable={true} {produtos} />
+    {#key eventoId}
+      <ProdutosManager
+        eventoId={evento.id}
+        editable={true}
+        {produtos}
+        bind:salvando={produtosSalvando}
+      />
+    {/key}
   {/if}
 </section>
 
@@ -378,12 +478,9 @@
   }
 
   /* ─── Cabeçalho ─────────────────────────────────────────────────────────── */
-  .evento-badge {
-    padding: 0.2rem 0.6rem;
-    background: var(--m3c-secondary-container);
-    color: var(--m3c-on-secondary-container);
-    border-radius: 1rem;
-    font: var(--m3-body-small);
+  .seletor-faixa {
+    display: flex;
+    width: 100%;
   }
   .modo-badge {
     padding: 0.2rem 0.6rem;

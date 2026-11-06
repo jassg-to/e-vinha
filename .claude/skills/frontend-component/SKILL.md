@@ -132,7 +132,7 @@ Stores `writable` em `.ts` (auth, userDoc, theme, snackbar) **não migram para `
 
 Componentes que tocam `document` / `localStorage` / `matchMedia` ficam dentro de `{#if browser}` ou são importados dinamicamente via `onMount` — `vite build` executa o módulo dos componentes em Node para gerar o shell estático.
 
-Ícones via Material Symbols CDN (não via m3-svelte's Iconify pipeline): `<span class="material-symbols-outlined">menu</span>`. Adicionar o nome do glyph ao parâmetro `text=` em [src/app.html](../../../frontend/src/app.html) — caso contrário o subsetter silenciosamente serve a caixa de placeholder.
+Ícones via Material Symbols self-hosted (Fontsource, toda ligature disponível, AD-075; não via m3-svelte's Iconify pipeline): `<span class="material-symbols-outlined">menu</span>`. Não há lista a manter.
 
 ## 8. Padrão "casca fina"
 

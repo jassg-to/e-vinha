@@ -13,9 +13,14 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/jassg-to/e-vinha/backend/internal/audit"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
-const produtosSub = "produtos"
+// ProdutosSubcollection é o nome da subcoleção produtos sob eventos/{id} —
+// exportada para o inventário de módulos do importador
+// (backend/internal/importacao/modulo.go, Architect.md §D2) enumerar por
+// constante, nunca por literal.
+const ProdutosSubcollection = "produtos"
 
 // ListProdutos retorna todos os produtos do evento, ordenados por category depois name.
 // Não exige janela de edição (somente-leitura permitida em eventos fora da janela).
@@ -23,7 +28,7 @@ func (s *Service) ListProdutos(ctx context.Context, callerRoles map[string]strin
 	if err := requireAlmoco(callerRoles); err != nil {
 		return nil, err
 	}
-	snaps, err := s.fs.Collection(collection).Doc(eventoID).Collection(produtosSub).Documents(ctx).GetAll()
+	snaps, err := s.fs.Collection(collection).Doc(eventoID).Collection(ProdutosSubcollection).Documents(ctx).GetAll()
 	if err != nil {
 		return nil, err
 	}
@@ -42,8 +47,8 @@ func (s *Service) ListProdutos(ctx context.Context, callerRoles map[string]strin
 
 // CreateProduto cria um produto sob o evento. Valida permissão e payload antes do I/O;
 // checa janela de edição e existência do evento dentro da transação. Audit atômico.
-func (s *Service) CreateProduto(ctx context.Context, actorUID string, callerRoles map[string]string, eventoID string, p CreateProdutoPayload) (*Produto, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) CreateProduto(ctx context.Context, pr pessoas.Principal, eventoID string, p CreateProdutoPayload) (*Produto, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 	if err := validateProdutoCreate(p); err != nil {
@@ -55,7 +60,7 @@ func (s *Service) CreateProduto(ctx context.Context, actorUID string, callerRole
 		Category:  p.Category,
 		Price:     *p.Price,
 		Remaining: *p.Remaining,
-		CreatedBy: actorUID,
+		CreatedBy: pr.PessoaID,
 	}
 
 	err := s.fs.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
@@ -63,11 +68,11 @@ func (s *Service) CreateProduto(ctx context.Context, actorUID string, callerRole
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 
-		ref := s.fs.Collection(collection).Doc(eventoID).Collection(produtosSub).NewDoc()
+		ref := s.fs.Collection(collection).Doc(eventoID).Collection(ProdutosSubcollection).NewDoc()
 		novo.ID = ref.ID
 		now := time.Now().UTC()
 		novo.CreatedAt = now
@@ -76,7 +81,7 @@ func (s *Service) CreateProduto(ctx context.Context, actorUID string, callerRole
 			return err
 		}
 		return tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "produto", ref.ID, fmt.Sprintf("produto criado em evento %s: %s", eventoID, novo.Name)))
+			audit.Data(pr.PessoaID, pr.Nome, "produto", ref.ID, fmt.Sprintf("produto criado em evento %s: %s", eventoID, novo.Name)))
 	})
 	if err != nil {
 		return nil, err
@@ -86,8 +91,8 @@ func (s *Service) CreateProduto(ctx context.Context, actorUID string, callerRole
 
 // UpdateProduto edita nome/preço/estoque de um produto. Valida permissão e campos
 // presentes antes do I/O; checa janela de edição dentro da transação. Audit atômico.
-func (s *Service) UpdateProduto(ctx context.Context, actorUID string, callerRoles map[string]string, eventoID, produtoID string, p UpdateProdutoPayload) (*Produto, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) UpdateProduto(ctx context.Context, pr pessoas.Principal, eventoID, produtoID string, p UpdateProdutoPayload) (*Produto, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 	if err := validateProdutoUpdate(p); err != nil {
@@ -100,11 +105,11 @@ func (s *Service) UpdateProduto(ctx context.Context, actorUID string, callerRole
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 
-		pRef := s.fs.Collection(collection).Doc(eventoID).Collection(produtosSub).Doc(produtoID)
+		pRef := s.fs.Collection(collection).Doc(eventoID).Collection(ProdutosSubcollection).Doc(produtoID)
 		pSnap, err := tx.Get(pRef)
 		if status.Code(err) == codes.NotFound {
 			return &HTTPError{Code: http.StatusNotFound, Message: "produto não encontrado"}
@@ -130,7 +135,7 @@ func (s *Service) UpdateProduto(ctx context.Context, actorUID string, callerRole
 		}
 		updated = prod
 		return tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "produto", produtoID, fmt.Sprintf("produto editado em evento %s: %s", eventoID, prod.Name)))
+			audit.Data(pr.PessoaID, pr.Nome, "produto", produtoID, fmt.Sprintf("produto editado em evento %s: %s", eventoID, prod.Name)))
 	})
 	if err != nil {
 		return nil, err
@@ -140,8 +145,8 @@ func (s *Service) UpdateProduto(ctx context.Context, actorUID string, callerRole
 
 // DeleteProduto remove um produto do evento. Checa permissão antes do I/O;
 // checa janela de edição e existência dentro da transação. Audit atômico.
-func (s *Service) DeleteProduto(ctx context.Context, actorUID string, callerRoles map[string]string, eventoID, produtoID string) (*DeleteProdutoResult, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) DeleteProduto(ctx context.Context, pr pessoas.Principal, eventoID, produtoID string) (*DeleteProdutoResult, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 
@@ -151,11 +156,11 @@ func (s *Service) DeleteProduto(ctx context.Context, actorUID string, callerRole
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 
-		pRef := s.fs.Collection(collection).Doc(eventoID).Collection(produtosSub).Doc(produtoID)
+		pRef := s.fs.Collection(collection).Doc(eventoID).Collection(ProdutosSubcollection).Doc(produtoID)
 		pSnap, err := tx.Get(pRef)
 		if status.Code(err) == codes.NotFound {
 			return &HTTPError{Code: http.StatusNotFound, Message: "produto não encontrado"}
@@ -170,7 +175,7 @@ func (s *Service) DeleteProduto(ctx context.Context, actorUID string, callerRole
 			return err
 		}
 		return tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "produto", produtoID, fmt.Sprintf("produto excluído em evento %s: %s", eventoID, nome)))
+			audit.Data(pr.PessoaID, pr.Nome, "produto", produtoID, fmt.Sprintf("produto excluído em evento %s: %s", eventoID, nome)))
 	})
 	if err != nil {
 		return nil, err
@@ -261,13 +266,31 @@ func getEventoInTx(tx *firestore.Transaction, fs *firestore.Client, eventoID str
 	return snapToEvento(snap), nil
 }
 
-// checkEditWindow retorna 409 se o evento estiver fora da janela de 90 dias.
-func checkEditWindow(ev *Evento) error {
+// checkEditWindow retorna 409 se o evento estiver fora da janela de 90 dias
+// (BR-ACL-014). Método do Service (não mais função de pacote) desde
+// specs/archive/2026-09-05-importacao-dados-reais-2026: o desvio de BR-ACL-014 precisa da
+// política instalada em s.politica. Os 12 sítios de chamada (reserva_service.go
+// ×8, produto_service.go ×3, split_service.go ×1) ficam inalterados além da
+// troca de função para método (Architect.md §D4).
+func (s *Service) checkEditWindow(ev *Evento) error {
+	// erro de infra (LoadLocation) — NUNCA suspensível (R2-F1): propaga ANTES
+	// de chegar à comparação de data, então a guarda suspensa nunca engole
+	// falha de infraestrutura. Divergência de tasks.md Passo 8b registrada
+	// aqui: o Done clause pede um teste que force editWindowFloor a errar,
+	// mas o import _ "time/tzdata" (topo de service.go) embute o zoneinfo no
+	// binário, então time.LoadLocation("America/Toronto") não tem como
+	// falhar em runtime neste processo — não há como construir esse cenário
+	// sem mudar editWindowFloor para aceitar injeção de falha, o que essa
+	// spec não pede. A garantia fica estrutural: floor/err são resolvidos e
+	// verificados ANTES de qualquer referência a s.politica nesta função, o
+	// que este teste de leitura de código confirma sem precisar forçar o erro.
 	floor, err := editWindowFloor()
 	if err != nil {
 		return err
 	}
-	if ev.Date < floor {
+	// BR-ACL-014 — suspendível pelo caminho de carga histórica. Condição
+	// PRIMEIRO, Suspensa depois: mesma forma canônica do Passo 7.
+	if ev.Date < floor && !s.politica.Suspensa("BR-ACL-014") {
 		return &HTTPError{Code: http.StatusConflict, Message: "evento fora da janela de edição de 90 dias"}
 	}
 	return nil

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/jassg-to/e-vinha/backend/internal/audit"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // UpdatePoolsPayload é o corpo de PATCH /almoco/eventos/{id}/pools.
@@ -25,8 +26,8 @@ type UpdatePoolsPayload struct {
 // UpdatePools atualiza os pools de walk-in de um evento.
 // Requer roles.almoco. Valida: pelo menos um campo informado, nenhum negativo.
 // Persiste mutação + audit na mesma transação (AD-002).
-func (s *Service) UpdatePools(ctx context.Context, actorUID string, callerRoles map[string]string, id string, p UpdatePoolsPayload) (*Evento, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) UpdatePools(ctx context.Context, pr pessoas.Principal, id string, p UpdatePoolsPayload) (*Evento, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 
@@ -68,7 +69,7 @@ func (s *Service) UpdatePools(ctx context.Context, actorUID string, callerRoles 
 		}
 		updated = ev
 		return tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "evento", id, "pools de walk-in atualizadas"))
+			audit.Data(pr.PessoaID, pr.Nome, "evento", id, "pools de walk-in atualizadas"))
 	})
 	if err != nil {
 		return nil, err

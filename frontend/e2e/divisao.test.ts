@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { seedPessoa } from "./global-setup.ts";
 
 /**
  * Smoke E2E do happy-path de divisão de reserva (feature caixa-divisao).
@@ -14,7 +15,10 @@ import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
  *
  * Pré-requisito: `just all` rodando (emulators + api + dev).
  *
- * Seed: evento + reserva (2 unidades + 1 pagamento) via REST Bearer owner.
+ * Seed: evento + Pessoa + reserva (2 unidades + 1 pagamento) via REST Bearer owner.
+ * P11: pessoaId é obrigatório — a reserva aponta para a Pessoa semeada, e os
+ * dois lados da divisão herdam esse pessoaId por padrão (dividir/+page.svelte
+ * pré-preenche os dois com o da original), sem precisar do PessoaPicker.
  * A reserva semeada tem 1 item "tradicional adulto qty=2" — isDivisible=true
  * (units=2 ≥ 2). Pagamento: dinheiro=1000 (aPagar original = 2×2500−1000=4000).
  *
@@ -32,6 +36,7 @@ import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
 const EVENTOS_BASE = `${EMULATOR_FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/eventos`;
 const SEED_EVENTO_ID = "e2e-divisao-smoke";
 const SEED_RESERVA_ID = "e2e-divisao-reserva";
+const SEED_PESSOA_ID = "e2e-pessoa-divisao";
 
 async function seedDivisao(): Promise<void> {
   const d = new Date();
@@ -66,11 +71,17 @@ async function seedDivisao(): Promise<void> {
     },
   );
 
+  // P11: toda reserva precisa de vínculo — semeia a Pessoa antes. Os dois
+  // lados da divisão herdam este pessoaId por padrão (dividir/+page.svelte
+  // pré-preenche os dois com o da original), então o teste não precisa
+  // interagir com o PessoaPicker.
+  await seedPessoa(SEED_PESSOA_ID, "Divisão E2E", "");
+
   // Reserva: 1 item "tradicional adulto qty=2" + payment dinheiro=1000
   // isDivisible=true (units=2≥2); aPagar=2×2500−1000=4000 ($40.00)
   const reservaUrl =
     `${EVENTOS_BASE}/${SEED_EVENTO_ID}/reservas/${SEED_RESERVA_ID}` +
-    `?updateMask.fieldPaths=name&updateMask.fieldPaths=contact&updateMask.fieldPaths=items` +
+    `?updateMask.fieldPaths=pessoaId&updateMask.fieldPaths=items` +
     `&updateMask.fieldPaths=productItems&updateMask.fieldPaths=extraCharge` +
     `&updateMask.fieldPaths=payments&updateMask.fieldPaths=checkedInAt` +
     `&updateMask.fieldPaths=createdAt&updateMask.fieldPaths=createdBy&updateMask.fieldPaths=updatedAt`;
@@ -82,8 +93,7 @@ async function seedDivisao(): Promise<void> {
     },
     body: JSON.stringify({
       fields: {
-        name: { stringValue: "Divisão E2E" },
-        contact: { stringValue: "" },
+        pessoaId: { stringValue: SEED_PESSOA_ID },
         items: {
           arrayValue: {
             values: [
@@ -209,7 +219,10 @@ test.describe("almoço — divisão de reserva", () => {
     const voltar = page.getByRole("link", { name: "Voltar — Caixa" });
     await expect(voltar).toBeVisible();
     await voltar.click();
-    await expect(page).toHaveURL(/\/almoco\/caixa$/, { timeout: 10000 });
+    await expect(page).toHaveURL(
+      new RegExp(`/almoco/caixa\\?evento=${SEED_EVENTO_ID}$`),
+      { timeout: 10000 },
+    );
   });
 
   test("sem de=caixa: Cancelar retorna a Reservas (bug G2-7)", async ({
@@ -292,7 +305,10 @@ test.describe("almoço — divisão de reserva", () => {
     await btnConfirmar.click();
 
     // Divisão pelo caixa (de=caixa) redireciona de volta para /almoco/caixa
-    await expect(page).toHaveURL(/\/almoco\/caixa$/, { timeout: 10000 });
+    await expect(page).toHaveURL(
+      new RegExp(`/almoco/caixa\\?evento=${SEED_EVENTO_ID}$`),
+      { timeout: 10000 },
+    );
 
     // Pós-mutação: DUAS linhas "Divisão E2E" na tabela do Caixa (original + nova)
     await expect(page.getByRole("row", { name: /Divisão E2E/ })).toHaveCount(

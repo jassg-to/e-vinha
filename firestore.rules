@@ -8,6 +8,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Pessoa — leitura para o dono do vínculo (onSnapshot encadeado do SPA,
+    // users/{uid} → pessoas/{pessoaId}, D9). Papéis vivem aqui desde a P5
+    // (D1); write: if false como todo o resto — toda mutação passa pelo
+    // backend (Admin SDK ignora rules).
+    match /pessoas/{pessoaId} {
+      allow read: if request.auth != null && request.auth.uid in resource.data.uids;
+      allow write: if false;
+    }
+
     // Audit: backend only (Admin SDK bypasses rules)
     match /audit/{docId} {
       allow read, write: if false;
@@ -17,27 +26,38 @@ service cloud.firestore {
     // walk-in, cozinha/caixa realtime). Escrita permanece negada: toda mutação passa
     // pelo backend (Admin SDK ignora rules). Mesmo predicado da regra de reservas
     // (AD-030). Irmão do bloco de reservas — regras não cascateiam (AD-031).
+    // Predicado salta users → pessoas desde a P5 (D1/R1-B1): roles não vive mais em
+    // users/{uid}; regras não cascateiam, então o predicado é repetido literal nos
+    // três blocos irmãos.
     match /eventos/{eventoId} {
       allow read: if request.auth != null
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.almoco != null;
+        && get(/databases/$(database)/documents/pessoas/$(
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.pessoaId
+           )).data.roles.almoco != null;
       allow write: if false;
     }
 
     // Reservas do Almoço — leitura para SPA com roles.almoco (onSnapshot da tabela
     // do Caixa, CXA-005). Escrita permanece negada: toda mutação passa pelo backend
     // (Admin SDK ignora rules). Primeira leitura realtime além de users/{uid} (AD-030).
+    // Predicado salta users → pessoas desde a P5 (D1/R1-B1) — ver comentário do bloco irmão.
     match /eventos/{eventoId}/reservas/{reservaId} {
       allow read: if request.auth != null
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.almoco != null;
+        && get(/databases/$(database)/documents/pessoas/$(
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.pessoaId
+           )).data.roles.almoco != null;
       allow write: if false;
     }
 
     // Produtos do Almoço — leitura para SPA com roles.almoco (onSnapshot da cozinha
     // e caixa realtime, cozinha-produtos). Escrita permanece negada: toda mutação passa
     // pelo backend (Admin SDK ignora rules). Regra-irmã: rules não cascateiam (AD-031).
+    // Predicado salta users → pessoas desde a P5 (D1/R1-B1) — ver comentário do bloco irmão.
     match /eventos/{eventoId}/produtos/{produtoId} {
       allow read: if request.auth != null
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.almoco != null;
+        && get(/databases/$(database)/documents/pessoas/$(
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.pessoaId
+           )).data.roles.almoco != null;
       allow write: if false;
     }
 

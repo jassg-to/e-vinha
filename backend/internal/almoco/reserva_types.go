@@ -1,6 +1,9 @@
 package almoco
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // ReservaItem representa um item de prato dentro de uma Reserva.
 // Divergência: categoria usa ASCII "takeout-completo" (sem acento, sem "a" final),
@@ -55,9 +58,20 @@ type EditPaymentPayload struct {
 // zeram no backend; o frontend reenvia o conjunto completo reconstruído do estado atual.
 // APagar é derivado, não persistido (RSV-009).
 type Reserva struct {
-	ID           string        `json:"id"`
-	Name         string        `json:"name"`
-	Contact      string        `json:"contact"` // sempre string; "" = sem contato; se preenchido, E.164
+	ID string `json:"id"`
+	// Name/Contact são DERIVADOS por join com pessoas/{id} — nunca persistidos
+	// no documento (P11). Preenchidos em toda resposta que carrega uma
+	// Reserva (pessoaIdentity), exatamente como Agendamento.Name/.Contact
+	// desde a P7. Um caminho de resposta que esqueça o join devolve nome
+	// vazio (defeito visível), nunca um valor antigo plausível.
+	Name string `json:"name"`
+	// Contact é string livre, derivada de pessoas/{id}.contact — telefone,
+	// username de WhatsApp ou texto livre (BR-AF-AGD-020, feature
+	// contato-whatsapp-pessoa). NÃO é E.164 garantido: essa afirmação era
+	// falsa mesmo antes desta feature (BR-AF-AGD-020 sempre permitiu
+	// não-telefone) e ficaria ostensivamente falsa com username — corrigida
+	// aqui (Analyst.md, achado 2 da Superfície de impacto).
+	Contact      string        `json:"contact"` // sempre string; "" = sem contato
 	Items        []ReservaItem `json:"items"`
 	ProductItems []ProductItem `json:"productItems"`
 	ExtraCharge  int           `json:"extraCharge"` // centavos CAD, >= 0
@@ -67,6 +81,11 @@ type Reserva struct {
 	CreatedAt    time.Time     `json:"createdAt"`
 	CreatedBy    string        `json:"createdBy"`
 	UpdatedAt    time.Time     `json:"updatedAt"`
+	// PessoaID: vínculo com o catálogo de Pessoas. Sempre não-vazio em
+	// documento novo (P11 — vínculo obrigatório na criação/divisão); mutável
+	// via PATCH de edição (P10, revoga D7), e o PATCH passa a rejeitar
+	// null/"" com 400 "pessoa é obrigatória" (P11, revoga o desvínculo).
+	PessoaID string `json:"pessoaId"`
 }
 
 // ReservaItemPayload é o item de prato no corpo do POST/PATCH de reserva.
@@ -86,9 +105,9 @@ type ProductItemPayload struct {
 
 // ReservaPayload é o corpo de POST e PATCH /almoco/eventos/{id}/reservas[/{reservaId}].
 // Full-array replace: representa o conjunto mutável completo (sem ponteiros).
+// Name/Contact SAÍRAM (P11) — identidade é derivada por join com pessoas/{id},
+// nunca mais texto livre no payload.
 type ReservaPayload struct {
-	Name         string               `json:"name"`
-	Contact      string               `json:"contact"`
 	Items        []ReservaItemPayload `json:"items"`
 	ProductItems []ProductItemPayload `json:"productItems"`
 	ExtraCharge  int                  `json:"extraCharge"`
@@ -97,6 +116,15 @@ type ReservaPayload struct {
 	// então a reserva nasce com checkedInAt = agora (RSV-016/AD-029). Só CreateReserva
 	// o respeita; UpdateReserva ignora (check-in tem endpoint próprio).
 	WalkIn bool `json:"walkIn"`
+	// PessoaID: vínculo com o catálogo de Pessoas, com semântica de três estados (AD-003).
+	// Compartilhado entre POST e PATCH, mas a tabela pós-P11 diverge do POST antigo:
+	//   - POST (CreateReserva): chave ausente/null/"" → 400 "pessoa é obrigatória" (vínculo
+	//     obrigatório na criação); "<id>" = valida + resolve cadeia (rejeita tombstone, D16) + grava.
+	//   - PATCH (UpdateReserva): chave ausente = no-op, preserva o pessoaId atual;
+	//     null/"" → 400 "pessoa é obrigatória" (P11 revoga o desvínculo que a P10 entregava);
+	//     "<id>" = valida + resolve cadeia (tombstone → canônica) + grava.
+	// json.RawMessage em vez de string para distinguir ausente de null — ver parseNullableField em reserva_service.go.
+	PessoaID json.RawMessage `json:"pessoaId"`
 }
 
 // DeleteReservaResult é a resposta de DELETE /almoco/eventos/{id}/reservas/{reservaId}.
@@ -108,13 +136,20 @@ type DeleteReservaResult struct {
 // SplitSide representa um lado (esquerda = original; direita = nova) da divisão.
 // Items/ProductItems/Payments com valor zero são aceitos no payload (a conservação fecha quando
 // tudo de um item vai ao outro lado); o service filtra entradas-zero antes de persistir (R2-B-A).
+// Name/Contact SAÍRAM (P11) — identidade é derivada por join com pessoas/{id}.
 type SplitSide struct {
-	Name         string               `json:"name"`
-	Contact      string               `json:"contact"`
 	Items        []ReservaItemPayload `json:"items"`
 	ProductItems []ProductItemPayload `json:"productItems"`
 	ExtraCharge  int                  `json:"extraCharge"` // centavos CAD, >= 0
 	Payments     []Payment            `json:"payments"`
+	// PessoaID: vínculo com o catálogo de Pessoas para este lado. Ausente/""
+	// = HERDA o pessoaId da reserva original (P11, revoga D7-split — nunca
+	// mais desvincula); "<id>" = autoritativo, valida + resolve cadeia
+	// (tombstone → canônica; D16 revogada SÓ para o split, diferente de
+	// CreateReserva que continua rejeitando). Se o valor herdado for ""
+	// (documento pré-P11), o split responde 400 "pessoa é obrigatória" para
+	// aquele lado — a herança nunca produz reserva órfã.
+	PessoaID string `json:"pessoaId"`
 }
 
 // SplitReservaPayload é o corpo de POST .../divisao.

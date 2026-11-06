@@ -1,17 +1,12 @@
 package almoco
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	mw "github.com/jassg-to/e-vinha/backend/internal/middleware"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
-
-type ctxKey string
-
-const callerRolesKey ctxKey = "callerRoles"
 
 // Handler liga o service de eventos às rotas HTTP. Camada fina: parse → service → encode.
 type Handler struct {
@@ -23,11 +18,13 @@ func NewHandler(svc *Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// Router monta as rotas de /almoco. O auth middleware é aplicado pelo caller.
+// Router monta as rotas de /almoco. O auth middleware e o InjectPrincipal são
+// aplicados pelo caller (main.go, D2). RequirePrincipal ocupa aqui o lugar
+// onde antes estava InjectCallerRoles.
 func (h *Handler) Router() chi.Router {
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(InjectCallerRoles(h.svc))
+		r.Use(pessoas.RequirePrincipal())
 		r.Get("/eventos", h.listEventos)
 		r.Post("/eventos", h.createEvento)
 		r.Patch("/eventos/{id}", h.updateEvento)
@@ -54,7 +51,8 @@ func (h *Handler) Router() chi.Router {
 
 // GET /api/v1/almoco/eventos
 func (h *Handler) listEventos(w http.ResponseWriter, r *http.Request) {
-	eventos, err := h.svc.ListEventos(r.Context(), rolesFromCtx(r.Context()))
+	pr := pessoas.PrincipalFromContext(r.Context())
+	eventos, err := h.svc.ListEventos(r.Context(), pr.Roles)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -69,8 +67,8 @@ func (h *Handler) createEvento(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "corpo inválido")
 		return
 	}
-	actorUID := mw.UIDFromContext(r.Context())
-	ev, err := h.svc.CreateEvento(r.Context(), actorUID, rolesFromCtx(r.Context()), payload)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	ev, err := h.svc.CreateEvento(r.Context(), pr, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -85,9 +83,9 @@ func (h *Handler) updateEvento(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "corpo inválido")
 		return
 	}
-	actorUID := mw.UIDFromContext(r.Context())
+	pr := pessoas.PrincipalFromContext(r.Context())
 	id := chi.URLParam(r, "id")
-	ev, err := h.svc.UpdateEvento(r.Context(), actorUID, rolesFromCtx(r.Context()), id, payload)
+	ev, err := h.svc.UpdateEvento(r.Context(), pr, id, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -102,9 +100,9 @@ func (h *Handler) updatePools(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "corpo inválido")
 		return
 	}
-	actorUID := mw.UIDFromContext(r.Context())
+	pr := pessoas.PrincipalFromContext(r.Context())
 	id := chi.URLParam(r, "id")
-	ev, err := h.svc.UpdatePools(r.Context(), actorUID, rolesFromCtx(r.Context()), id, payload)
+	ev, err := h.svc.UpdatePools(r.Context(), pr, id, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -119,9 +117,9 @@ func (h *Handler) updateFundoCaixa(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "corpo inválido")
 		return
 	}
-	actorUID := mw.UIDFromContext(r.Context())
+	pr := pessoas.PrincipalFromContext(r.Context())
 	id := chi.URLParam(r, "id")
-	ev, err := h.svc.UpdateFundoCaixa(r.Context(), actorUID, rolesFromCtx(r.Context()), id, payload)
+	ev, err := h.svc.UpdateFundoCaixa(r.Context(), pr, id, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -131,40 +129,14 @@ func (h *Handler) updateFundoCaixa(w http.ResponseWriter, r *http.Request) {
 
 // DELETE /api/v1/almoco/eventos/{id}
 func (h *Handler) deleteEvento(w http.ResponseWriter, r *http.Request) {
-	actorUID := mw.UIDFromContext(r.Context())
+	pr := pessoas.PrincipalFromContext(r.Context())
 	id := chi.URLParam(r, "id")
-	result, err := h.svc.DeleteEvento(r.Context(), actorUID, rolesFromCtx(r.Context()), id)
+	result, err := h.svc.DeleteEvento(r.Context(), pr, id)
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
-}
-
-// InjectCallerRoles carrega os roles do chamador de users/{uid} e injeta no
-// context. Deve rodar após o auth middleware. Espelha admin.InjectCallerInfo.
-func InjectCallerRoles(svc *Service) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			uid := mw.UIDFromContext(r.Context())
-			if uid != "" {
-				roles, err := svc.CallerRoles(r.Context(), uid)
-				if err == nil && roles != nil {
-					ctx := context.WithValue(r.Context(), callerRolesKey, roles)
-					r = r.WithContext(ctx)
-				}
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-func rolesFromCtx(ctx context.Context) map[string]string {
-	v, _ := ctx.Value(callerRolesKey).(map[string]string)
-	if v == nil {
-		return map[string]string{}
-	}
-	return v
 }
 
 func writeJSON(w http.ResponseWriter, code int, v interface{}) {

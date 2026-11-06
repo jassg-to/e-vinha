@@ -12,6 +12,7 @@ import (
 	"cloud.google.com/go/firestore"
 
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // seedEventoModoDia semeia um evento no modo dia: as três pools de walk-in setadas (não-nil),
@@ -81,8 +82,11 @@ func TestIntegration_WalkinPool_CreateDecrementaPool(t *testing.T) {
 
 	eventoID := seedEventoModoDia(t, client, 10, 8, 5)
 
-	_, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name: "Ana",
+	// seedPessoa grava contact="" — prova que o walk-in não exige telefone
+	// (BR-ALM-RSV-002), só a Pessoa em si (P11).
+	pessoaAna := seedPessoa(t, client, "Ana")
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaAna),
 		Items: []almoco.ReservaItemPayload{
 			{Type: "tradicional", Categoria: "adulto", Quantidade: 2}, // trad −2
 			{Type: "simples", Categoria: "infantil", Quantidade: 2},   // simp −1 (2×0.5)
@@ -115,14 +119,15 @@ func TestIntegration_WalkinPool_VesperaNoOp(t *testing.T) {
 	ctx := context.Background()
 
 	// Cria evento via service → pools são nil (véspera)
-	ev, err := svc.CreateEvento(ctx, "uid-w", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
 
-	_, err = svc.CreateReserva(ctx, "uid-w", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Bia",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
+	pessoaBia := seedPessoa(t, client, "Bia")
+	_, err = svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaBia),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva: %v", err)
@@ -146,9 +151,10 @@ func TestIntegration_WalkinPool_UpdateAddItemDecrementa(t *testing.T) {
 	eventoID := seedEventoModoDia(t, client, 10, 10, 10)
 
 	// Cria com 1 adulto tradicional (trad −1)
-	rsv, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name:  "Carla",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	pessoaCarla := seedPessoa(t, client, "Carla")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaCarla),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva: %v", err)
@@ -159,9 +165,8 @@ func TestIntegration_WalkinPool_UpdateAddItemDecrementa(t *testing.T) {
 		t.Fatalf("pré-update trad: esperava 9, veio %v", trad)
 	}
 
-	// Edita: adiciona 1 adulto tradicional → delta = +1 → trad −1 mais
-	_, err = svc.UpdateReserva(ctx, "uid-w", roles(), eventoID, rsv.ID, almoco.ReservaPayload{
-		Name:  "Carla",
+	// Edita: adiciona 1 adulto tradicional → delta = +1 → trad −1 mais (pessoaId ausente = no-op)
+	_, err = svc.UpdateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, rsv.ID, almoco.ReservaPayload{
 		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
 	})
 	if err != nil {
@@ -186,17 +191,17 @@ func TestIntegration_WalkinPool_UpdateRemoveItemIncrementa(t *testing.T) {
 	eventoID := seedEventoModoDia(t, client, 5, 5, 5)
 
 	// Cria com 2 adultos tradicionais (trad −2 → 3)
-	rsv, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name:  "Dani",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
+	pessoaDani := seedPessoa(t, client, "Dani")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaDani),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva: %v", err)
 	}
 
-	// Edita: 1 adulto tradicional → remove 1 → trad +1 → 4
-	_, err = svc.UpdateReserva(ctx, "uid-w", roles(), eventoID, rsv.ID, almoco.ReservaPayload{
-		Name:  "Dani",
+	// Edita: 1 adulto tradicional → remove 1 → trad +1 → 4 (pessoaId ausente = no-op)
+	_, err = svc.UpdateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, rsv.ID, almoco.ReservaPayload{
 		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	if err != nil {
@@ -221,17 +226,17 @@ func TestIntegration_WalkinPool_UpdateTrocaTipoMoveDuasPools(t *testing.T) {
 	eventoID := seedEventoModoDia(t, client, 10, 10, 10)
 
 	// Cria: 1 adulto tradicional (trad −1 → 9)
-	rsv, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name:  "Eva",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	pessoaEva := seedPessoa(t, client, "Eva")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaEva),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva: %v", err)
 	}
 
-	// Edita: troca para 1 adulto vegana → trad +1 (→10), veg −1 (→9)
-	_, err = svc.UpdateReserva(ctx, "uid-w", roles(), eventoID, rsv.ID, almoco.ReservaPayload{
-		Name:  "Eva",
+	// Edita: troca para 1 adulto vegana → trad +1 (→10), veg −1 (→9). pessoaId ausente = no-op.
+	_, err = svc.UpdateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, rsv.ID, almoco.ReservaPayload{
 		Items: []almoco.ReservaItemPayload{{Type: "vegana", Categoria: "adulto", Quantidade: 1}},
 	})
 	if err != nil {
@@ -259,8 +264,9 @@ func TestIntegration_WalkinPool_DeleteRestauraPool(t *testing.T) {
 	eventoID := seedEventoModoDia(t, client, 10, 10, 10)
 
 	// Cria: 2 adultos tradicional + 1 infantil vegana
-	rsv, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name: "Fabi",
+	pessoaFabi := seedPessoa(t, client, "Fabi")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaFabi),
 		Items: []almoco.ReservaItemPayload{
 			{Type: "tradicional", Categoria: "adulto", Quantidade: 2}, // trad −2 → 8
 			{Type: "vegana", Categoria: "infantil", Quantidade: 1},    // veg −0.5 → 9.5
@@ -271,7 +277,7 @@ func TestIntegration_WalkinPool_DeleteRestauraPool(t *testing.T) {
 	}
 
 	// Cancela → trad +2 → 10, veg +0.5 → 10
-	_, err = svc.DeleteReserva(ctx, "uid-w", roles(), eventoID, rsv.ID)
+	_, err = svc.DeleteReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, rsv.ID)
 	if err != nil {
 		t.Fatalf("DeleteReserva: %v", err)
 	}
@@ -296,8 +302,9 @@ func TestIntegration_WalkinPool_TakeoutOnlyNaoMexe(t *testing.T) {
 
 	eventoID := seedEventoModoDia(t, client, 5, 5, 5)
 
-	_, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name: "Gabi",
+	pessoaGabi := seedPessoa(t, client, "Gabi")
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaGabi),
 		Items: []almoco.ReservaItemPayload{
 			{Type: "tradicional", Categoria: "pote", Quantidade: 3},
 			{Type: "vegana", Categoria: "takeout-completo", Quantidade: 1},
@@ -330,8 +337,9 @@ func TestIntegration_WalkinPool_NegativoPersisteOverbooking(t *testing.T) {
 
 	eventoID := seedEventoModoDia(t, client, 0, 0, 0)
 
-	_, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name: "Helo",
+	pessoaHelo := seedPessoa(t, client, "Helo")
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaHelo),
 		Items: []almoco.ReservaItemPayload{
 			{Type: "tradicional", Categoria: "adulto", Quantidade: 2}, // trad 0 −2 → −2
 		},
@@ -357,9 +365,10 @@ func TestIntegration_WalkinPool_AuditNaMesmaTx(t *testing.T) {
 
 	eventoID := seedEventoModoDia(t, client, 10, 10, 10)
 
-	_, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name:  "Isa",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	pessoaIsa := seedPessoa(t, client, "Isa")
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaIsa),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva: %v", err)
@@ -392,9 +401,10 @@ func TestIntegration_WalkinPool_SplitConservaPool(t *testing.T) {
 	eventoID := seedEventoModoDia(t, client, 10, 10, 10)
 
 	// Cria reserva com 2 adultos tradicional (trad −2 → 8)
-	rsv, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name:  "Julia",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
+	pessoaJulia := seedPessoa(t, client, "Julia")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaJulia),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva: %v", err)
@@ -404,15 +414,14 @@ func TestIntegration_WalkinPool_SplitConservaPool(t *testing.T) {
 		t.Fatalf("pré-split trad: esperava 8, veio %v", trad)
 	}
 
-	// SplitReserva: 1 adulto cada lado — conservativo, pool não muda
-	_, err = svc.SplitReserva(ctx, "uid-w", roles(), eventoID, rsv.ID, almoco.SplitReservaPayload{
+	// SplitReserva: 1 adulto cada lado — conservativo, pool não muda.
+	// PessoaID ausente nos dois lados: herdam o da original (P11).
+	_, err = svc.SplitReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, rsv.ID, almoco.SplitReservaPayload{
 		Left: almoco.SplitSide{
-			Name:     "Julia Esquerda",
 			Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 			Payments: []almoco.Payment{},
 		},
 		Right: almoco.SplitSide{
-			Name:     "Julia Direita",
 			Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 			Payments: []almoco.Payment{},
 		},
@@ -443,10 +452,11 @@ func TestIntegration_WalkinPool_ForceCapacidadeEsgotadaMovePool(t *testing.T) {
 	// evidenciar que a pool vai a negativo sob o override.
 	eventoID := seedEventoModoDiaCap(t, client, 1, 5, 5, 0, 10)
 
-	_, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name:  "Karla",
-		Force: true,
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
+	pessoaKarla := seedPessoa(t, client, "Karla")
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaKarla),
+		Force:    true,
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva com force: %v", err)
@@ -472,9 +482,10 @@ func TestIntegration_WalkinPool_CapacidadeBarraPoolInalterada(t *testing.T) {
 	// meatRemaining=0, pool trad=5; sem force a criação de 2 adultos tradicional dá 409.
 	eventoID := seedEventoModoDiaCap(t, client, 5, 5, 5, 0, 10)
 
-	_, err := svc.CreateReserva(ctx, "uid-w", roles(), eventoID, almoco.ReservaPayload{
-		Name:  "Lia",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
+	pessoaLia := seedPessoa(t, client, "Lia")
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-w", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaLia),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
 	})
 	expectHTTPError(t, err, 409)
 

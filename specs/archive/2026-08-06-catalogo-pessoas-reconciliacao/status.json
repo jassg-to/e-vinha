@@ -1,0 +1,9 @@
+{
+  "feature": "catalogo-pessoas-reconciliacao",
+  "status": "complete",
+  "current_step": 41,
+  "total_steps": 41,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41],
+  "errors": [],
+  "notes": "Fases 1-4 completas (40 steps). Fase 5 (sdd-avaliador) rodada em 2026-08-06 com sensores próprios: emuladores subidos, backend go vet + go test -p 1 ./... verde com ZERO skips (L-011 verificado explicitamente), frontend lint/check/build limpos + 472 vitest, e suíte e2e completa re-rodada ao vivo (86/86) em vez de herdada das notas do coder. Veredito PARTIAL PASS: 6 de 7 critérios ✅, EDGE CASES ⚠️ com um achado único. Achado 1 (medição do resíduo em reconcileSweep engolia erro de query e reportava zero — contrariando 'o resíduo é medido, não deduzido' e 'erro não vira silêncio' do Analyst) CORRIGIDO no Step 41: extraído medirResiduo() que loga a falha, mesmo padrão da falha de rodada já existente; contrato de wire (MergeResult.Residuo Referencias) intacto, com a limitação residual documentada no comentário da função. Convergência independente: o achado foi marcado na leitura direta do código e reencontrado pelo avaliador de contexto fresco. Spec arquivada em 2026-08-06. Nada pendente."
+}

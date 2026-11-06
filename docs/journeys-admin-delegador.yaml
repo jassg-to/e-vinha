@@ -9,6 +9,7 @@ arquivos_lidos:
   - docs/business-rules/atendimento-fraterno/agendamentos.md
   - docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
   - docs/business-rules/atendimento-fraterno/servicos-mensais.md
+  - docs/business-rules/membros.md
 
 resumo_persona: >-
   Responsável pela gestão de acesso ao sistema. Admin (role = "admin") tem controle
@@ -29,7 +30,7 @@ resumo_regras:
   - "Remover todos os papéis de roles equivale a desativar o usuário — não existe campo disabled separado (BR-ACL-004)"
 
 houve_lacunas_bloqueantes: false
-total_jornadas: 21
+total_jornadas: 23
 
 jornadas:
   - id: J01
@@ -121,6 +122,14 @@ jornadas:
       - Usuário com role = "admin" ou role = "delegador" acessando o painel admin
     pos_condicoes:
       - Lista de usuários exibida; filtro Aguardando aprovação mostra somente roles = {} e role = "trabalhador"
+      # realtime-painel-admin: a lista deixou de ser só "carregada uma vez" —
+      # contas novas aparecem sozinhas, com realce breve, sem recarregar a
+      # página (canal SSE do backend, AD-065). Mudanças de papel ou de nome
+      # feitas por outro admin/delegador NÃO empurram na hora (fora do
+      # gatilho de `users`, stretch parcial D8) — aparecem em até ~4 min, na
+      # próxima rotação da conexão, ou antes se qualquer conta nova/vínculo
+      # disparar um recálculo.
+      - Conta nova aparece sozinha na lista, com realce breve, sem recarregar a página; mudança de papel/nome feita por terceiros aparece em até ~4 min
     regras_de_negocio_aplicadas:
       - regra: "BR-ACL-009 — Admin pode visualizar todos os usuários registrados"
         arquivo_origem: docs/business-rules/controle-de-acesso.md
@@ -144,11 +153,11 @@ jornadas:
       - Admin (ou Delegador com roles.almoco) está no painel admin
       - Voluntário com roles = {} aguardando aprovação
     pos_condicoes:
-      - roles.almoco = membro atribuído ao voluntário; SPA do voluntário navega automaticamente para o nav hub
+      - roles.almoco = voluntario atribuído ao voluntário; SPA do voluntário navega automaticamente para o nav hub
     regras_de_negocio_aplicadas:
       - regra: "BR-ACL-009 — Admin pode atribuir qualquer papel em roles a qualquer usuário"
         arquivo_origem: docs/business-rules/controle-de-acesso.md
-      - regra: "BR-ACL-005 — roles.almoco = membro concede acesso completo ao módulo Almoço"
+      - regra: "BR-ACL-005 — roles.almoco = voluntario concede acesso completo ao módulo Almoço"
         arquivo_origem: docs/business-rules/controle-de-acesso.md
     etapas:
       - passo: 1
@@ -156,8 +165,8 @@ jornadas:
         expectativa: Painel de edição de papéis do usuário abre
         feature_necessaria: Ação de edição de papéis por usuário no painel admin
       - passo: 2
-        acao_do_usuario: Ativa o módulo Almoço (membro) e salva
-        expectativa: roles.almoco = membro salvo; SPA do voluntário detecta via onSnapshot e navega para o nav hub automaticamente
+        acao_do_usuario: Ativa o módulo Almoço (voluntario) e salva
+        expectativa: roles.almoco = voluntario salvo; SPA do voluntário detecta via onSnapshot e navega para o nav hub automaticamente
         feature_necessaria: API de atribuição de papel com propagação via Firestore onSnapshot
 
   - id: J07
@@ -176,8 +185,8 @@ jornadas:
     etapas:
       - passo: 1
         acao_do_usuario: Abre o painel de edição de papéis do voluntário
-        expectativa: Opções de membro e atendente exibidas para o módulo Atendimento
-        feature_necessaria: Seletor de nível de papel (membro / atendente) para o módulo Atendimento Fraterno
+        expectativa: Opções de voluntario e atendente exibidas para o módulo Atendimento
+        feature_necessaria: Seletor de nível de papel (voluntario / atendente) para o módulo Atendimento Fraterno
       - passo: 2
         acao_do_usuario: Seleciona atendente e salva
         expectativa: roles.atendimento = atendente salvo; funcionalidades de atendente desbloqueadas para o voluntário
@@ -298,11 +307,11 @@ jornadas:
     pre_condicoes:
       - Admin logado sem o módulo desejado em roles
     pos_condicoes:
-      - roles atualizado com o módulo; Admin passa a operar como membro do módulo também
+      - roles atualizado com o módulo; Admin passa a operar como voluntário do módulo também
     regras_de_negocio_aplicadas:
       - regra: "BR-ACL-009 — Admin pode atribuir módulos a si mesmo sem depender de outro Admin"
         arquivo_origem: docs/business-rules/controle-de-acesso.md
-      - regra: "BR-ACL-002 — Admin com roles.almoco também opera como membro do Almoço"
+      - regra: "BR-ACL-002 — Admin com roles.almoco também opera como voluntário do Almoço"
         arquivo_origem: docs/business-rules/controle-de-acesso.md
     etapas:
       - passo: 1
@@ -318,7 +327,7 @@ jornadas:
       - Delegador com roles.almoco (por exemplo) logado no painel admin
       - Voluntário com roles = {} aguardando aprovação
     pos_condicoes:
-      - roles.almoco = membro atribuído ao voluntário; SPA do voluntário navega para o nav hub
+      - roles.almoco = voluntario atribuído ao voluntário; SPA do voluntário navega para o nav hub
     regras_de_negocio_aplicadas:
       - regra: "BR-ACL-011 — Delegador pode atribuir módulos que ele mesmo possui em roles"
         arquivo_origem: docs/business-rules/controle-de-acesso.md
@@ -328,8 +337,8 @@ jornadas:
         expectativa: Painel admin acessível para Delegador com escopo restrito aos seus módulos
         feature_necessaria: Painel admin acessível para Delegadores com UI mostrando somente módulos atribuíveis
       - passo: 2
-        acao_do_usuario: Atribui o módulo Almoço (membro) ao voluntário e salva
-        expectativa: roles.almoco = membro salvo; voluntário recebe acesso; Delegador não pode atribuir módulos além do seu escopo
+        acao_do_usuario: Atribui o módulo Almoço (voluntario) ao voluntário e salva
+        expectativa: roles.almoco = voluntario salvo; voluntário recebe acesso; Delegador não pode atribuir módulos além do seu escopo
         feature_necessaria: Atribuição de papel por Delegador restrita a módulos que ele possui
 
   - id: J16
@@ -350,12 +359,12 @@ jornadas:
         feature_necessaria: Restrição de UI e API para Delegador a somente seus módulos
 
   - id: J17
-    nome: Delegador promove membro a atendente (sendo ele mesmo atendente)
-    job_to_be_done: Elevar papel de voluntário de membro para atendente dentro do módulo Atendimento
+    nome: Delegador promove voluntário a atendente (sendo ele mesmo atendente)
+    job_to_be_done: Elevar papel de voluntário de "voluntario" para atendente dentro do módulo Atendimento
     tipo: happy_path
     pre_condicoes:
       - Delegador com roles.atendimento = atendente
-      - Voluntário alvo com roles.atendimento = membro
+      - Voluntário alvo com roles.atendimento = voluntario
     pos_condicoes:
       - roles.atendimento = atendente para o voluntário; funcionalidades exclusivas desbloqueadas
     regras_de_negocio_aplicadas:
@@ -363,7 +372,7 @@ jornadas:
         arquivo_origem: docs/business-rules/controle-de-acesso.md
     etapas:
       - passo: 1
-        acao_do_usuario: Altera o papel do voluntário de membro para atendente no módulo Atendimento
+        acao_do_usuario: Altera o papel do voluntário de "voluntario" para atendente no módulo Atendimento
         expectativa: Alteração aceita pela API pois o Delegador possui o papel atendente
         feature_necessaria: API de promoção de papel com validação de escopo do Delegador
 
@@ -403,10 +412,10 @@ jornadas:
 
   - id: J20
     nome: Delegador auto-promove seu próprio papel dentro de módulo que possui
-    job_to_be_done: Promover o próprio papel de membro para atendente sem precisar de outro Admin
+    job_to_be_done: Promover o próprio papel de "voluntario" para atendente sem precisar de outro Admin
     tipo: happy_path
     pre_condicoes:
-      - Delegador com roles.atendimento = membro e role = "delegador"
+      - Delegador com roles.atendimento = voluntario e role = "delegador"
     pos_condicoes:
       - roles.atendimento = atendente para o próprio Delegador
     regras_de_negocio_aplicadas:
@@ -414,7 +423,7 @@ jornadas:
         arquivo_origem: docs/business-rules/controle-de-acesso.md
     etapas:
       - passo: 1
-        acao_do_usuario: Acessa o próprio perfil no painel admin e eleva o papel de membro para atendente
+        acao_do_usuario: Acessa o próprio perfil no painel admin e eleva o papel de "voluntario" para atendente
         expectativa: API aceita a auto-promoção pois o Delegador já possui o módulo Atendimento
         feature_necessaria: Auto-edição de papel dentro do escopo do Delegador no painel admin
 
@@ -435,6 +444,64 @@ jornadas:
         expectativa: Tabela ou lista com usuários mostrando nome, e-mail, data de cadastro, role e roles de forma compacta e legível
         feature_necessaria: Painel admin com exibição compacta de todos os papéis por usuário
 
+  - id: J22
+    nome: Mesclar duas Pessoas duplicadas no catálogo
+    job_to_be_done: Resolver uma duplicata já identificada no catálogo de Pessoas, unindo o histórico em um só registro
+    tipo: happy_path
+    pre_condicoes:
+      - Ator com roles.gestao (admin ou delegador) está em /admin/pessoas
+      - Duas Pessoa's duplicadas já identificadas pelo operador
+    pos_condicoes:
+      - Pessoa duplicate vira tombstone (mergedInto/mergedAt); todas as referências (Reserva, Agendamento, Membro) re-apontadas para a target
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-019 — roles.gestao (qualquer valor) para preview/merge; roles.membros == secretario adicional quando consolida Membro"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+      - regra: "BR-MBR-001 — consolidação de Membro preserva o 1:1 Pessoa↔Membro em vez de rejeitar"
+        arquivo_origem: docs/business-rules/membros.md
+      - regra: "BR-MBR-008 — consolidar Membro exige roles.membros == secretario, mesmo requisito do módulo Membros"
+        arquivo_origem: docs/business-rules/membros.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Busca e seleciona as duas Pessoas (sobrevivente e duplicata) via autocomplete do catálogo
+        expectativa: PessoaPicker em modo seleção pura (sem opção de criar); botão Comparar habilita quando os dois IDs são diferentes
+        feature_necessaria: Tela /admin/pessoas com dois PessoaPicker (allowCreate=false) e troca de lados
+      - passo: 2
+        acao_do_usuario: Confirma a comparação
+        expectativa: Tela mostra nome/telefone dos dois lados, contagem de referências a re-apontar e, se ambos têm Membro, aviso de consolidação
+        feature_necessaria: GET /pessoas/merge/preview com resolução de tombstone e contagem de referências
+      - passo: 3
+        acao_do_usuario: Escolhe, campo a campo, qual valor de Nome/Telefone (e Endereço/Autoriza imagem quando consolida Membro) sobrevive
+        expectativa: Seletor de origem (sobrevivente vs. duplicata) por campo — nunca edição livre
+        feature_necessaria: Seletor de origem (Origem "target"|"duplicate") por campo na tela de comparação
+      - passo: 4
+        acao_do_usuario: Confirma a mesclagem
+        expectativa: POST /pessoas/merge mescla numa transaction atômica; tela mostra contagem de referências re-apontadas e, se algum ID era tombstone, qual registro foi efetivamente usado
+        feature_necessaria: POST /pessoas/merge com tombstone, re-apontamento e audit na mesma transaction
+
+  - id: J23
+    nome: Ator só-gestao é bloqueado ao tentar mesclar duas Pessoas com Membro vinculado
+    job_to_be_done: Tentar mesclar duas duplicatas cujos registros de Membro precisariam ser consolidados, sem ter papel de secretario
+    tipo: edge_case
+    pre_condicoes:
+      - Ator com roles.gestao mas SEM roles.membros == secretario está em /admin/pessoas
+      - As duas Pessoas selecionadas têm Membro vinculado
+    pos_condicoes:
+      - Mesclagem inteira bloqueada; nenhuma escrita, nem parcial; endereço dos Membros nunca aparece na tela
+    regras_de_negocio_aplicadas:
+      - regra: "BR-ACL-019 — POST /pessoas/merge exige roles.membros == secretario quando ambas as pessoas têm Membro"
+        arquivo_origem: docs/business-rules/controle-de-acesso.md
+      - regra: "BR-MBR-009 — filtro de campos restritos por papel vale em qualquer endpoint que exponha Membro, não só do módulo Membros"
+        arquivo_origem: docs/business-rules/membros.md
+    etapas:
+      - passo: 1
+        acao_do_usuario: Confirma a comparação das duas Pessoas
+        expectativa: Tela já mostra, ANTES de qualquer escolha de campo, que a mesclagem consolidaria dois Membros e que falta o papel de secretario — com o motivo explícito em pt-BR; botão Confirmar mesclagem fica indisponível
+        feature_necessaria: MergePreview.podeConcluir/motivoBloqueio exibido na comparação; endereco omitido para quem não é secretario
+      - passo: 2
+        acao_do_usuario: (defesa em profundidade) Envia a confirmação mesmo assim, via chamada direta à API
+        expectativa: POST /pessoas/merge retorna 403 com a mesma mensagem; nenhuma Pessoa vira tombstone, nenhum Membro é tocado
+        feature_necessaria: Gate roles.membros == secretario dentro da transaction, antes de qualquer escrita (D15)
+
 features_necessarias_consolidadas:
   - nome: Painel admin com lista de usuários e papéis
     descricao_funcional: >-
@@ -447,7 +514,7 @@ features_necessarias_consolidadas:
   - nome: Editor de papéis por usuário com controles condicionais por tipo de operador
     descricao_funcional: >-
       Painel de edição de um usuário com toggles para roles.almoco, roles.atendimento
-      (membro/atendente) e seletor de nível de permissão (trabalhador/delegador/admin).
+      (voluntario/atendente) e seletor de nível de permissão (trabalhador/delegador/admin).
       Controles de nível de permissão visíveis somente para Admins; módulos exibidos
       conforme escopo do Delegador.
     jornadas_afetadas: [J06, J07, J08, J09, J10, J12, J13, J14, J15, J16, J17, J18, J20]

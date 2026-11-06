@@ -1,12 +1,12 @@
 # Critic Review: Almoço Fraterno — Ciclo de vida do Evento
 
 > Fase 3 — Stress-test do plano. Aprovado antes de codar.
-> Duas rodadas de harden + Round 3 = passe independente de `/sdd-critic` (2026-05-29).
+> Duas rodadas de harden + Round 3 = passe independente de `/sdd-critico` (2026-05-29).
 > Round 1 = autocrítica. Round 2 = fresh-eyes adversarial. Round 3 = re-verificação independente contra o código real.
 
 ## Round 3 (independent critic) — findings
 
-Passe adversarial independente invocado via `/sdd-critic`. Reverificou todos os fatos load-bearing contra o código real (Dockerfile, call sites de `auditData`, assert de integração, guard de layout, shapes de `api.ts`/`types.ts`, CORS, query-in-transaction) — **todos conferem**. Nenhum blocker novo. Itens abaixo são completude/lembretes que as duas rodadas de harden não listaram explicitamente.
+Passe adversarial independente invocado via `/sdd-critico`. Reverificou todos os fatos load-bearing contra o código real (Dockerfile, call sites de `auditData`, assert de integração, guard de layout, shapes de `api.ts`/`types.ts`, CORS, query-in-transaction) — **todos conferem**. Nenhum blocker novo. Itens abaixo são completude/lembretes que as duas rodadas de harden não listaram explicitamente.
 
 ### Round 3 — fatos confirmados (load-bearing)
 
@@ -92,4 +92,4 @@ Stress-test pelas lentes do critic, com foco nos 7 pontos de prioridade do harde
 
 ## Veredito
 
-**Aprovado.** Plano sólido, ancorado no código real. Round 1: 2 blockers + 4 warnings. Round 2: 1 blocker. Todas aplicadas. Round 3 (independent critic, 2026-05-29): **0 blockers novos** — todos os fatos load-bearing reverificados contra o código real conferem. 1 warning de completude (🟡 R3-W1, sem `Delta.md` — não-bloqueante, coberto pela tabela "Arquivos a modificar" do Architect) + 5 notes (🟢 R3-N1..N5, lembretes pro coder). Pronto para `sdd-coder`.
+**Aprovado.** Plano sólido, ancorado no código real. Round 1: 2 blockers + 4 warnings. Round 2: 1 blocker. Todas aplicadas. Round 3 (independent critic, 2026-05-29): **0 blockers novos** — todos os fatos load-bearing reverificados contra o código real conferem. 1 warning de completude (🟡 R3-W1, sem `Delta.md` — não-bloqueante, coberto pela tabela "Arquivos a modificar" do Architect) + 5 notes (🟢 R3-N1..N5, lembretes pro coder). Pronto para `sdd-codificador`.

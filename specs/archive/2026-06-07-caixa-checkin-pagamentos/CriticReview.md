@@ -65,4 +65,4 @@ frontend invisíveis ao toolchain estático.
 de Round 2 rejeitado por análise incorreta do SDK (documentado). O spec ancora-se no padrão
 `handler→service→types` de `reserva_*`, reusa `reservaData`/`snapToReserva`/`getEventoInTx`/
 `requireAlmoco` (todos verificados existirem com as signatures esperadas), e respeita
-AD-002 (mutação+audit no mesmo `RunTransaction`). Pronto para `sdd-coder`.
+AD-002 (mutação+audit no mesmo `RunTransaction`). Pronto para `sdd-codificador`.

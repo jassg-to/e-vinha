@@ -16,16 +16,19 @@
  * Toda escrita passa pelo backend (Admin SDK ignora rules).
  */
 
-import { collection, getDocs, onSnapshot } from "firebase/firestore";
+import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "$lib/firebase";
 import { toIso, toIsoOrNull } from "$lib/firestoreTime";
 import type { Reserva } from "$lib/types";
 
 /**
- * RawReserva = Reserva sem aPagar (que é derivado, não persistido — RSV-009).
- * aPagar é adicionado pela página via computeAPagarReserva.
+ * RawReserva = Reserva sem aPagar (derivado, não persistido — RSV-009) NEM
+ * name/contact (P11 — deixaram de ser persistidos no documento; são
+ * derivados por join com pessoas/{id}, resolvidos por HTTP separadamente —
+ * ver $lib/identidadeReservas.ts). aPagar é adicionado pela página via
+ * computeAPagarReserva; name/contact via aplicarIdentidade.
  */
-export type RawReserva = Omit<Reserva, "aPagar">;
+export type RawReserva = Omit<Reserva, "aPagar" | "name" | "contact">;
 
 /**
  * subscribeReservas inicia um onSnapshot sobre a subcoleção
@@ -68,29 +71,6 @@ export function subscribeReservas(
   return unsubscribe;
 }
 
-/**
- * fetchReservasOnce faz uma leitura única (carga única, não realtime) da
- * subcoleção `eventos/{eventoId}/reservas` e devolve os docs normalizados.
- *
- * Usado pela folha de preparo de takeout — artefato de impressão de início de
- * dia (instantâneo, não `onSnapshot`). O botão "Atualizar" da folha re-chama.
- * Reusa a mesma normalização de boundary do listener (normalizeReserva).
- *
- * Leitura autorizada pela regra de `eventos/{id}/reservas` (AD-030).
- *
- * @param eventoId  - ID do evento cujas reservas serão lidas
- * @returns         array de reservas normalizadas (sem aPagar — RSV-009)
- */
-export async function fetchReservasOnce(
-  eventoId: string,
-): Promise<RawReserva[]> {
-  const ref = collection(db, "eventos", eventoId, "reservas");
-  const snap = await getDocs(ref);
-  return snap.docs.map((docSnap) =>
-    normalizeReserva(docSnap.id, docSnap.data() as Record<string, unknown>),
-  );
-}
-
 // ─── Normalização interna ─────────────────────────────────────────────────────
 
 function normalizeReserva(
@@ -100,9 +80,9 @@ function normalizeReserva(
   return {
     // Injeta id do doc.id — doc data não contém o id (W1/CriticReview).
     // Necessário para api.checkIn(eventoId, reservaId) e api.registerPayment.
+    // name/contact NÃO são lidos aqui (P11) — o documento deixou de
+    // persistir os dois; quem preenche é aplicarIdentidade ($lib/identidadeReservas).
     id: docId,
-    name: String(data.name ?? ""),
-    contact: String(data.contact ?? ""),
     items: normalizeItems(data.items),
     productItems: normalizeProductItems(data.productItems),
     extraCharge: Number(data.extraCharge ?? 0),
@@ -112,6 +92,7 @@ function normalizeReserva(
     createdAt: toIso(data.createdAt),
     createdBy: String(data.createdBy ?? ""),
     updatedAt: toIso(data.updatedAt),
+    pessoaId: String(data.pessoaId ?? ""),
   };
 }
 

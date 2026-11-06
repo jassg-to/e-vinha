@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // Integration tests para UpdatePools. Exigem emulador Firestore em localhost:8080;
@@ -19,7 +20,7 @@ func TestIntegration_UpdatePools_OpenDay_NullToValue(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
@@ -29,7 +30,7 @@ func TestIntegration_UpdatePools_OpenDay_NullToValue(t *testing.T) {
 	}
 
 	// Abre o dia: seta os 3 pools → modo dia.
-	updated, err := svc.UpdatePools(ctx, "uid-1", roles(), ev.ID, almoco.UpdatePoolsPayload{
+	updated, err := svc.UpdatePools(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.UpdatePoolsPayload{
 		TradicionalWalkinRemaining: floatPtr(30),
 		SimplesWalkinRemaining:     floatPtr(20),
 		VeganWalkinRemaining:       floatPtr(10),
@@ -56,12 +57,12 @@ func TestIntegration_UpdatePools_EditOneIsolated(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
 	// Abre o dia com valores iniciais.
-	ev, err = svc.UpdatePools(ctx, "uid-1", roles(), ev.ID, almoco.UpdatePoolsPayload{
+	ev, err = svc.UpdatePools(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.UpdatePoolsPayload{
 		TradicionalWalkinRemaining: floatPtr(30),
 		SimplesWalkinRemaining:     floatPtr(20),
 		VeganWalkinRemaining:       floatPtr(10),
@@ -71,7 +72,7 @@ func TestIntegration_UpdatePools_EditOneIsolated(t *testing.T) {
 	}
 
 	// Edita apenas tradicional → simples e vegan permanecem.
-	updated, err := svc.UpdatePools(ctx, "uid-1", roles(), ev.ID, almoco.UpdatePoolsPayload{
+	updated, err := svc.UpdatePools(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.UpdatePoolsPayload{
 		TradicionalWalkinRemaining: floatPtr(25),
 	})
 	if err != nil {
@@ -96,11 +97,11 @@ func TestIntegration_UpdatePools_ZeroIsValid(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
-	updated, err := svc.UpdatePools(ctx, "uid-1", roles(), ev.ID, almoco.UpdatePoolsPayload{
+	updated, err := svc.UpdatePools(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.UpdatePoolsPayload{
 		TradicionalWalkinRemaining: floatPtr(0),
 	})
 	if err != nil {
@@ -119,7 +120,7 @@ func TestIntegration_UpdatePools_NonExistentEvento_Returns404(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	_, err := svc.UpdatePools(ctx, "uid-1", roles(), "nao-existe", almoco.UpdatePoolsPayload{
+	_, err := svc.UpdatePools(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, "nao-existe", almoco.UpdatePoolsPayload{
 		TradicionalWalkinRemaining: floatPtr(10),
 	})
 	expectHTTPError(t, err, 404)
@@ -133,14 +134,14 @@ func TestIntegration_UpdatePools_AuditInSameTx(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
 	// Limpa audit criado pelo CreateEvento para contar só o do UpdatePools.
 	clearCollection(t, client, "audit")
 
-	_, err = svc.UpdatePools(ctx, "uid-1", roles(), ev.ID, almoco.UpdatePoolsPayload{
+	_, err = svc.UpdatePools(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.UpdatePoolsPayload{
 		TradicionalWalkinRemaining: floatPtr(5),
 	})
 	if err != nil {
@@ -166,11 +167,11 @@ func TestIntegration_UpdatePools_UpdateEventoPreservesPool(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
-	ev, err = svc.UpdatePools(ctx, "uid-1", roles(), ev.ID, almoco.UpdatePoolsPayload{
+	ev, err = svc.UpdatePools(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.UpdatePoolsPayload{
 		TradicionalWalkinRemaining: floatPtr(15),
 		SimplesWalkinRemaining:     floatPtr(10),
 		VeganWalkinRemaining:       floatPtr(5),
@@ -180,7 +181,7 @@ func TestIntegration_UpdatePools_UpdateEventoPreservesPool(t *testing.T) {
 	}
 
 	// Edita preço via UpdateEvento — pools devem permanecer.
-	updated, err := svc.UpdateEvento(ctx, "uid-1", roles(), ev.ID,
+	updated, err := svc.UpdateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID,
 		almoco.UpdateEventoPayload{PrecoAdulto: intPtr(3000)})
 	if err != nil {
 		t.Fatalf("UpdateEvento: %v", err)

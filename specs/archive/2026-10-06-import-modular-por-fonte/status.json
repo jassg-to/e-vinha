@@ -1,0 +1,57 @@
+{
+  "feature": "import-modular-por-fonte",
+  "status": "archived",
+  "phase": "5-avaliador-completo",
+  "scope": "Complex",
+  "current_step": 27,
+  "total_steps": 27,
+  "completed_steps": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    "25",
+    "25b",
+    26
+  ],
+  "errors": [],
+  "pendencias": [],
+  "decisoes_fase2": [
+    "Q-A = B (2026-09-24, dona): desempate por procedência na recarga (AD-070)",
+    "ADs AD-066..AD-070 (AD-065 reservado por realtime-painel-admin)",
+    "Q-B = 1 (2026-09-24, dona): aprovações entram na procedência do desempate (AD-070)",
+    "Q-C (2026-09-24, dona): janela da Barreira 3a de 60 para 120 min, trade-off consciente (AD-069); --decisoes-de fora do escopo"
+  ],
+  "notes": "2026-09-24: Fase 1 aprovada (014c489). Fase 2 (6d1bb25). Fase 3 harden em duas rodadas (706e7ae). Fase 4 (sdd-coder) completa — Passos 1-26 (27 checkboxes, 25b incluso). 2026-10-06 (Fase 5): findings 1, 2 e 4 corrigidos; finding 3 aceito pela dona; finding 6 (audit de PreencherContatoSeVazio com fonte/execucaoId) resolvido em 5ab9ce3; reavaliação feita — PARTIAL PASS. Passo 24 (verificação manual com credencial real do Sheets) verificado pela dona via spot checks (finding 8). Finding 7 (parte da trava presa) corrigido: recusa de produção sem conferência agora ocorre ANTES de adquirir a trava (recusarProducaoSemConferencia em executar.go); falhas pré-escrita já liberavam a trava via defer, agora coberto por testes de integração. Finding 5 (Barreira 5c) adiado como limitação conhecida. Pode arquivar em specs/archive/.",
+  "fase": 5,
+  "atualizado_em": "2026-10-06",
+  "proxima_fase": "nenhuma — spec arquivada em specs/archive/2026-10-06-import-modular-por-fonte",
+  "avaliacao": {
+    "fase_5": "PARTIAL PASS em 2026-10-06, sem ❌. Findings 1, 2, 4, 6 e 7 (trava presa) resolvidos; 3 aceito pela dona; 8 (Passo 24, Sheets real) verificado pela dona via spot checks.",
+    "validacao_final": "Importacao de teste do Atendimento Fraterno no emulador em 2026-10-06: 206 agendamentos, 1236 passes, 329 pessoas, 2 recusas, 59 avisos AD-055, 19 slots com 3+ agendamentos aceitos, trava livre."
+  },
+  "limitacoes_conhecidas": [
+    "Finding 5: Barreira 5c ausente (adiada).",
+    "Finding 7 (parte menor): divergencias menores da conferencia .md e residuos de codigo, fora de escopo."
+  ]
+}

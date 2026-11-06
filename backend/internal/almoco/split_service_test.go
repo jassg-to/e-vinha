@@ -7,6 +7,8 @@ import (
 	"context"
 	"net/http"
 	"testing"
+
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // --- helpers para montar payloads válidos de base ---
@@ -16,8 +18,6 @@ import (
 func minimalSplitPayload() SplitReservaPayload {
 	return SplitReservaPayload{
 		Left: SplitSide{
-			Name:    "Esquerda",
-			Contact: "",
 			Items: []ReservaItemPayload{
 				{Type: "tradicional", Categoria: "adulto", Quantidade: 1},
 			},
@@ -26,8 +26,6 @@ func minimalSplitPayload() SplitReservaPayload {
 			Payments:     []Payment{},
 		},
 		Right: SplitSide{
-			Name:    "Direita",
-			Contact: "",
 			Items: []ReservaItemPayload{
 				{Type: "tradicional", Categoria: "adulto", Quantidade: 1},
 			},
@@ -42,57 +40,8 @@ func minimalSplitPayload() SplitReservaPayload {
 
 func TestSplitReserva_NoAlmocoForbidden(t *testing.T) {
 	svc := NewService(nil)
-	_, err := svc.SplitReserva(context.Background(), "actor", map[string]string{}, "ev-1", "rsv-1", minimalSplitPayload())
+	_, err := svc.SplitReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: map[string]string{}}, "ev-1", "rsv-1", minimalSplitPayload())
 	mustHTTPError(t, err, http.StatusForbidden)
-}
-
-// --- 400: nome vazio em algum lado ---
-
-func TestSplitReserva_EmptyLeftNameRejected(t *testing.T) {
-	p := minimalSplitPayload()
-	p.Left.Name = ""
-	err := validateSplitStructural(p)
-	mustHTTPError(t, err, http.StatusBadRequest)
-}
-
-func TestSplitReserva_WhitespaceLeftNameRejected(t *testing.T) {
-	p := minimalSplitPayload()
-	p.Left.Name = "   "
-	err := validateSplitStructural(p)
-	mustHTTPError(t, err, http.StatusBadRequest)
-}
-
-func TestSplitReserva_EmptyRightNameRejected(t *testing.T) {
-	p := minimalSplitPayload()
-	p.Right.Name = ""
-	err := validateSplitStructural(p)
-	mustHTTPError(t, err, http.StatusBadRequest)
-}
-
-// --- 400: contato inválido ---
-
-func TestSplitReserva_InvalidLeftContactRejected(t *testing.T) {
-	p := minimalSplitPayload()
-	p.Left.Contact = "14165551234" // sem +
-	err := validateSplitStructural(p)
-	mustHTTPError(t, err, http.StatusBadRequest)
-}
-
-func TestSplitReserva_InvalidRightContactRejected(t *testing.T) {
-	p := minimalSplitPayload()
-	p.Right.Contact = "nao-e-telefone"
-	err := validateSplitStructural(p)
-	mustHTTPError(t, err, http.StatusBadRequest)
-}
-
-func TestSplitReserva_ValidE164ContactAccepted(t *testing.T) {
-	p := minimalSplitPayload()
-	p.Left.Contact = "+14165551234"
-	p.Right.Contact = "+5511912345678"
-	err := validateSplitStructural(p)
-	if err != nil {
-		t.Fatalf("esperava nil, got %v", err)
-	}
 }
 
 // --- 400: quantidade negativa (diferente de validateReservaPayload — aqui >= 0 é ok) ---

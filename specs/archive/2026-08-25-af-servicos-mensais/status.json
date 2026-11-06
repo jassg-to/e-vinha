@@ -1,0 +1,32 @@
+{
+  "feature": "af-servicos-mensais",
+  "status": "archived",
+  "current_step": 22,
+  "total_steps": 22,
+  "completed_steps": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22
+  ],
+  "errors": [],
+  "notes": "22/22 passos fechados (2026-08-25). Retomada desta sessão: sanity check (just be + just web + npm run test-web) ANTES de qualquer edição confirmou que os 20 passos marcados [x] estavam de fato implementados e verdes — backend completo (types/services/handler/gancho AGD-009), 9/9 testes do gancho passando sob emulador (TestIntegration_Gancho_*), frontend completo (picker, tela de administração, integração no hub e em agendamentos). Passo 21 (e2e) era o único genuinamente pendente: frontend/e2e/servicos-mensais.test.ts criado do zero — matriz de acesso de /atendimento/servicos-mensais (sem-role→/espera, almoco→fora do módulo, atendimento acessa sem ações de escrita, atendente acessa com elas) + os 2 happy-paths do Architect.md (encaminhar para célula virtual → mês auto-criado com paridade virtual/real confirmada por leitura independente; gancho AGD-009 bloqueando com mensagem do backend e status persistido confirmado após reload). just e2e-ci: 134/134 verde de ponta a ponta. Passo 22 (docs): BR-AF-SVC-009/010/013 reescritos (Q1 vínculo ao catálogo, Q5 opcionalidade de appointmentId, Q3 remoção do registro no cancelamento), BR-AF-SVC-017/018 novas (capacidade positiva, duplicata Q6), BR-AF-AGD-009 reescrito nomeando os dois campos (status E voluntário efetivo, Q4); docs/design.md blocos ServicoMensal/InscricaoServicoMensal reescritos (5 divergências do esboço original) + D21 com a 6ª divergência (janela unificada, teto <=, mês extra por período); ROADMAP.md e STATE.md tratados como P12 (Fase 4 completa, aguardando Fase 5 antes de arquivar e virar linha em Mordidas concluídas) — DIVERGÊNCIA DE ESCOPO deliberada do Architect.md, documentada no commit: a tarefa externa que retomou esta spec instruiu explicitamente não arquivar nem invocar sdd-avaliador (Fase 5 fica para depois, com aprovação da dona), então a linha de STATE.md 'Mordidas concluídas' + AD nova ficam para o fechamento de Fase 5, no mesmo padrão que P12 já segue nesta base. grep -rn AGD-009 em docs/backend/CLAUDE.md/.claude confirma zero menção de gancho pendente/inerte (Done-criterion do Passo 22 cumprido). Sensores finais: go vet + go test -p 1 ./... limpo (unit) e sob emulador (EVINHA_REQUIRE_EMULATOR=1, incluindo pessoasmerge 86.5% coverage); npm run lint/check/build limpos; vitest 598/598; e2e 134/134. Nenhum código de produção divergiu do Architect.md — só a extensão temporal do fechamento de STATE.md/arquivamento, por instrução externa explícita, não por decisão unilateral do coder. FASE 5 (sdd-avaliador, contexto fresco, 2026-08-25): PARTIAL PASS — 0 falhas, 2 achados residuais (F1: MergePessoasPanel.svelte nunca usa referencias.inscricoesServicoMensal — nem na contagem exibida antes de mesclar, nem no gate do aviso de resíduo da linha 428; omissão do Architect.md, que nunca listou o painel em Arquivos a modificar, e já rastreada pelo EvalReport da #9 como 'dívida da #10'. F2: inscricao_service.go:97 compara o voluntário efetivo CRU enquanto o gate de trava irmão e o próprio gancho comparam canônico contra canônico — alinhamento deliberado com GatePodePrescrever da #9, a decidir de uma vez para os dois gates). Sensores re-executados pelo avaliador com a stack subida do zero (emulators:exec): go vet limpo, 812 --- PASS com 0 SKIP sob emulador (atendimento 77.3%, pessoasmerge 86.5% com -count=1), 9/9 TestIntegration_Gancho_*, vitest 598/598, e2e 134/134. Gancho BR-AF-AGD-009/012 confirmado ATIVO, corretamente posicionado (depois do gate de trava, antes do bloco de slot, antes da primeira escrita) e sem colisão nem duplicação com a #9. Arquivada em specs/archive/2026-08-25-af-servicos-mensais/."
+}

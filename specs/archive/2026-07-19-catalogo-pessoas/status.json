@@ -1,0 +1,9 @@
+{
+  "feature": "catalogo-pessoas",
+  "status": "complete",
+  "current_step": 21,
+  "total_steps": 21,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, "16b", 17, 18, "18b", 19],
+  "errors": [],
+  "notes": "Fase 4 completa (2026-07-19). Backend vet+test verde (pessoas 82.4%, atendimento 75.9%). Frontend lint+check+build verde, 389 unit tests, coverage 81.39%. E2E: atendimento.test.ts (16) reconciliado + catalogo-pessoas.test.ts (1) novo, 17/17 verdes contra stack real. Docs (BR-AF-AGD-021, D34 supersede, journeys) atualizadas. AD-039 no STATE, P1 ✅ no ROADMAP. Divergência anotada: grep contatos/lookup docs/=1 (linha D34 histórica preservada por instrução; preserve-history venceu grep-zero)."
+}

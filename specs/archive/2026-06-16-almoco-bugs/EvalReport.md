@@ -1,6 +1,6 @@
 # Eval Report: almoco-bugs (G2 — bugs restantes do almoço fraterno)
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco.
 > Data: 2026-06-16. Escopo: Medium (7 fixes frontend-only).
 
@@ -66,7 +66,7 @@ Nenhum ❌. Nenhum ⚠️ bloqueante. Notas de baixo impacto:
    tipo/decisão diverge — aqui não há divergência de tipo nem de comportamento. Sem ação exigida.
 
 2. **Passo 16 deferido** (esperado): atualizar `specs/STATE.md` + remover G2 do `ROADMAP.md` está
-   corretamente diferido para pós-eval pela regra da skill sdd-coder. Não é lacuna — é o gate.
+   corretamente diferido para pós-eval pela regra da skill sdd-codificador. Não é lacuna — é o gate.
 
 3. **Suíte e2e destrutiva**: `divisao.test.ts` roda `clearAllEventos()` no `beforeAll`. Eventos
    criados manualmente no emulador de dev foram apagados. `users` não é tocado (sem re-seed de

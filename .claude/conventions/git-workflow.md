@@ -30,11 +30,16 @@ Preview channels sobem só em **PRs cuja base é `main`** (revisão visual final
 ```bash
 firebase hosting:channel:delete pr-$PR_NUMBER --project test-evinha --force
 ```
+```powershell
+# PowerShell (manual, fora do CI): $PR_NUMBER vira variável PowerShell
+$PR_NUMBER = 123
+firebase hosting:channel:delete "pr-$PR_NUMBER" --project test-evinha --force
+```
 Não usar `action-hosting-deploy@v0` com `expires: 0d` — workaround não-documentado.
 
 ## 3. Deploy — autenticação única (uma SA por ambiente)
 
-Cada ambiente tem **uma** SA de deploy, `evinha-deploy@<project>`, com a união dos papéis (`run.admin`, `artifactregistry.writer`, `iam.serviceAccountUser`, `firebase.admin`, `firebasehosting.admin`, `iam.serviceAccountTokenCreator`). A mesma chave (secret `DEPLOY_SA_KEY` do environment) alimenta:
+Cada ambiente tem **uma** SA de deploy, `evinha-deploy@<project>`, com papéis mínimos (`run.admin`, `artifactregistry.writer`, `firebasehosting.admin`, `firebaserules.admin`, `datastore.indexAdmin`, `serviceusage.serviceUsageConsumer`, e `iam.serviceAccountUser` **só** na SA de runtime `evinha-api@`). O backend roda como `evinha-api@<project>` (só `datastore.user`), nunca como a SA default do Compute. Sem `firebase.admin` nem `serviceAccountTokenCreator` (AD-077; runbook em [GITHUB_ENVIRONMENTS.md](../procedures/GITHUB_ENVIRONMENTS.md) Passo 8). A mesma chave (secret `DEPLOY_SA_KEY` do environment) alimenta:
 
 1. `google-github-actions/auth` → build/push Docker + `gcloud run deploy`
 2. `firebase deploy --only firestore:rules,firestore:indexes` (via ADC da mesma auth)
@@ -44,15 +49,17 @@ Cada ambiente tem **uma** SA de deploy, `evinha-deploy@<project>`, com a união 
 
 ## 4. Workflows — responsabilidades
 
-A sequência de publicação vive uma única vez em **`deploy.yaml`** (reusable, `on: workflow_call`, input `environment`): job `validate` (`go vet`/`go build`/`go test` + `npm run lint`/`check`/`test`) → job `deploy` (`environment: ${{ inputs.environment }}`: build/push Docker → `gcloud run deploy` → `firebase deploy` rules/indexes → build frontend → Hosting channel `live`). O job `deploy` declarar `environment` é o que faz o GitHub resolver os secrets/variables do ambiente.
+A sequência de publicação vive uma única vez em **`deploy.yaml`** (reusable, `on: workflow_call`, input `environment`): jobs `validate` (gitleaks + `gofmt`/`go vet`/`go build`/`go test` com emulador + `npm run lint`/`check`/`test`) e `E2E` (suíte Playwright contra a stack inteira, em paralelo com o `validate`) → job `deploy`, que declara `needs: [validate, e2e]` (`environment: ${{ inputs.environment }}`: build/push Docker → `gcloud run deploy` → `firebase deploy` rules/indexes → build frontend → Hosting channel `live`). O job `deploy` declarar `environment` é o que faz o GitHub resolver os secrets/variables do ambiente.
 
 **`test.yaml`** (push em `test`) e **`prod.yaml`** (push em `main`) são callers finos: `uses: ./.github/workflows/deploy.yaml` com `environment: test`/`prod` + `secrets: inherit`. `secrets: inherit` é **necessário** — sem ele o reusable não recebe os secrets.
 
-**`preview.yaml`** (PR com base `main`): jobs `archive-gate`/`backend`/`frontend` (checks `Archive gate`/`Backend`/`Frontend`) ficam **inline** — NÃO extrair para reusable, senão o GitHub renomeia o context para `caller / job` e quebra branch protection. `build` builda o frontend (`vite build --mode development`, lê `.env.development` repointado para `test-evinha`); `preview`/`cleanup` deployam/removem o channel em `test-evinha` via `environment: test`.
+**`preview.yaml`** (PR com base `main`): jobs `archive-gate`/`secrets`/`backend`/`frontend`/`e2e` (checks `Archive gate`/`Secrets`/`Backend`/`Frontend`/`E2E`) ficam **inline** — NÃO extrair para reusable, senão o GitHub renomeia o context para `caller / job` e quebra branch protection. `build` builda o frontend (`vite build --mode development`, lê `.env.development` repointado para `test-evinha`); `preview`/`cleanup` deployam/removem o channel em `test-evinha` via `environment: test`.
 
-**Valores por-ambiente vêm do GitHub Environment**, nunca de literais no workflow:
+O `build` depende de `archive-gate`/`backend`/`frontend` mas **não** do `E2E`: o preview channel existe para revisão visual e não deve esperar ~15min por um gate que já aparece como check próprio no PR. Bloquear merge é papel da branch protection, não da fila de deploy do preview.
+
+**Valores por-ambiente vêm do GitHub Environment**, nunca de literais no workflow. **Exceção única: `VITE_AMBIENTE`** (marcador de ambiente, AD-074), que deriva do nome do environment (`inputs.environment`, no deploy) ou é o literal `test` (no preview):
 - `--set-env-vars` do Cloud Run: `FIREBASE_PROJECT_ID`, `FRONTEND_ORIGINS`, `CORS_PREVIEW_PREFIX` (todos de `vars`).
-- Build frontend injeta as **8** `VITE_*` no bloco `env:`: 6× `VITE_FIREBASE_*` de `secrets`, `VITE_API_BASE_URL` de `vars`, `VITE_USE_FIREBASE_EMULATOR: 'false'` constante. **Todas obrigatórias** — `npm run build` é `vite build` sem `--mode`, cai no default `production` e carregaria `.env.production` (prod) como base; cada `VITE_*` omitida vaza o valor de prod no build de `test`.
+- Build frontend injeta as **9** `VITE_*` no bloco `env:`: 6× `VITE_FIREBASE_*` de `secrets`, `VITE_API_BASE_URL` de `vars`, `VITE_USE_FIREBASE_EMULATOR: 'false'` constante e `VITE_AMBIENTE: ${{ inputs.environment }}` (`prod`/`test`). `VITE_AMBIENTE` fica **ausente de `.env.production` de propósito**: omissão no `env:` vira "Ambiente não identificado" (ruidoso), nunca prod silencioso. O preview (`preview.yaml`) declara `VITE_AMBIENTE: test`. **Todas obrigatórias** — `npm run build` é `vite build` sem `--mode`, cai no default `production` e carregaria `.env.production` (prod) como base; cada `VITE_*` omitida vaza o valor de prod no build de `test`.
 
 ## 5. `CORS_PREVIEW_PREFIX`
 
@@ -66,6 +73,17 @@ O `corsMiddleware` aceita origin de preview channel se:
 - `strings.HasSuffix(origin, ".web.app")`
 
 Ambas as âncoras são necessárias: prefix sozinho aceitaria `https://test-evinha--mal.evil.com`; `.web.app` sozinho aceitaria qualquer site Firebase no mundo. Passar o prefixo vazio em prod é seguro — o middleware guarda `previewPrefix != ""`, então o matching de preview fica desligado.
+
+## 6. Commit com working tree compartilhado — nunca index temporário
+
+O pre-commit do lefthook **esconde tudo que está fora do stage** (patch em `.git/info/lefthook-unstaged.patch` + `git checkout` dos arquivos), roda os hooks e reaplica o patch. "Fora do stage" é relativo ao index **em uso**: com `GIT_INDEX_FILE` apontando para um index temporário montado a partir do HEAD, todo trabalho não commitado de outra sessão vira "unstaged" e é revertido no disco. Se a reaplicação falhar (conflito no `--unidiff-zero`), o patch é apagado e as mudanças somem do working tree.
+
+Incidente real (2026-09-23): commit de uma spec via index temporário, com o working tree carregando a outra spec ainda sem commit — ~99 arquivos voltaram ao HEAD. Recuperado do commit de stash órfão que o lefthook cria (`git fsck --no-reflogs --dangling` → `WIP on <branch>: …` com o horário do commit; `git restore --source=<stash> --worktree -- <arquivos>`).
+
+Regras:
+- **Nunca** `GIT_INDEX_FILE` temporário nem `--no-verify` para separar commits. Commitar pelo index real, com os hooks.
+- Duas specs misturadas no working tree: **um commit por vez, arquivos inteiros**. Arquivo com trechos das duas vai inteiro no commit de uma delas, e a mensagem registra que leva o trecho da outra.
+- Antes de commitar com trabalho alheio no disco, deixar um backup (`git stash create` + `git update-ref refs/backup/<nome> <hash>`, que não mexe no working tree).
 
 ## Cross-references
 

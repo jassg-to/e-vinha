@@ -13,8 +13,8 @@ resumo_persona: >-
   Voluntário na cozinha do centro durante o evento da Feijoada. Opera o celular com
   interface de alvos de toque grandes para monitorar pratos restantes, controlar
   walk-ins e gerenciar sobremesas. Suas ações refletem em tempo real na tela do caixa
-  via Firestore. Papel técnico roles.almoco = "membro", com as mesmas permissões
-  operacionais dos outros membros — a distinção é de contexto de uso.
+  via Firestore. Papel técnico roles.almoco = "voluntario", com as mesmas permissões
+  operacionais dos outros voluntários — a distinção é de contexto de uso.
 
 resumo_regras:
   - "Três pools de walk-in por tipo (tradicional_walkin_remaining, simples_walkin_remaining, vegan_walkin_remaining) editáveis pela cozinha; valor null = véspera, 0 = fechado, N = N vagas (BR-ALM-EVT-015 a BR-ALM-EVT-017)"
@@ -35,7 +35,7 @@ jornadas:
     job_to_be_done: Saber quantos pratos de cada tipo preparar antes do dia do evento
     tipo: happy_path
     pre_condicoes:
-      - Usuário autenticado com roles.almoco = membro
+      - Usuário autenticado com roles.almoco = voluntario
       - Evento com reservas criadas e pools de walk-in = null (véspera)
     pos_condicoes:
       - Cozinha visualizou os totais de todas as reservas por tipo × categoria e o total geral por tipo como meta de preparo
@@ -287,7 +287,7 @@ jornadas:
     job_to_be_done: Compreender as ações disponíveis e iniciar o controle de pratos e produtos
     tipo: onboarding
     pre_condicoes:
-      - Usuário com roles.almoco = membro acaba de acessar o painel da cozinha pela primeira vez
+      - Usuário com roles.almoco = voluntario acaba de acessar o painel da cozinha pela primeira vez
     pos_condicoes:
       - Cozinha conseguiu abrir o dia definindo as pools e criar as sobremesas do dia
     regras_de_negocio_aplicadas:

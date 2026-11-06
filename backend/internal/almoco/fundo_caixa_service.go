@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/jassg-to/e-vinha/backend/internal/audit"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // FundoCaixaPayload é o corpo de PATCH /almoco/eventos/{id}/fundo-caixa.
@@ -25,8 +26,8 @@ type FundoCaixaPayload struct {
 // UpdateFundoCaixa grava as contagens físicas de dinheiro do evento (BR-CXA-012..013).
 // Requer roles.almoco. Validação pré-I/O: ≥1 campo informado; nenhuma denominação < 0.
 // Persiste mutação + audit na mesma transação (AD-002).
-func (s *Service) UpdateFundoCaixa(ctx context.Context, actorUID string, callerRoles map[string]string, id string, p FundoCaixaPayload) (*Evento, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) UpdateFundoCaixa(ctx context.Context, pr pessoas.Principal, id string, p FundoCaixaPayload) (*Evento, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 
@@ -76,7 +77,7 @@ func (s *Service) UpdateFundoCaixa(ctx context.Context, actorUID string, callerR
 		}
 		updated = ev
 		return tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "evento", id, "fundo de caixa contado"))
+			audit.Data(pr.PessoaID, pr.Nome, "evento", id, "fundo de caixa contado"))
 	})
 	if err != nil {
 		return nil, err

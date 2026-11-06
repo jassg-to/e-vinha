@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { seedPessoa } from "./global-setup.ts";
 
 /**
  * Smoke E2E do happy-path de divisão de reserva pelo caixa (feature caixa-split).
@@ -16,7 +17,7 @@ import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
  * checkedInAt=null, payments=[].
  *
  * Idempotência: clearAllEventos no beforeAll garante que o evento semeado
- * seja o ÚNICO — e portanto o "próximo evento" determinístico que /almoco/caixa
+ * seja o ÚNICO — e portanto o evento padrão determinístico que /almoco/caixa
  * escolhe (L-003). afterAll limpa só o evento semeado.
  *
  * Risco herdado (Round 2): divisao.test.ts:188 tem falha pré-existente conhecida
@@ -30,6 +31,7 @@ import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
 const EVENTOS_BASE = `${EMULATOR_FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/eventos`;
 const SEED_EVENTO_ID = "e2e-caixa-split-smoke";
 const SEED_RESERVA_ID = "e2e-caixa-split-reserva";
+const SEED_PESSOA_ID = "e2e-pessoa-caixa-split";
 
 async function seedCaixaSplit(): Promise<void> {
   const d = new Date();
@@ -64,11 +66,17 @@ async function seedCaixaSplit(): Promise<void> {
     },
   );
 
-  // Reserva: 1 item "tradicional adulto qty=2", name="Split Caixa E2E",
-  // checkedInAt=null, payments=[] — isDivisible=true (units=2≥2)
+  // P11: toda reserva precisa de vínculo — semeia a Pessoa antes. Os dois
+  // lados da divisão herdam este pessoaId por padrão (dividir/+page.svelte
+  // pré-preenche os dois com o da original), então o teste não precisa
+  // interagir com o PessoaPicker.
+  await seedPessoa(SEED_PESSOA_ID, "Split Caixa E2E", "");
+
+  // Reserva: 1 item "tradicional adulto qty=2", checkedInAt=null,
+  // payments=[] — isDivisible=true (units=2≥2)
   const reservaUrl =
     `${EVENTOS_BASE}/${SEED_EVENTO_ID}/reservas/${SEED_RESERVA_ID}` +
-    `?updateMask.fieldPaths=name&updateMask.fieldPaths=contact&updateMask.fieldPaths=items` +
+    `?updateMask.fieldPaths=pessoaId&updateMask.fieldPaths=items` +
     `&updateMask.fieldPaths=productItems&updateMask.fieldPaths=extraCharge` +
     `&updateMask.fieldPaths=payments&updateMask.fieldPaths=checkedInAt` +
     `&updateMask.fieldPaths=createdAt&updateMask.fieldPaths=createdBy&updateMask.fieldPaths=updatedAt`;
@@ -80,8 +88,7 @@ async function seedCaixaSplit(): Promise<void> {
     },
     body: JSON.stringify({
       fields: {
-        name: { stringValue: "Split Caixa E2E" },
-        contact: { stringValue: "" },
+        pessoaId: { stringValue: SEED_PESSOA_ID },
         items: {
           arrayValue: {
             values: [
@@ -188,7 +195,7 @@ test.describe("almoço — divisão de reserva pelo caixa", () => {
     await expect(btnDividir).toBeVisible();
   });
 
-  test("happy-path: Dividir reserva → /dividir?de=caixa → confirma → redirect /almoco/caixa → duas linhas", async ({
+  test("happy-path: Dividir reserva → /dividir?de=caixa → confirma → redirect /almoco/caixa?evento=… → duas linhas", async ({
     authedPage: page,
   }) => {
     await page.goto("/almoco/caixa");
@@ -223,8 +230,11 @@ test.describe("almoço — divisão de reserva pelo caixa", () => {
     await expect(btnConfirmar).toBeEnabled();
     await btnConfirmar.click();
 
-    // Deve redirecionar para /almoco/caixa (não para /reservas — contexto de caixa)
-    await expect(page).toHaveURL(/\/almoco\/caixa$/, { timeout: 10000 });
+    // Deve redirecionar para /almoco/caixa?evento=<id> (não para /reservas — contexto de caixa; a volta leva o evento)
+    await expect(page).toHaveURL(
+      new RegExp(`/almoco/caixa\\?evento=${SEED_EVENTO_ID}$`),
+      { timeout: 10000 },
+    );
 
     // Pós-mutação via onSnapshot: DUAS linhas "Split Caixa E2E" na tabela
     // (Risco herdado: se este toHaveCount(2) falhar como divisao.test.ts:188,

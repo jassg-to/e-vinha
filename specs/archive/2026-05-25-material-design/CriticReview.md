@@ -122,4 +122,4 @@ The 🟢 Notes are cosmetic / hardening — not bound to this gate, but worth fo
 
 Two 🟡 warnings about Step 24 (missing unauth-redirect branch and loading templates) and Step 35 (mock subscribe shape). Neither blocks coding, but both deserve a small revision to Architect.md / tasks.md before Coder starts — they are correctness gaps in the migration recipe that fresh-eyes round caught after round 1 approved.
 
-Suggested next move: either update tasks.md inline now (5-minute edit) or accept the warnings and have Coder address them when reaching Step 24 / Step 35. Then invoke `sdd-coder` to execute `tasks.md` one step at a time.
+Suggested next move: either update tasks.md inline now (5-minute edit) or accept the warnings and have Coder address them when reaching Step 24 / Step 35. Then invoke `sdd-codificador` to execute `tasks.md` one step at a time.

@@ -1,6 +1,6 @@
 # Eval Report: Unificação do Controle de Acesso
 
-> Fase 4b — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 4b — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco.
 
 ## Sensores computacionais

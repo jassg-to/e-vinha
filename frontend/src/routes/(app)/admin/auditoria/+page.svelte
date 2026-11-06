@@ -8,20 +8,46 @@
   import EmptyState from "$lib/components/EmptyState.svelte";
   import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
 
+  // `allEntries` é o conjunto devolvido pela ÚLTIMA busca no servidor (todas,
+  // ou as de um ator). `entries` é ele depois do refino local por ação.
   let allEntries = $state<AuditEntry[]>([]);
   let entries = $state<AuditEntry[]>([]);
   let loaded = $state(false);
+  let filtrando = $state(false);
 
   onMount(async () => {
+    await carregar({});
+    loaded = true;
+  });
+
+  // Busca no backend por ator (P5/D8): `actorPessoaId` vai como query param e
+  // usa o índice composto actorPessoaId+timestamp. Antes esta tela lia a
+  // coleção de audit inteira e filtrava tudo em memória — não escala, e não
+  // era o filtro por pessoa que o Analyst pede.
+  async function carregar(params: {
+    actorPessoaId?: string;
+    acao?: string;
+  }): Promise<void> {
+    filtrando = true;
     try {
-      allEntries = await api.getAudit({});
-      entries = allEntries;
-      loaded = true;
+      allEntries = await api.getAudit({ actorPessoaId: params.actorPessoaId });
+      aplicarAcao(params.acao);
     } catch (e: unknown) {
       snackbarStore.show({ text: (e as Error).message, severity: "error" });
-      loaded = true;
+    } finally {
+      filtrando = false;
     }
-  });
+  }
+
+  // `acao` fica no cliente: é busca por substring, para a qual não há índice,
+  // e o campo já vem em cada entrada do conjunto lido.
+  function aplicarAcao(acao?: string): void {
+    entries = acao
+      ? allEntries.filter((e) =>
+          e.action.toLowerCase().includes(acao.toLowerCase()),
+        )
+      : allEntries;
+  }
 
   function formatDate(iso: string): string {
     return new Date(iso).toLocaleString("pt-BR", {
@@ -33,16 +59,11 @@
     });
   }
 
-  function handleFilter(params: { nome?: string; acao?: string }): void {
-    entries = allEntries.filter((e) => {
-      const nomeOk =
-        !params.nome ||
-        e.action.toLowerCase().includes(params.nome.toLowerCase());
-      const acaoOk =
-        !params.acao ||
-        e.action.toLowerCase().includes(params.acao.toLowerCase());
-      return nomeOk && acaoOk;
-    });
+  function handleFilter(params: {
+    actorPessoaId?: string;
+    acao?: string;
+  }): void {
+    void carregar(params);
   }
 </script>
 
@@ -55,7 +76,7 @@
 
   <AuditFilter onFilter={handleFilter} />
 
-  {#if !loaded}
+  {#if !loaded || filtrando}
     <LoadingFeedback variant="spinner" label="Carregando registros…" />
   {:else if entries.length === 0}
     <EmptyState
@@ -69,6 +90,7 @@
         <thead>
           <tr>
             <th>Data/Hora</th>
+            <th>Autor</th>
             <th>Tipo</th>
             <th>Ação</th>
           </tr>
@@ -77,6 +99,7 @@
           {#each entries as entry (entry.id)}
             <tr>
               <td>{formatDate(entry.timestamp)}</td>
+              <td>{entry.actorNome}</td>
               <td>{entry.entityType ?? "—"}</td>
               <td>{entry.action}</td>
             </tr>

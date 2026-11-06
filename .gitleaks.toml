@@ -1,0 +1,46 @@
+# Config do gitleaks para o e-vinha.
+#
+# Vive no repo, e não em flags espalhadas pelos workflows, porque três lugares escaneiam
+# e os três PRECISAM concordar sobre o que é segredo — senão um barra o que o outro deixa
+# passar, e o gate vira ruído:
+#   - hook local     → `gitleaks protect --staged` (lefthook pre-commit)
+#   - PR → `main`    → job `Secrets` de preview.yaml (range merge-base..head)
+#   - push test/main → job `Secrets` de deploy.yaml (`--no-git`, a árvore que vai ao ar)
+#
+# Ao bumpar a versão do gitleaks no mise.toml, bumpar junto nos dois workflows (versão +
+# checksum) — os três apontam para 8.18.4 de propósito.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Web API key do Firebase (pública por design) e artefatos de build"
+
+paths = [
+  # `VITE_FIREBASE_API_KEY` nestes arquivos é a Web API key do Firebase, que **não é
+  # segredo**: é entregue ao browser em todo carregamento do SPA, e a própria Google
+  # documenta que "API keys restricted to Firebase services do not need to be treated as
+  # secrets, and it's safe to include them in your code or configuration files".
+  # O que protege o dado é Firebase Security Rules + App Check, não o sigilo da chave.
+  # https://firebase.google.com/docs/projects/api-keys
+  #
+  # INVARIANTE QUE SUSTENTA ESTE ALLOWLIST: estes arquivos só contêm valores `VITE_*`,
+  # que por construção do Vite são embutidos no bundle e portanto já são públicos.
+  # Qualquer credencial de verdade (service account, token de deploy, chave de API não
+  # restrita ao Firebase — Gemini, por exemplo) vive em GitHub Environment secrets e
+  # NUNCA aqui. No dia em que um `.env` versionado precisar de algo não-público, este
+  # allowlist deixa de ser válido e tem de ser reescrito por regra, não por caminho.
+  #
+  # Caminhos são relativos à raiz do repo e valem para os dois modos de scan (git e
+  # `--no-git`) — verificado nos dois contra o gitleaks 8.18.4. O `$` final é o que mantém
+  # `.env.development` distinto de `.env.development.local`.
+  '''^frontend/\.env\.development$''',
+  '''^frontend/\.env\.production$''',
+  '''^frontend/\.env\.example$''',
+
+  # Saída de build: carrega a mesma Web API key embutida no bundle. São gitignorados, então
+  # só aparecem em `--no-git`, que varre o disco e não respeita o `.gitignore`.
+  '''^frontend/build/''',
+  '''^frontend/\.svelte-kit/''',
+  '''^frontend/node_modules/''',
+]

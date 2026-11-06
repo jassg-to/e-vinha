@@ -8,13 +8,14 @@ import (
 	"testing"
 
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // httptest para os 4 handlers de reserva. Espelha produto_handler_test.go.
 
 func TestHandler_ListReservas_NoToken_Returns401(t *testing.T) {
 	svc := almoco.NewService(nil)
-	router := buildHandlerRouter(svc, &failVerifier{})
+	router := buildHandlerRouter(nil, svc, &failVerifier{})
 
 	req := httptest.NewRequest(http.MethodGet, "/eventos/ev-1/reservas", nil)
 	rec := httptest.NewRecorder()
@@ -31,13 +32,13 @@ func TestHandler_CreateReserva_NoAlmocoRole_Returns403(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
+	clearCollection(t, client, pessoas.Collection)
 	seedUserDoc(t, client, "uid-rsv-noperm", map[string]string{"gestao": "admin"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-rsv-noperm"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-rsv-noperm"})
 
 	body, _ := json.Marshal(almoco.ReservaPayload{
-		Name:  "Maria",
 		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/eventos/ev-1/reservas", bytes.NewReader(body))
@@ -57,10 +58,11 @@ func TestHandler_CreateReserva_MalformedBody_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-rsv-bad", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-rsv-bad", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-rsv-bad"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-rsv-bad"})
 
 	req := httptest.NewRequest(http.MethodPost, "/eventos/ev-1/reservas", bytes.NewBufferString(`{bad json`))
 	req.Header.Set("Content-Type", "application/json")
@@ -79,10 +81,11 @@ func TestHandler_UpdateReserva_MalformedBody_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-rsv-updbad", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-rsv-updbad", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-rsv-updbad"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-rsv-updbad"})
 
 	req := httptest.NewRequest(http.MethodPatch, "/eventos/ev-1/reservas/rsv-1", bytes.NewBufferString(`{bad json`))
 	req.Header.Set("Content-Type", "application/json")
@@ -99,7 +102,7 @@ func TestHandler_UpdateReserva_MalformedBody_Returns400(t *testing.T) {
 
 func TestHandler_RegisterPayment_NoToken_Returns401(t *testing.T) {
 	svc := almoco.NewService(nil)
-	router := buildHandlerRouter(svc, &failVerifier{})
+	router := buildHandlerRouter(nil, svc, &failVerifier{})
 
 	body, _ := json.Marshal(almoco.RegisterPaymentPayload{
 		Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}},
@@ -120,10 +123,11 @@ func TestHandler_RegisterPayment_MalformedBody_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-pay-bad", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-pay-bad", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-pay-bad"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-pay-bad"})
 
 	req := httptest.NewRequest(http.MethodPost, "/eventos/ev-1/reservas/rsv-1/pagamentos", bytes.NewBufferString(`{bad json`))
 	req.Header.Set("Content-Type", "application/json")
@@ -138,7 +142,7 @@ func TestHandler_RegisterPayment_MalformedBody_Returns400(t *testing.T) {
 
 func TestHandler_CheckIn_NoToken_Returns401(t *testing.T) {
 	svc := almoco.NewService(nil)
-	router := buildHandlerRouter(svc, &failVerifier{})
+	router := buildHandlerRouter(nil, svc, &failVerifier{})
 
 	req := httptest.NewRequest(http.MethodPost, "/eventos/ev-1/reservas/rsv-1/checkin", nil)
 	rec := httptest.NewRecorder()
@@ -151,7 +155,7 @@ func TestHandler_CheckIn_NoToken_Returns401(t *testing.T) {
 
 func TestHandler_UndoCheckIn_NoToken_Returns401(t *testing.T) {
 	svc := almoco.NewService(nil)
-	router := buildHandlerRouter(svc, &failVerifier{})
+	router := buildHandlerRouter(nil, svc, &failVerifier{})
 
 	req := httptest.NewRequest(http.MethodDelete, "/eventos/ev-1/reservas/rsv-1/checkin", nil)
 	rec := httptest.NewRecorder()
@@ -168,10 +172,11 @@ func TestHandler_RegisterPayment_NoAlmocoRole_Returns403(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
+	clearCollection(t, client, pessoas.Collection)
 	seedUserDoc(t, client, "uid-pay-noperm", map[string]string{"gestao": "admin"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-pay-noperm"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-pay-noperm"})
 
 	body, _ := json.Marshal(almoco.RegisterPaymentPayload{
 		Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}},
@@ -193,10 +198,11 @@ func TestHandler_CheckIn_NoAlmocoRole_Returns403(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
+	clearCollection(t, client, pessoas.Collection)
 	seedUserDoc(t, client, "uid-ci-noperm", map[string]string{"gestao": "admin"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-ci-noperm"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-ci-noperm"})
 
 	req := httptest.NewRequest(http.MethodPost, "/eventos/ev-1/reservas/rsv-1/checkin", nil)
 	req.Header.Set("Authorization", "Bearer valid-token")
@@ -214,10 +220,11 @@ func TestHandler_UndoCheckIn_NoAlmocoRole_Returns403(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
+	clearCollection(t, client, pessoas.Collection)
 	seedUserDoc(t, client, "uid-uci-noperm", map[string]string{"gestao": "admin"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-uci-noperm"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-uci-noperm"})
 
 	req := httptest.NewRequest(http.MethodDelete, "/eventos/ev-1/reservas/rsv-1/checkin", nil)
 	req.Header.Set("Authorization", "Bearer valid-token")
@@ -235,12 +242,13 @@ func TestHandler_Reserva_Lifecycle_HappyPath(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
+	clearCollection(t, client, pessoas.Collection)
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-rsv-happy"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-rsv-happy"})
 
 	ensureUser := func() {
-		seedUserDoc(t, client, "uid-rsv-happy", map[string]string{"almoco": "membro"})
+		seedUserDoc(t, client, "uid-rsv-happy", map[string]string{"almoco": "voluntario"})
 	}
 
 	// Cria o evento base via handler.
@@ -262,9 +270,10 @@ func TestHandler_Reserva_Lifecycle_HappyPath(t *testing.T) {
 
 	// POST /eventos/{id}/reservas → 201
 	ensureUser()
+	pessoaID := seedPessoa(t, client, "Maria Silva")
 	rsvBody, _ := json.Marshal(almoco.ReservaPayload{
-		Name:  "Maria Silva",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
+		PessoaID: rawID(pessoaID),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
 	})
 	req = httptest.NewRequest(http.MethodPost, "/eventos/"+eventoID+"/reservas", bytes.NewReader(rsvBody))
 	req.Header.Set("Content-Type", "application/json")
@@ -299,11 +308,16 @@ func TestHandler_Reserva_Lifecycle_HappyPath(t *testing.T) {
 		t.Fatalf("esperava 1 reserva, veio %d", len(lista))
 	}
 
-	// PATCH /eventos/{id}/reservas/{reservaId} → 200
+	// PATCH /eventos/{id}/reservas/{reservaId} → 200. PessoaID explícito (mesma
+	// Pessoa) em vez de ausente: json.RawMessage nil serializa como "null"
+	// literal via json.Marshal (RawMessage.MarshalJSON não distingue nil de
+	// null explícito sem omitempty), então "ausente de verdade" só é
+	// alcançável nesta suíte chamando o service direto — coberto em
+	// reserva_vinculo_integration_test.go e reserva_pessoa_obrigatoria_integration_test.go.
 	ensureUser()
 	patchBody, _ := json.Marshal(almoco.ReservaPayload{
-		Name:  "Maria Silva",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 3}},
+		PessoaID: rawID(pessoaID),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 3}},
 	})
 	req = httptest.NewRequest(http.MethodPatch, "/eventos/"+eventoID+"/reservas/"+reserva.ID, bytes.NewReader(patchBody))
 	req.Header.Set("Content-Type", "application/json")

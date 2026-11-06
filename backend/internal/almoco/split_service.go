@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/jassg-to/e-vinha/backend/internal/audit"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // aggregatePaymentsByMethod agrega pagamentos por método, somando os amounts.
@@ -28,25 +29,21 @@ func aggregatePaymentsByMethod(payments []Payment) map[string]int {
 // que não dependem da reserva original (puras, sem I/O). Chamada antes da transação.
 //
 // Validações por lado:
-//   - name após TrimSpace ≠ "" (cada lado)
-//   - contact via normalizeContact (E.164 ou vazio)
 //   - quantidade/quantity ≥ 0 (divisão permite lado com zero — conservação fecha assim)
 //   - extraCharge ≥ 0 (centavos)
 //   - (type|categoria) duplicado dentro do mesmo lado → rejeitado (R1-W2)
 //   - produtoId duplicado dentro do mesmo lado → rejeitado (R1-W2)
 //   - type ∈ validTypes; categoria ∈ validCategorias
 //   - method ∈ validPaymentMethods; amount ≥ 0 (R1-W2 — método inválido escapa da agregação)
+//
+// P11: as validações de nome vazio/contato inválido por lado saíram — o
+// payload não carrega mais name/contact (derivados por join). pessoaId é
+// validado dentro da transação (herança e existência, §Abordagem 5).
 func validateSplitStructural(p SplitReservaPayload) error {
 	for i, side := range []SplitSide{p.Left, p.Right} {
 		label := "esquerdo"
 		if i == 1 {
 			label = "direito"
-		}
-		if strings.TrimSpace(side.Name) == "" {
-			return &HTTPError{Code: http.StatusBadRequest, Message: fmt.Sprintf("nome do lado %s não pode ser vazio", label)}
-		}
-		if _, err := normalizeContact(side.Contact); err != nil {
-			return &HTTPError{Code: http.StatusBadRequest, Message: fmt.Sprintf("contato do lado %s inválido: %s", label, err.Error())}
 		}
 		if side.ExtraCharge < 0 {
 			return &HTTPError{Code: http.StatusBadRequest, Message: fmt.Sprintf("cobrança extra do lado %s não pode ser negativa", label)}
@@ -96,21 +93,17 @@ func validateSplitStructural(p SplitReservaPayload) error {
 // SplitReserva divide a reserva original em duas (esquerda = original, direita = nova),
 // validando conservação por item/product/extraCharge/pagamento-por-método e efetividade RSV-020.
 // Operação atômica: tx.Set(original) + tx.Create(nova) + 2 audits na mesma transação.
-func (s *Service) SplitReserva(ctx context.Context, actorUID string, callerRoles map[string]string, eventoID, reservaID string, p SplitReservaPayload) (*SplitReservaResult, error) {
+func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, eventoID, reservaID string, p SplitReservaPayload) (*SplitReservaResult, error) {
 	// --- permissão antes de qualquer I/O ---
-	if err := requireAlmoco(callerRoles); err != nil {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 	// --- validação estrutural pura (sem I/O) ---
 	if err := validateSplitStructural(p); err != nil {
 		return nil, err
 	}
-	// normalizar contacts (normalizeContact já foi chamado internamente pela validação estrutural,
-	// mas precisamos dos valores normalizados para persistir)
-	leftContact, _ := normalizeContact(p.Left.Contact)
-	rightContact, _ := normalizeContact(p.Right.Contact)
-	leftName := strings.TrimSpace(p.Left.Name)
-	rightName := strings.TrimSpace(p.Right.Name)
+	leftPessoaID := strings.TrimSpace(p.Left.PessoaID)
+	rightPessoaID := strings.TrimSpace(p.Right.PessoaID)
 
 	var result *SplitReservaResult
 	err := s.fs.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
@@ -119,7 +112,7 @@ func (s *Service) SplitReserva(ctx context.Context, actorUID string, callerRoles
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 		eventoRef := s.fs.Collection(collection).Doc(eventoID)
@@ -132,6 +125,50 @@ func (s *Service) SplitReserva(ctx context.Context, actorUID string, callerRoles
 			return err
 		}
 		orig := snapToReserva(rSnap)
+
+		// Herança do pessoaId (Q3 do Analyst, Architect §Abordagem 5): lado
+		// vazio herda o pessoaId da reserva original — nunca fica vazio,
+		// porque a original já é obrigatoriamente vinculada. Só um documento
+		// pré-P11 restaurado de backup produziria orig.PessoaID == "", e aí o
+		// split rejeita explicitamente para aquele lado.
+		if leftPessoaID == "" {
+			leftPessoaID = orig.PessoaID
+		}
+		if rightPessoaID == "" {
+			rightPessoaID = orig.PessoaID
+		}
+		if leftPessoaID == "" || rightPessoaID == "" {
+			return &HTTPError{Code: http.StatusBadRequest, Message: "pessoa é obrigatória"}
+		}
+
+		// Cadeia de mesclagem resolvida nos dois lados, explícito ou herdado
+		// (P11 revoga D16 só para o split — Architect §Abordagem 5): a tela
+		// pré-preenche os dois lados com o pessoaId da original, então o id
+		// "explícito" que chega no payload é quase sempre um id antigo;
+		// rejeitar tombstone aqui transformaria "dividir uma reserva de
+		// alguém que foi mesclado" em beco sem saída. CreateReserva CONTINUA
+		// rejeitando (D16 intacta lá — o id vem de um picker que acabou de
+		// buscar, tombstone ali é sinal de corrida).
+		// pessoaSnaps é indexado pelo id CANÔNICO; resolved evita reler duas
+		// vezes quando os dois lados compartilham o mesmo pessoaId de entrada.
+		pessoaSnaps := make(map[string]*firestore.DocumentSnapshot, 2)
+		resolved := make(map[string]string, 2)
+		get := func(id string) (*firestore.DocumentSnapshot, error) {
+			return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
+		}
+		for _, pid := range []string{leftPessoaID, rightPessoaID} {
+			if _, done := resolved[pid]; done {
+				continue
+			}
+			canonicalID, snap, err := resolveVinculoChain(get, pid)
+			if err != nil {
+				return err
+			}
+			resolved[pid] = canonicalID
+			pessoaSnaps[canonicalID] = snap
+		}
+		leftPessoaID = resolved[leftPessoaID]
+		rightPessoaID = resolved[rightPessoaID]
 
 		// --- VALIDAÇÃO DE CONSERVAÇÃO (usa orig — dentro da tx) ---
 		// 1. Itens de prato: indexar por (type|categoria)
@@ -315,10 +352,11 @@ func (s *Service) SplitReserva(ctx context.Context, actorUID string, callerRoles
 			}
 		}
 
+		leftIdentName, leftIdentContact := pessoaIdentity(pessoaSnaps[leftPessoaID])
 		leftReserva := &Reserva{
 			ID:           reservaID,
-			Name:         leftName,
-			Contact:      leftContact,
+			Name:         leftIdentName,
+			Contact:      leftIdentContact,
 			Items:        leftItems,
 			ProductItems: leftProductItems,
 			ExtraCharge:  p.Left.ExtraCharge,
@@ -327,6 +365,7 @@ func (s *Service) SplitReserva(ctx context.Context, actorUID string, callerRoles
 			CreatedAt:    orig.CreatedAt,
 			CreatedBy:    orig.CreatedBy,
 			UpdatedAt:    now,
+			PessoaID:     leftPessoaID, // herda o da original se ausente/"" (P11 — nunca desvincula)
 		}
 		if leftReserva.Items == nil {
 			leftReserva.Items = []ReservaItem{}
@@ -375,10 +414,11 @@ func (s *Service) SplitReserva(ctx context.Context, actorUID string, callerRoles
 		}
 
 		novaRef := eventoRef.Collection(reservasSub).NewDoc()
+		rightIdentName, rightIdentContact := pessoaIdentity(pessoaSnaps[rightPessoaID])
 		rightReserva := &Reserva{
 			ID:           novaRef.ID,
-			Name:         rightName,
-			Contact:      rightContact,
+			Name:         rightIdentName,
+			Contact:      rightIdentContact,
 			Items:        rightItems,
 			ProductItems: rightProductItems,
 			ExtraCharge:  p.Right.ExtraCharge,
@@ -390,8 +430,9 @@ func (s *Service) SplitReserva(ctx context.Context, actorUID string, callerRoles
 				return orig.CheckedInAt // herda da original — divisão estrutural não gera check-in (BR-RSV-026)
 			}(), // checkedInAt da nova: agora (BR-RSV-022, checkInNova=true) ou herdado (BR-RSV-026, checkInNova=false)
 			CreatedAt: now,
-			CreatedBy: actorUID,
+			CreatedBy: pr.PessoaID,
 			UpdatedAt: now,
+			PessoaID:  rightPessoaID, // herda o da original se ausente/"" (P11 — nunca desvincula)
 		}
 		if rightReserva.Items == nil {
 			rightReserva.Items = []ReservaItem{}
@@ -411,12 +452,12 @@ func (s *Service) SplitReserva(ctx context.Context, actorUID string, callerRoles
 			return err
 		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "reserva", reservaID,
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID,
 				fmt.Sprintf("reserva dividida (original) em evento %s: %s", eventoID, leftReserva.Name))); err != nil {
 			return err
 		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "reserva", novaRef.ID,
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", novaRef.ID,
 				fmt.Sprintf("reserva criada por divisão em evento %s: %s", eventoID, rightReserva.Name))); err != nil {
 			return err
 		}

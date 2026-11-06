@@ -22,14 +22,62 @@ on:
 jobs:
   validate:
     name: Validate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      # Segredos antes de qualquer build: se algo vazou, o deploy morre aqui sem publicar.
+      # Versão e checksum pinados iguais aos do mise.toml e do preview.yaml — os três
+      # escaneiam com o MESMO gitleaks e a MESMA config (.gitleaks.toml na raiz), senão um
+      # barra o que o outro deixa passar. Ao bumpar, bumpar nos três.
+      # Binário direto em vez do gitleaks-action: a action exige chave de licença (grátis,
+      # mas obrigatória para repos de organização, e `jassg-to` é org).
+      - name: Install gitleaks 8.18.4
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.18.4/gitleaks_8.18.4_linux_x64.tar.gz
+          echo "ba6dbb656933921c775ee5a2d1c13a91046e7952e9d919f9bac4cec61d628e7d  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # `--no-git` varre a ÁRVORE que está prestes a ir ao ar, não o histórico. É a pergunta
+      # certa para um gate de publicação ("o que estou publicando contém segredo?") e é
+      # determinística num push — aqui não existe range de PR, e `github.event.before` é
+      # inconfiável em force-push e no primeiro push de uma branch.
+      # Complementar ao job `Secrets` do preview.yaml, que varre o range do PR e por isso
+      # pega também o segredo adicionado e removido dentro do mesmo PR.
+      - name: Scan tree for secrets
+        run: gitleaks detect --no-git --config .gitleaks.toml --redact --no-banner
+
+      # Firestore emulator exige JDK 17+ (tooling.md §1).
+      - uses: ./.github/actions/mise-toolchain
         with:
-          go-version: '1.26'
-          cache-dependency-path: backend/go.sum
+          tools: go node java npm:firebase-tools
+          go-cache: 'true'
+          npm-cache: 'true'
+
+      # Go do Dockerfile (prod) tem de ter o mesmo MAJOR.MINOR do mise.toml (D5). Só o guarda:
+      # o teste do script já rodou no PR (preview.yaml, job Backend). `Deploy` depende deste job,
+      # então o `docker build` nunca roda com drift.
+      - name: Dockerfile × mise.toml (Go MAJOR.MINOR)
+        run: node scripts/check-dockerfile-go.mjs
+
+      # O hook local corrige formatação sozinho (`stage_fixed`), mas quem commita sem o
+      # lefthook instalado não tem quem corrija — e a ausência do hook não tem sintoma
+      # (incidente 2026-08-15). Aqui é só verificação: falha e diz o que rodar.
+      # `set -eu` não é decoração: sem ele, um `gofmt` ausente faz a substituição devolver
+      # string vazia e o step passa VERDE sem ter verificado nada.
+      - name: Go fmt
+        run: |
+          set -euo pipefail
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Arquivos fora do gofmt (rode 'gofmt -w .' em backend/):"
+            echo "$unformatted"
+            exit 1
+          fi
+        working-directory: backend
 
       - name: Go vet
         run: go vet ./...
@@ -39,15 +87,16 @@ jobs:
         run: go build ./...
         working-directory: backend
 
-      - name: Go test
-        run: go test ./...
-        working-directory: backend
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
+      # Rodado da raiz porque firebase.json vive lá. Três detalhes não-opcionais:
+      #   -p 1                    → os pacotes dividem UM emulador; em paralelo eles
+      #                             limpam as coleções uns dos outros.
+      #   EVINHA_REQUIRE_EMULATOR → sem isso os integration tests dão t.Skip e o job
+      #                             passa verde com ~41% da suíte não executada.
+      #   emulators:exec          → sobe, roda, derruba, e propaga o exit code.
+      - name: Go test (com emulador)
+        run: firebase emulators:exec --project test-evinha 'cd backend && go test -p 1 ./...'
+        env:
+          EVINHA_REQUIRE_EMULATOR: '1'
 
       - name: Install frontend dependencies
         run: npm ci
@@ -65,10 +114,55 @@ jobs:
         run: npm test
         working-directory: frontend
 
+  # Job separado de `validate` (em vez de mais steps lá dentro) para rodar em paralelo com
+  # ele: os dois levam ordens de grandeza parecidas e serializar dobraria o tempo até o
+  # deploy. Detalhe do porquê de existir e de não precisar de secret nenhum: preview.yaml.
+  e2e:
+    name: E2E
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # Firestore emulator exige JDK 17+ (tooling.md §1).
+      - uses: ./.github/actions/mise-toolchain
+        with:
+          tools: go node java npm:firebase-tools
+          go-cache: 'true'
+          npm-cache: 'true'
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: frontend
+
+      # `--with-deps` instala as libs de sistema do Chromium — ver preview.yaml.
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Run E2E
+        run: firebase emulators:exec --project test-evinha 'node scripts/e2e-ci.mjs'
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ inputs.environment }}
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+            frontend/playwright-report-prod
+            frontend/test-results-prod
+          retention-days: 7
+          if-no-files-found: ignore
+
   deploy:
     name: Deploy
-    needs: validate
-    runs-on: ubuntu-latest
+    # E2E é gate de publicação aqui (diferente do preview channel, que não espera por ele):
+    # este workflow publica em testinha/evinha de verdade, e o e2e é a única rede que
+    # exercita form submit + mutação num browser real.
+    needs: [validate, e2e]
+    runs-on: ubuntu-26.04
     environment: ${{ inputs.environment }}
     permissions:
       contents: read
@@ -78,17 +172,22 @@ jobs:
       SERVICE: evinha-api
       REGISTRY: northamerica-northeast2-docker.pkg.dev/${{ vars.FIREBASE_PROJECT_ID }}/evinha/api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/mise-toolchain
+        with:
+          tools: node npm:firebase-tools
+          npm-cache: 'true'
 
       # Auth único: a mesma chave (DEPLOY_SA_KEY) alimenta o gcloud auth, o
       # `firebase deploy` (via ADC) e o `firebaseServiceAccount` do hosting.
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.DEPLOY_SA_KEY }}
 
       - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@v3
 
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
@@ -98,39 +197,36 @@ jobs:
           docker build -t ${{ env.REGISTRY }}:${{ github.sha }} backend/
           docker push ${{ env.REGISTRY }}:${{ github.sha }}
 
+      - name: Deploy Firestore rules and indexes
+        run: firebase deploy --only firestore:rules,firestore:indexes --project ${{ vars.FIREBASE_PROJECT_ID }}
+
       - name: Deploy backend to Cloud Run
         run: |
           gcloud run deploy ${{ env.SERVICE }} \
             --image ${{ env.REGISTRY }}:${{ github.sha }} \
             --region ${{ env.REGION }} \
             --project ${{ vars.FIREBASE_PROJECT_ID }} \
+            --service-account evinha-api@${{ vars.FIREBASE_PROJECT_ID }}.iam.gserviceaccount.com \
             --set-env-vars FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID }},FRONTEND_ORIGINS=${{ vars.FRONTEND_ORIGINS }},CORS_PREVIEW_PREFIX=${{ vars.CORS_PREVIEW_PREFIX }} \
             --allow-unauthenticated \
             --quiet
-
-      - name: Deploy Firestore rules and indexes
-        run: |
-          npm install -g firebase-tools@15.10.0
-          firebase deploy --only firestore:rules,firestore:indexes --project ${{ vars.FIREBASE_PROJECT_ID }}
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
 
       - name: Install frontend dependencies
         run: npm ci
         working-directory: frontend
 
-      # As 8 VITE_* são TODAS obrigatórias aqui: `npm run build` é `vite build`
+      # As 9 VITE_* são TODAS obrigatórias aqui: `npm run build` é `vite build`
       # sem `--mode`, que cai no default `production` e carregaria `.env.production`
       # (evinha-6fc89/prod) como base. O bloco env: vence o arquivo base; omitir
       # qualquer uma reabre o vazamento do valor de prod no build de `test`.
+      # VITE_AMBIENTE vem de inputs.environment (AD-074) e fica FORA de
+      # `.env.production` de propósito: se for omitida aqui, o marcador mostra
+      # "Ambiente não identificado" (ruidoso) em vez de assumir prod em silêncio.
       - name: Build frontend
         run: npm run build
         working-directory: frontend
         env:
+          VITE_AMBIENTE: ${{ inputs.environment }}
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}

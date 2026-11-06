@@ -1,6 +1,6 @@
 # Eval Report: caixa-divisao — correção 2026-06-08 (split estrutural na tela de reserva)
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder (correção C1–C5).
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador (correção C1–C5).
 > Avaliador com contexto fresco (sessão pós-/clear, sem viés do Coder).
 > Escopo avaliado: **a correção 2026-06-08** (nova reserva herda `checkedInAt` da original).
 > A feature original (15/15) já fora avaliada e permanece completa — não re-avaliada aqui.

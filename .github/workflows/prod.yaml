@@ -12,6 +12,13 @@ on:
   push:
     branches: [main]
 
+# Teto de permissões do reusable: o job `deploy` de deploy.yaml declara
+# `id-token: write` e um workflow chamado não pode pedir mais do que o caller tem
+# (o default do repo é read).
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   deploy:
     uses: ./.github/workflows/deploy.yaml

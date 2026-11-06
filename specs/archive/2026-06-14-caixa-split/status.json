@@ -5,5 +5,5 @@
   "total_steps": 8,
   "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8],
   "errors": [],
-  "notes": "Fase 4 completa + Fase 5 (sdd-eval) PASS após Coder follow-up. Sensores: go vet+test limpos (13/13 TestIntegration_SplitReserva_* PASS sob emulador, incl. 2 novos CheckInNova; coverage almoco 83.1%); npm run lint LIMPO (prettier + eslint, exit 0 — corrigido o ❌ do EvalReport via prettier --write em e2e/caixa-split.test.ts, sem mudança de lógica); svelte-check 0 erros; build ok; e2e 2/2 caixa-split.test.ts PASS (1 falha pré-existente divisao.test.ts:188 STATE.md:465 não tocada). AD-029 fechada por esta mordida (checkInNova bool). EvalReport: PASS, pronto para arquivar."
+  "notes": "Fase 4 completa + Fase 5 (sdd-avaliador) PASS após Coder follow-up. Sensores: go vet+test limpos (13/13 TestIntegration_SplitReserva_* PASS sob emulador, incl. 2 novos CheckInNova; coverage almoco 83.1%); npm run lint LIMPO (prettier + eslint, exit 0 — corrigido o ❌ do EvalReport via prettier --write em e2e/caixa-split.test.ts, sem mudança de lógica); svelte-check 0 erros; build ok; e2e 2/2 caixa-split.test.ts PASS (1 falha pré-existente divisao.test.ts:188 STATE.md:465 não tocada). AD-029 fechada por esta mordida (checkInNova bool). EvalReport: PASS, pronto para arquivar."
 }

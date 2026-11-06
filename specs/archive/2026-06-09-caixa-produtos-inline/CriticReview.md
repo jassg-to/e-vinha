@@ -69,4 +69,4 @@ Passe adversarial na mesma janela do autor, aterrado em leitura de `ReservaItems
 - **Backend/Firestore/CORS:** feature 100% frontend; nada a verificar (confirmado por ambas as rodadas).
 
 ### Veredito
-**Aprovado.** Plano sólido, 100% frontend, reusa contratos e padrões existentes (`ReservaItemsEditor` compartilhado, helpers puros em `$lib`, `wiAPagar`/`computeAPagarReserva`, `subscribeReservas`). Sem redesign necessário em nenhuma rodada — todas as findings foram verification errors / gaps de escopo, aplicados direto. Pronto para `sdd-coder`.
+**Aprovado.** Plano sólido, 100% frontend, reusa contratos e padrões existentes (`ReservaItemsEditor` compartilhado, helpers puros em `$lib`, `wiAPagar`/`computeAPagarReserva`, `subscribeReservas`). Sem redesign necessário em nenhuma rodada — todas as findings foram verification errors / gaps de escopo, aplicados direto. Pronto para `sdd-codificador`.

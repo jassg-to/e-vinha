@@ -1,6 +1,6 @@
 # Eval Report: Cozinha — gestão de produtos + realtime de produtos
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco.
 > Feature frontend-only + 1 regra de `firestore.rules`. Backend intocado (sem mudança em `backend/`).
 

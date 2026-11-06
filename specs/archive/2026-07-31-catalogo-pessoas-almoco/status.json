@@ -1,0 +1,9 @@
+{
+  "feature": "catalogo-pessoas-almoco",
+  "status": "complete",
+  "current_step": 16,
+  "total_steps": 16,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, "14b", 15, 16],
+  "errors": [],
+  "notes": "Fase 4 (coder) completa. Todos os 16 steps (+14b) implementados e verificados: backend go vet + go test (todos os pacotes, emulator), frontend lint + check + build + vitest (416 testes), e2e Playwright completo (76 testes, 1 worker). Achado do coder não previsto pelo Round 2: terceiro fixture de Reserva em caixaTable.test.ts (makeLinha) quebrava npm run check — corrigido junto do Step 9. E2E do walk-in (Step 16): bug de teste (não de app) no locator de verificação pós-criação — getByRole('row').filter(hasText) casava também a linha permanente de walk-in/expansão por um instante após o reset; corrigido escopando a rows de dados reais (tr.tr:not(.tr-walkin)). Smoke novo adicionado em reservas.test.ts (vínculo via PessoaPicker, exercita o gate requireCatalogo ampliado)."
+}

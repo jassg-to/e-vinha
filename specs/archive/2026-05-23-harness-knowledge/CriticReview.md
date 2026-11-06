@@ -15,7 +15,7 @@ Os achados abaixo são quase todos de **fidelidade ao Analyst.md** (numeração 
 ### Correctness
 
 - 🟡 **AD numbering não casa com a DoD literal do Analyst.** Analyst DoD diz: *"AD-007 (phasing do harness) e AD-008 (esta fase concluída) presentes no STATE.md, abrindo caminho para Fases B e C"*. O Architect renumera o phasing AD para **AD-013** (era AD-007 na intenção do Analyst) e **não cria nenhum AD ou Quick Task representando "esta fase concluída"**. A *Behaviour* do Analyst dá discrição ao Architect sobre "número final e ordenamento", mas a DoD é literal e fica insatisfeita como escrita.
-  - **Implicação:** sdd-eval vai falhar checando "AD-008 (esta fase concluída)" porque não existe.
+  - **Implicação:** sdd-avaliador vai falhar checando "AD-008 (esta fase concluída)" porque não existe.
   - **Mitigação possível (a critério do Architect):** ou (a) renumerar para colocar phasing em AD-007 e adicionar AD-008 = "Fase A concluída em 2026-05-23" sob seção própria, ou (b) declarar explicitamente no Architect.md que a DoD do Analyst está superseded com justificativa e adicionar uma Quick Task em STATE.md marcando Fase A concluída (T16 expandido).
 
 - 🟢 **"Esta fase concluída" não tem casa óbvia.** Mesmo que o Architect classifique como Quick Task em vez de AD, a Quick Task entry só pode ser escrita *depois* de T15 passar. T16 só toca status.json. Não há step explícito que adicione a linha de Quick Task em STATE.md. Considerar: T16 também appendar uma linha à seção `Quick Tasks Completed` de STATE.md ("2026-05-23 — Fase A do harness concluída (specs/harness-knowledge/)").

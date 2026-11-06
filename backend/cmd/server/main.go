@@ -15,7 +15,10 @@ import (
 	"github.com/jassg-to/e-vinha/backend/internal/atendimento"
 	"github.com/jassg-to/e-vinha/backend/internal/config"
 	fbclient "github.com/jassg-to/e-vinha/backend/internal/firebase"
+	"github.com/jassg-to/e-vinha/backend/internal/membros"
 	authmw "github.com/jassg-to/e-vinha/backend/internal/middleware"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoasmerge"
 )
 
 func main() {
@@ -32,27 +35,49 @@ func main() {
 		log.Fatalf("firebase init error: %v", err)
 	}
 
+	pessoasSvc := pessoas.NewService(fbclient.FirestoreClient())
+	pessoasHandler := pessoas.NewHandler(pessoasSvc)
+
 	svc := admin.NewService(fbclient.FirestoreClient())
-	adminHandler := admin.NewHandler(svc)
+	adminHandler := admin.NewHandler(svc).ComStream(admin.NewStreamService(fbclient.FirestoreClient(), svc, pessoasSvc))
 
 	almocoSvc := almoco.NewService(fbclient.FirestoreClient())
 	almocoHandler := almoco.NewHandler(almocoSvc)
+
+	atendimentoSvc := atendimento.NewService(fbclient.FirestoreClient())
+	atendimentoHandler := atendimento.NewHandler(atendimentoSvc)
+
+	pessoasMergeSvc := pessoasmerge.NewService(fbclient.FirestoreClient())
+	pessoasMergeHandler := pessoasmerge.NewHandler(pessoasMergeSvc)
+
+	membrosSvc := membros.NewService(fbclient.FirestoreClient())
+	membrosHandler := membros.NewHandler(membrosSvc)
 
 	r := chi.NewRouter()
 	r.Use(chimw.Logger)
 	r.Use(chimw.Recoverer)
 	r.Use(corsMiddleware(cfg.FrontendOrigins, cfg.CORSPreviewPrefix))
 
-	// All API routes require a valid Firebase ID token.
+	// All API routes require a valid Firebase ID token. InjectPrincipal
+	// resolve uid→pessoaId→roles e injeta no context — só injeta, nunca barra
+	// (D11): /auth/sync roda sem Pessoa existente ainda, então o gate
+	// RequirePrincipal fica em cada Router() de pacote, não aqui (R2-B1).
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(authmw.Authenticator(fbclient.AuthClient()))
+		r.Use(pessoas.InjectPrincipal(pessoasSvc))
 		r.Mount("/", adminHandler.Router())
 		r.Mount("/almoco", almocoHandler.Router())
-		r.Mount("/atendimento", atendimento.Router())
+		r.Mount("/atendimento", atendimentoHandler.Router())
+		r.Mount("/pessoas", pessoasHandler.Router(pessoasMergeHandler.Router(), adminHandler.RolesHandler()))
+		r.Mount("/membros", membrosHandler.Router())
 	})
 
 	addr := ":" + cfg.Port
 	log.Printf("listening on %s", addr)
+	// http.ListenAndServe puro, sem WriteTimeout de propósito — um
+	// WriteTimeout global cortaria /users/stream (SSE de longa duração,
+	// AD-065) no meio de uma sessão. A rotação do próprio stream (D5) já
+	// fecha a conexão bem antes do timeout de request do Cloud Run.
 	if err := http.ListenAndServe(addr, r); err != nil {
 		log.Fatalf("server error: %v", err)
 	}

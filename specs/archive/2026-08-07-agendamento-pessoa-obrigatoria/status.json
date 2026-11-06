@@ -1,0 +1,9 @@
+{
+  "feature": "agendamento-pessoa-obrigatoria",
+  "status": "complete",
+  "current_step": 21,
+  "total_steps": 21,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
+  "errors": [],
+  "notes": "Phase 1 + Phase 2 + Phase 3 (two-round critic) all complete. Round 1 (grounded self-critique): 3 blocker + 2 warning, all compile-break/test-intent verification errors in tasks.md Steps 3/5/6/8. Round 2 (fresh-eyes): 1 blocker (BR-AF-AGD-021/010 in docs/business-rules contradicted the new behaviour, unaddressed by the spec) + 3 warnings (rollback note, B-001 cross-reference, requireVinculo maintainer comment). All applied. New Step 21 added (documentation updates) — total_steps went from 20 to 21. Coder note: during Step 5 verification, go vet found an unlisted file (backend/internal/pessoasmerge/merge_integration_test.go, seedAgendamento helper) using the old CreateAgendamentoPayload{Name, PessoaID: *string} shape — not in Architect.md's Files to Modify. Fixed mechanically (same migration as elsewhere) since it blocked go vet/build; flagged as an Architect.md gap for the eval phase. Phase 4 complete 2026-08-06: all 21 steps done, full verification green (go vet + go test ./... all packages; npm run lint/check/build; 475 Vitest unit tests; 17 Playwright e2e tests in atendimento.test.ts including new Step 20 guard test)."
+}

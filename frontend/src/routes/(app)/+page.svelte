@@ -1,7 +1,8 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { Card } from "m3-svelte";
-  import { userDocStore } from "$lib/stores/userDoc";
+  import { sessaoStore } from "$lib/stores/sessao";
+  import { podeAcessarCatalogo } from "$lib/pessoasAcesso";
   import PageHeader from "$lib/components/PageHeader.svelte";
 
   type HubCard = {
@@ -12,37 +13,54 @@
   };
 
   let cards: HubCard[] = $derived.by(() => {
-    const u = $userDocStore;
-    if (!u) return [];
+    const roles = $sessaoStore.roles;
     const out: HubCard[] = [];
-    if (u.roles?.almoco)
+    if (roles.almoco)
       out.push({
         href: "/almoco",
         label: "Almoço Fraterno",
         icon: "restaurant",
         description: "Reservas, pagamentos e gestão do almoço",
       });
-    if (u.roles?.atendimento)
+    if (roles.atendimento)
       out.push({
         href: "/atendimento",
         label: "Atendimento Fraterno",
         icon: "partner_heart",
         description: "Cadastro e acompanhamento de atendimentos",
       });
-    if (u.roles?.gestao)
+    if (roles.gestao)
       out.push({
         href: "/admin",
         label: "Painel Admin",
         icon: "admin_panel_settings",
         description: "Gerenciar usuários e permissões",
       });
+    if (roles.membros)
+      out.push({
+        href: "/membros",
+        label: "Membros",
+        icon: "card_membership",
+        description: "Cadastro e renovação de membros anuais",
+      });
+    // Por último, depois de "Membros" — a ordem desta tela não é a do drawer
+    // (aqui gestão vem antes de membros), e cada uma mantém a sua.
+    // Mesmo helper e mesmo ícone da entrada do drawer: liberar a rota sem
+    // entrada de navegação não é acesso (D7).
+    if (podeAcessarCatalogo(roles))
+      out.push({
+        href: "/membros/pessoas",
+        label: "Pessoas",
+        icon: "person_search",
+        description: "Buscar, corrigir e mesclar pessoas do catálogo",
+      });
     return out;
   });
 </script>
 
-{#if $userDocStore}
+{#if $sessaoStore.estado === "pronto"}
   <section class="page">
-    <PageHeader title="Olá, {$userDocStore.displayName}" />
+    <PageHeader title="Olá, {$sessaoStore.nome}" />
 
     <div class="card-grid">
       {#each cards as card (card.href)}

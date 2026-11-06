@@ -14,13 +14,8 @@
     loading = true;
     try {
       const provider = new GoogleAuthProvider();
-      const credential = await signInWithPopup(auth, provider);
-      const user = credential.user;
-      await api.syncUser({
-        displayName: user.displayName ?? "",
-        email: user.email ?? "",
-        photoURL: user.photoURL ?? "",
-      });
+      await signInWithPopup(auth, provider);
+      await api.syncUser();
       const redirect = $page.url.searchParams.get("redirect") ?? "/";
       await goto(redirect);
     } catch (e) {
@@ -42,11 +37,20 @@
 <div class="root">
   <!-- ── Painel escuro: identidade + decoração ── -->
   <div class="panel-dark">
-    <!-- orbs geométricos decorativos -->
-    <div class="orb orb-a"></div>
-    <div class="orb orb-b"></div>
-    <div class="orb orb-c"></div>
-    <div class="orb orb-d"></div>
+    <!--
+      Marca-d'água decorativa: videira de Allan Kardec (1862, domínio público).
+      Origem: https://extras.ceallankardec.org.br/videira_kardec.png
+    -->
+    <img
+      class="videira"
+      src="/videira-kardec.png"
+      alt=""
+      aria-hidden="true"
+      data-decorativo
+      width="2457"
+      height="987"
+      decoding="async"
+    />
 
     <div class="dark-body">
       <!-- logo -->
@@ -63,8 +67,10 @@
 
       <!-- headline -->
       <div class="dark-headline">
-        <p class="dark-pre">Sistema de gestão</p>
-        <h1 class="dark-title">Reservas.<br />Almoço.<br />Financeiro.</h1>
+        <h1 class="dark-title">Você chegou no lugar certo.</h1>
+        <p class="dark-sub">
+          Os dados de trabalho das atividades da casa ficam aqui.
+        </p>
       </div>
     </div>
 
@@ -124,7 +130,7 @@
 <style>
   .theme-toggle-fixed {
     position: fixed;
-    top: 1rem;
+    top: calc(1rem + var(--ambiente-faixa-altura, 0px));
     right: 1rem;
     z-index: 10;
   }
@@ -151,7 +157,7 @@
 
   /* ── Root: mobile = coluna, desktop = linha ── */
   .root {
-    min-height: 100dvh;
+    min-height: calc(100dvh - var(--ambiente-faixa-altura, 0px));
     display: flex;
     flex-direction: column;
   }
@@ -172,47 +178,31 @@
     color: white;
   }
 
-  /* orbs geométricos — dão profundidade ao painel */
-  .orb {
+  /*
+   * Marca-d'água: traço preto sobre branco, invertido e clareado com screen.
+   * opacity <= OPACIDADE_MAX_VIDEIRA (0.06, ambienteContraste.test.ts): acima
+   * disso o texto branco cai abaixo de 4.5:1 no tema escuro.
+   * A borda inferior fica ACIMA do .dark-footer (bottom = padding-bottom do
+   * breakpoint + folga), para não passar sob o rodapé de baixo contraste.
+   */
+  .videira {
     position: absolute;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--m3c-primary) 100%, black 0%);
+    right: -8%;
+    bottom: calc(1.75rem + 1.5rem);
+    width: 125%;
+    max-width: none;
+    height: auto;
     pointer-events: none;
-  }
-  .orb-a {
-    width: 220px;
-    height: 220px;
-    top: -80px;
-    right: -60px;
-    opacity: 0.25;
-  }
-  .orb-b {
-    width: 140px;
-    height: 140px;
-    top: -20px;
-    right: 100px;
-    opacity: 0.15;
-  }
-  .orb-c {
-    width: 80px;
-    height: 80px;
-    top: 42%;
-    left: -28px;
-    opacity: 0.3;
-  }
-  .orb-d {
-    width: 50px;
-    height: 50px;
-    bottom: 22%;
-    right: 18%;
-    opacity: 0.2;
+    filter: invert(1);
+    mix-blend-mode: screen;
+    opacity: 0.06;
   }
 
   .dark-body {
     display: flex;
     flex-direction: column;
     gap: 2rem;
-    position: relative; /* sobre os orbs */
+    position: relative; /* sobre a marca-d'água */
   }
 
   .dark-logo {
@@ -232,20 +222,21 @@
     color: white;
   }
 
-  .dark-pre {
-    margin: 0 0 0.375rem;
-    font-size: 0.75rem;
-    font-weight: 500;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: color-mix(in srgb, white 60%, transparent);
-  }
   .dark-title {
     margin: 0;
-    font-size: clamp(1.75rem, 6vw, 2.5rem);
+    font-size: clamp(1.5rem, 6vw, 2.125rem);
     font-weight: 800;
     line-height: 1.15;
     letter-spacing: -0.02em;
+    color: white;
+  }
+
+  /* Branco sólido (sem alfa): o contraste calculado no teste só vale assim. */
+  .dark-sub {
+    margin: 0.75rem 0 0;
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.5;
     color: white;
   }
 
@@ -366,7 +357,7 @@
     .panel-dark {
       flex: none;
       width: 42%;
-      min-height: 100dvh;
+      min-height: calc(100dvh - var(--ambiente-faixa-altura, 0px));
       padding: 2.5rem;
       gap: 0;
       justify-content: space-between;
@@ -377,7 +368,12 @@
       height: 44px;
     }
     .dark-title {
-      font-size: clamp(2rem, 3.5vw, 3rem);
+      font-size: clamp(1.75rem, 3vw, 2.5rem);
+    }
+    .videira {
+      bottom: calc(2.5rem + 1.5rem);
+      right: -20%;
+      width: 150%;
     }
 
     .panel-light {

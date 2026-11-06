@@ -1,0 +1,8 @@
+# Normaliza fim de linha: o repositório guarda LF e o working tree também, em qualquer SO.
+# Sem isto, o Git for Windows (core.autocrlf=true) faz o checkout em CRLF e o
+# `prettier --check` (npm run lint) reprova tudo; scripts .sh com CRLF quebram no bash.
+* text=auto eol=lf
+*.sh text eol=lf
+
+# Binários reais versionados (sem conversão de EOL, sem diff textual).
+*.png binary

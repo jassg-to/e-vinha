@@ -26,6 +26,7 @@ function makeLinha(overrides: Partial<Linha> = {}): Linha {
     createdAt: "2026-06-01T00:00:00Z",
     createdBy: "uid1",
     updatedAt: "2026-06-01T00:00:00Z",
+    pessoaId: "",
     ...overrides,
   };
 }
@@ -200,18 +201,46 @@ describe("filterByStatus", () => {
     expect(r.map((x) => x.id)).not.toContain("r2"); // checkedInAt set
   });
 
-  it("nao-chegaram → exclui só-takeout (RSV-016)", () => {
+  it("nao-chegaram → inclui só-takeout sem check-in", () => {
+    // Revertido em 2026-09-04 (caixa-checkin-takeout/AD-050): o filtro
+    // deixou de excluir reservas só-takeout — passou a significar "toda
+    // reserva sem check-in", independente de categoria.
     const r = filterByStatus(linhas, "nao-chegaram");
-    expect(r.map((x) => x.id)).not.toContain("r4"); // só-takeout
+    expect(r.map((x) => x.id)).toContain("r4"); // só-takeout, checkedInAt null
   });
 
   it("nao-chegaram → inclui dine-in sem check-in (devendo e doação)", () => {
     const r = filterByStatus(linhas, "nao-chegaram");
-    // r1 (devendo, dineIn, null), r3 (doação, dineIn, null), r5 (quitado, dineIn, null)
+    // r1 (devendo, dineIn, null), r3 (doação, dineIn, null), r4 (só-takeout,
+    // null — passou a entrar após 2026-09-04), r5 (quitado, dineIn, null)
     expect(r.map((x) => x.id)).toEqual(
-      expect.arrayContaining(["r1", "r3", "r5"]),
+      expect.arrayContaining(["r1", "r3", "r4", "r5"]),
     );
-    expect(r).toHaveLength(3);
+    expect(r).toHaveLength(4);
+  });
+
+  it("nao-chegaram → take-out COM checkedInAt continua fora do filtro", () => {
+    // Fixture local (R2-B1 do CriticReview: NÃO anexar ao `const linhas`
+    // compartilhado acima — quebraria as asserções de tamanho de sortRows).
+    const soTakeoutRetirado = makeLinha({
+      id: "r6",
+      checkedInAt: "2026-06-08T12:30:00Z",
+      items: [{ type: "vegana", categoria: "pote", quantidade: 1, notes: "" }],
+    });
+    const linhasLocais = [...linhas, soTakeoutRetirado];
+    const r = filterByStatus(linhasLocais, "nao-chegaram");
+    expect(r.map((x) => x.id)).not.toContain("r6");
+  });
+
+  it("nao-chegaram → reserva sem itens entra no filtro", () => {
+    // Edge case do Analyst.md: hoje hasDineIn([]) === false a excluía
+    // silenciosamente do filtro do caixa; a partir de 2026-09-04 o filtro
+    // não depende mais de hasDineIn, então uma reserva sem item algum
+    // (só produtos avulsos, ou vazia) entra normalmente.
+    const semItens = makeLinha({ id: "r7", checkedInAt: null, items: [] });
+    const linhasLocais = [...linhas, semItens];
+    const r = filterByStatus(linhasLocais, "nao-chegaram");
+    expect(r.map((x) => x.id)).toContain("r7");
   });
 });
 
@@ -301,6 +330,25 @@ describe("sortRows", () => {
     const original = [...linhas];
     sortRows(linhas, { coluna: "aPagar", dir: "desc" });
     expect(linhas.map((x) => x.id)).toEqual(original.map((x) => x.id));
+  });
+
+  it("chegou — linha só-takeout com checkedInAt ordena junto das dine-in (D6)", () => {
+    // Regressão barata: sortRows nunca excluiu take-out (nunca dependeu de
+    // hasDineIn); este caso pina que a semântica é uniforme por categoria.
+    // Fixture local — não anexar ao `const linhas` compartilhado acima.
+    const soTakeoutChegou = makeLinha({
+      id: "r5",
+      name: "Elza",
+      checkedInAt: "2026-06-08T09:00:00Z",
+      items: [{ type: "vegana", categoria: "pote", quantidade: 1, notes: "" }],
+    });
+    const linhasLocais = [...linhas, soTakeoutChegou];
+    const r = sortRows(linhasLocais, { coluna: "chegou", dir: "asc" });
+    const chegouIds = r
+      .slice(0, 3)
+      .map((x) => x.id)
+      .sort();
+    expect(chegouIds).toEqual(["r1", "r4", "r5"]);
   });
 });
 

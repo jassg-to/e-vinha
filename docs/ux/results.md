@@ -30,7 +30,7 @@ Bug descoberto durante implementação: `totalCents` era computado de `productIt
 
 | Decisão | Vantagem | Custo |
 |---|---|---|
-| Subset de Material Symbols em `app.html &text=` | Download ~90% menor | Ícone novo invisível se não adicionado ao subset |
+| Material Symbols self-hosted via Fontsource (AD-075) | Sem lista a manter; toda ligature renderiza | +~324 KB no primeiro load |
 | `adapter-static` permanente | Firebase Auth client-side trivial | Sem SSR; `if (browser)` obrigatório em `goto()` dentro de `$:` |
 | Audit sem actorName | Sem endpoint extra | Ator não identificável na UI |
 | `TouchTarget` como componente wrapper | Área garantida por CSS, não dependente de caller | Wrapper extra no DOM |

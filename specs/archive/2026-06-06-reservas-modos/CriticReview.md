@@ -75,4 +75,4 @@ aplicados aos arquivos do spec. Os blockers eram de escopo (arquivos de teste/do
 fora da lista) e regressão de teste — nenhum exigiu redesign. O plano segue o padrão
 handler/service/types, mantém AD-002 (mutação+audit em transação), não toca rules/
 índices/rota, e a decisão central (capacidade fracionária `float64`/`double`) está
-verificada contra o código real. Pronto para `sdd-coder`.
+verificada contra o código real. Pronto para `sdd-codificador`.

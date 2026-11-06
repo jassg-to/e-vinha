@@ -213,7 +213,7 @@
 
 ---
 
-### Gate de auto-controle (antes de invocar sdd-eval)
+### Gate de auto-controle (antes de invocar sdd-avaliador)
 
 - [x] `just vet` passa (backend)
 - [x] `just test` passa (backend, com emulator)

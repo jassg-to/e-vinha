@@ -6,13 +6,14 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
-	mw "github.com/jassg-to/e-vinha/backend/internal/middleware"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // GET /api/v1/almoco/eventos/{id}/reservas
 func (h *Handler) listReservas(w http.ResponseWriter, r *http.Request) {
 	eventoID := chi.URLParam(r, "id")
-	reservas, err := h.svc.ListReservas(r.Context(), rolesFromCtx(r.Context()), eventoID)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	reservas, err := h.svc.ListReservas(r.Context(), pr.Roles, eventoID)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -28,8 +29,8 @@ func (h *Handler) createReserva(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	eventoID := chi.URLParam(r, "id")
-	actorUID := mw.UIDFromContext(r.Context())
-	reserva, err := h.svc.CreateReserva(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, payload)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	reserva, err := h.svc.CreateReserva(r.Context(), pr, eventoID, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -46,8 +47,8 @@ func (h *Handler) updateReserva(w http.ResponseWriter, r *http.Request) {
 	}
 	eventoID := chi.URLParam(r, "id")
 	reservaID := chi.URLParam(r, "reservaId")
-	actorUID := mw.UIDFromContext(r.Context())
-	reserva, err := h.svc.UpdateReserva(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, reservaID, payload)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	reserva, err := h.svc.UpdateReserva(r.Context(), pr, eventoID, reservaID, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -59,8 +60,8 @@ func (h *Handler) updateReserva(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) deleteReserva(w http.ResponseWriter, r *http.Request) {
 	eventoID := chi.URLParam(r, "id")
 	reservaID := chi.URLParam(r, "reservaId")
-	actorUID := mw.UIDFromContext(r.Context())
-	result, err := h.svc.DeleteReserva(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, reservaID)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	result, err := h.svc.DeleteReserva(r.Context(), pr, eventoID, reservaID)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -77,8 +78,8 @@ func (h *Handler) registerPayment(w http.ResponseWriter, r *http.Request) {
 	}
 	eventoID := chi.URLParam(r, "id")
 	reservaID := chi.URLParam(r, "reservaId")
-	actorUID := mw.UIDFromContext(r.Context())
-	reserva, err := h.svc.RegisterPayment(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, reservaID, payload)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	reserva, err := h.svc.RegisterPayment(r.Context(), pr, eventoID, reservaID, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -90,8 +91,8 @@ func (h *Handler) registerPayment(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) checkIn(w http.ResponseWriter, r *http.Request) {
 	eventoID := chi.URLParam(r, "id")
 	reservaID := chi.URLParam(r, "reservaId")
-	actorUID := mw.UIDFromContext(r.Context())
-	reserva, err := h.svc.SetCheckin(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, reservaID)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	reserva, err := h.svc.SetCheckin(r.Context(), pr, eventoID, reservaID)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -108,8 +109,8 @@ func (h *Handler) splitReserva(w http.ResponseWriter, r *http.Request) {
 	}
 	eventoID := chi.URLParam(r, "id")
 	reservaID := chi.URLParam(r, "reservaId")
-	actorUID := mw.UIDFromContext(r.Context())
-	result, err := h.svc.SplitReserva(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, reservaID, payload)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	result, err := h.svc.SplitReserva(r.Context(), pr, eventoID, reservaID, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -131,8 +132,8 @@ func (h *Handler) revokePayment(w http.ResponseWriter, r *http.Request) {
 	}
 	eventoID := chi.URLParam(r, "id")
 	reservaID := chi.URLParam(r, "reservaId")
-	actorUID := mw.UIDFromContext(r.Context())
-	reserva, err := h.svc.RevokePayment(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, reservaID, index, payload)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	reserva, err := h.svc.RevokePayment(r.Context(), pr, eventoID, reservaID, index, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -154,8 +155,8 @@ func (h *Handler) editPayment(w http.ResponseWriter, r *http.Request) {
 	}
 	eventoID := chi.URLParam(r, "id")
 	reservaID := chi.URLParam(r, "reservaId")
-	actorUID := mw.UIDFromContext(r.Context())
-	reserva, err := h.svc.EditPayment(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, reservaID, index, payload)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	reserva, err := h.svc.EditPayment(r.Context(), pr, eventoID, reservaID, index, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -167,8 +168,8 @@ func (h *Handler) editPayment(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) undoCheckIn(w http.ResponseWriter, r *http.Request) {
 	eventoID := chi.URLParam(r, "id")
 	reservaID := chi.URLParam(r, "reservaId")
-	actorUID := mw.UIDFromContext(r.Context())
-	reserva, err := h.svc.UnsetCheckin(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, reservaID)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	reserva, err := h.svc.UnsetCheckin(r.Context(), pr, eventoID, reservaID)
 	if err != nil {
 		writeServiceError(w, err)
 		return

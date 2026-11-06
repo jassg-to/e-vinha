@@ -2,6 +2,7 @@ package almoco_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -9,10 +10,17 @@ import (
 	"cloud.google.com/go/firestore"
 
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
+	"github.com/jassg-to/e-vinha/backend/internal/carga"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // Integration tests de reserva — exigem emulator Firestore em localhost:8080.
 // Skip quando inalcançável (via newTestClient). Cada test limpa coleções relevantes.
+
+// rawID converte um id de string para o json.RawMessage que ReservaPayload.PessoaID
+// espera (AD-003, semântica de três estados) — usado em literais de teste em todo
+// o pacote almoco_test (inclusive split_integration_test.go).
+func rawID(id string) json.RawMessage { return json.RawMessage(`"` + id + `"`) }
 
 // seedEventoOpen semeia um evento com remaining customizável (float64, Firestore double —
 // fiel ao tipo de produção pós-reservas-modos).
@@ -48,14 +56,15 @@ func TestIntegration_Reserva_CreateAndList(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-r", roles(), fullCreate(dateOffset(t, 30)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-r", Roles: roles()}, fullCreate(dateOffset(t, 30)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
 
 	// adulto q=2 + infantil q=1 → delta=2.5; meatRemaining = 90 − 2.5 = 87.5
-	rsv, err := svc.CreateReserva(ctx, "uid-r", roles(), ev.ID, almoco.ReservaPayload{
-		Name: "Maria",
+	pessoaID := seedPessoa(t, client, "Maria")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-r", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaID),
 		Items: []almoco.ReservaItemPayload{
 			{Type: "tradicional", Categoria: "adulto", Quantidade: 2},
 			{Type: "tradicional", Categoria: "infantil", Quantidade: 1},
@@ -104,15 +113,16 @@ func TestIntegration_Reserva_WalkInIsCheckedIn(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-wi", roles(), fullCreate(dateOffset(t, 30)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-wi", Roles: roles()}, fullCreate(dateOffset(t, 30)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
 
-	walkIn, err := svc.CreateReserva(ctx, "uid-wi", roles(), ev.ID, almoco.ReservaPayload{
-		Name:   "Joana Walk-in",
-		Items:  []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
-		WalkIn: true,
+	pessoaWalkIn := seedPessoa(t, client, "Joana Walk-in")
+	walkIn, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-wi", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaWalkIn),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		WalkIn:   true,
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva walk-in: %v", err)
@@ -122,9 +132,10 @@ func TestIntegration_Reserva_WalkInIsCheckedIn(t *testing.T) {
 	}
 
 	// Controle: criação normal (sem WalkIn) nasce não-presente.
-	normal, err := svc.CreateReserva(ctx, "uid-wi", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Carlos Normal",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	pessoaNormal := seedPessoa(t, client, "Carlos Normal")
+	normal, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-wi", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaNormal),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva normal: %v", err)
@@ -148,24 +159,24 @@ func TestIntegration_Reserva_UpdateFullArray(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-ru", roles(), fullCreate(dateOffset(t, 30)))
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-ru", Roles: roles()}, fullCreate(dateOffset(t, 30)))
 
-	rsv, _ := svc.CreateReserva(ctx, "uid-ru", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Pedro",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
+	pessoaPedro := seedPessoa(t, client, "Pedro")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-ru", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaPedro),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
 	})
 	// meatRemaining = 88
 
-	// PATCH: adulto quantidade 2→4 (delta +2)
-	updated, err := svc.UpdateReserva(ctx, "uid-ru", roles(), ev.ID, rsv.ID, almoco.ReservaPayload{
-		Name:  "Pedro Souza",
+	// PATCH: adulto quantidade 2→4 (delta +2). pessoaId ausente = no-op, preserva o vínculo.
+	updated, err := svc.UpdateReserva(ctx, pessoas.Principal{PessoaID: "uid-ru", Roles: roles()}, ev.ID, rsv.ID, almoco.ReservaPayload{
 		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 4}},
 	})
 	if err != nil {
 		t.Fatalf("UpdateReserva: %v", err)
 	}
-	if updated.Name != "Pedro Souza" {
-		t.Errorf("name = %q, esperava 'Pedro Souza'", updated.Name)
+	if updated.Name != "Pedro" {
+		t.Errorf("name = %q, esperava 'Pedro' (derivado da Pessoa vinculada)", updated.Name)
 	}
 	// meatRemaining: 90 − 4 = 86
 	evSnap, _ := client.Collection("eventos").Doc(ev.ID).Get(ctx)
@@ -187,15 +198,16 @@ func TestIntegration_Reserva_DeleteRestoresCapacity(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-rd", roles(), fullCreate(dateOffset(t, 30)))
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rd", Roles: roles()}, fullCreate(dateOffset(t, 30)))
 
-	rsv, _ := svc.CreateReserva(ctx, "uid-rd", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Ana",
-		Items: []almoco.ReservaItemPayload{{Type: "vegana", Categoria: "adulto", Quantidade: 3}},
+	pessoaAna := seedPessoa(t, client, "Ana")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rd", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaAna),
+		Items:    []almoco.ReservaItemPayload{{Type: "vegana", Categoria: "adulto", Quantidade: 3}},
 	})
 	// veganRemaining = 10 − 3 = 7
 
-	delRes, err := svc.DeleteReserva(ctx, "uid-rd", roles(), ev.ID, rsv.ID)
+	delRes, err := svc.DeleteReserva(ctx, pessoas.Principal{PessoaID: "uid-rd", Roles: roles()}, ev.ID, rsv.ID)
 	if err != nil {
 		t.Fatalf("DeleteReserva: %v", err)
 	}
@@ -223,13 +235,14 @@ func TestIntegration_Reserva_Delete_ProdutoDeletedAfter(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-rpd", roles(), fullCreate(dateOffset(t, 30)))
-	prod, _ := svc.CreateProduto(ctx, "uid-rpd", roles(), ev.ID,
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rpd", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	prod, _ := svc.CreateProduto(ctx, pessoas.Principal{PessoaID: "uid-rpd", Roles: roles()}, ev.ID,
 		almoco.CreateProdutoPayload{Name: "Guaraná", Category: "bebida", Price: intPtr(250), Remaining: intPtr(5)})
 
 	// Cria reserva com produto (qty=2) → remaining=3
-	rsv, err := svc.CreateReserva(ctx, "uid-rpd", roles(), ev.ID, almoco.ReservaPayload{
-		Name:         "Carlos",
+	pessoaCarlos := seedPessoa(t, client, "Carlos")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rpd", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID:     rawID(pessoaCarlos),
 		Items:        []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 		ProductItems: []almoco.ProductItemPayload{{ProdutoID: prod.ID, Quantity: 2}},
 	})
@@ -238,12 +251,12 @@ func TestIntegration_Reserva_Delete_ProdutoDeletedAfter(t *testing.T) {
 	}
 
 	// Deleta o produto (simula "deletado depois")
-	if _, err := svc.DeleteProduto(ctx, "uid-rpd", roles(), ev.ID, prod.ID); err != nil {
+	if _, err := svc.DeleteProduto(ctx, pessoas.Principal{PessoaID: "uid-rpd", Roles: roles()}, ev.ID, prod.ID); err != nil {
 		t.Fatalf("DeleteProduto: %v", err)
 	}
 
 	// Cancela a reserva → pula restauração do produto inexistente; deve ser 200
-	if _, err := svc.DeleteReserva(ctx, "uid-rpd", roles(), ev.ID, rsv.ID); err != nil {
+	if _, err := svc.DeleteReserva(ctx, pessoas.Principal{PessoaID: "uid-rpd", Roles: roles()}, ev.ID, rsv.ID); err != nil {
 		t.Fatalf("DeleteReserva com produto deletado-depois deve ser 200: %v", err)
 	}
 }
@@ -256,15 +269,15 @@ func TestIntegration_Reserva_R3W1_PatchNewProdutoNotFound(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-r3w1a", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-r3w1a", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Paula",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-r3w1a", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaPaula := seedPessoa(t, client, "Paula")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-r3w1a", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaPaula),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 
 	// PATCH com produtoId NOVO inexistente → 404 (nunca dispensado por force — R3-W1)
-	_, err := svc.UpdateReserva(ctx, "uid-r3w1a", roles(), ev.ID, rsv.ID, almoco.ReservaPayload{
-		Name:         "Paula",
+	_, err := svc.UpdateReserva(ctx, pessoas.Principal{PessoaID: "uid-r3w1a", Roles: roles()}, ev.ID, rsv.ID, almoco.ReservaPayload{
 		Items:        []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 		ProductItems: []almoco.ProductItemPayload{{ProdutoID: "pid-nao-existe", Quantity: 1}},
 	})
@@ -279,24 +292,24 @@ func TestIntegration_Reserva_R3W1_PatchRemoveDeletedProduto(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-r3w1b", roles(), fullCreate(dateOffset(t, 30)))
-	prod, _ := svc.CreateProduto(ctx, "uid-r3w1b", roles(), ev.ID,
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-r3w1b", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	prod, _ := svc.CreateProduto(ctx, pessoas.Principal{PessoaID: "uid-r3w1b", Roles: roles()}, ev.ID,
 		almoco.CreateProdutoPayload{Name: "Suco", Category: "bebida", Price: intPtr(300), Remaining: intPtr(5)})
 
-	rsv, _ := svc.CreateReserva(ctx, "uid-r3w1b", roles(), ev.ID, almoco.ReservaPayload{
-		Name:         "Lúcia",
+	pessoaLucia := seedPessoa(t, client, "Lúcia")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-r3w1b", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID:     rawID(pessoaLucia),
 		Items:        []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 		ProductItems: []almoco.ProductItemPayload{{ProdutoID: prod.ID, Quantity: 2}},
 	})
 
 	// Deleta o produto (deletado-depois)
-	if _, err := svc.DeleteProduto(ctx, "uid-r3w1b", roles(), ev.ID, prod.ID); err != nil {
+	if _, err := svc.DeleteProduto(ctx, pessoas.Principal{PessoaID: "uid-r3w1b", Roles: roles()}, ev.ID, prod.ID); err != nil {
 		t.Fatalf("DeleteProduto: %v", err)
 	}
 
 	// PATCH removendo o produto deletado do conjunto (só-antigo, Δ<0) → 200, pula restauração
-	_, err := svc.UpdateReserva(ctx, "uid-r3w1b", roles(), ev.ID, rsv.ID, almoco.ReservaPayload{
-		Name:  "Lúcia",
+	_, err := svc.UpdateReserva(ctx, pessoas.Principal{PessoaID: "uid-r3w1b", Roles: roles()}, ev.ID, rsv.ID, almoco.ReservaPayload{
 		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 		// ProductItems vazio: remove o produto deletado do conjunto
 	})
@@ -316,34 +329,19 @@ func TestIntegration_Reserva_Gate_CapacidadeEsgotada(t *testing.T) {
 	// meatRemaining=0
 	eventoID := seedEventoOpen(t, client, 0, 10)
 
-	_, err := svc.CreateReserva(ctx, "uid-rgce", roles(), eventoID, almoco.ReservaPayload{
-		Name:  "Marta",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	pessoaMarta := seedPessoa(t, client, "Marta")
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rgce", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaMarta),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	expectHTTPError(t, err, 409)
 }
 
-func TestIntegration_Reserva_Gate_NomeDuplicado(t *testing.T) {
-	client := newTestClient(t)
-	defer client.Close()
-	clearCollection(t, client, "eventos")
-	clearCollection(t, client, "audit")
-	svc := almoco.NewService(client)
-	ctx := context.Background()
-
-	ev, _ := svc.CreateEvento(ctx, "uid-rgnd", roles(), fullCreate(dateOffset(t, 30)))
-
-	_, _ = svc.CreateReserva(ctx, "uid-rgnd", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "José Antônio",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
-	})
-	// Nome equivalente após normalização (diacríticos removidos + casefold) → 409
-	_, err := svc.CreateReserva(ctx, "uid-rgnd", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "jose antonio",
-		Items: []almoco.ReservaItemPayload{{Type: "simples", Categoria: "adulto", Quantidade: 1}},
-	})
-	expectHTTPError(t, err, 409)
-}
+// TestIntegration_Reserva_Gate_NomeDuplicado (checagem de duplicidade por
+// nome/contato) foi REMOVIDO nesta mordida (P11): a checagem por nome/contato
+// deixou de existir — superada pela checagem por pessoaId, já coberta por
+// TestIntegration_Reserva_PessoaId_DuplicadoNoEvento_409SemForce_CriaComForce
+// e por split_pessoa_obrigatoria/reserva_pessoa_obrigatoria (Passo 19/20).
 
 func TestIntegration_Reserva_Force_PratoNegativoEProdutoPiso(t *testing.T) {
 	client := newTestClient(t)
@@ -355,12 +353,13 @@ func TestIntegration_Reserva_Force_PratoNegativoEProdutoPiso(t *testing.T) {
 
 	// meatRemaining=1, produto remaining=1
 	eventoID := seedEventoOpen(t, client, 1, 0)
-	prod, _ := svc.CreateProduto(ctx, "uid-rf", roles(), eventoID,
+	prod, _ := svc.CreateProduto(ctx, pessoas.Principal{PessoaID: "uid-rf", Roles: roles()}, eventoID,
 		almoco.CreateProdutoPayload{Name: "Pudim", Category: "sobremesa", Price: intPtr(400), Remaining: intPtr(1)})
 
 	// force=true: adulto quantidade=3 > meatRemaining=1 (prato vai negativo); qty=2 > remaining=1 (piso 0, Opção C)
-	rsv, err := svc.CreateReserva(ctx, "uid-rf", roles(), eventoID, almoco.ReservaPayload{
-		Name:         "Roberto",
+	pessoaRoberto := seedPessoa(t, client, "Roberto")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rf", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID:     rawID(pessoaRoberto),
 		Items:        []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 3}},
 		ProductItems: []almoco.ProductItemPayload{{ProdutoID: prod.ID, Quantity: 2}},
 		Force:        true,
@@ -394,17 +393,18 @@ func TestIntegration_Reserva_Force_DuplicidadeAceita(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-rfd", roles(), fullCreate(dateOffset(t, 30)))
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rfd", Roles: roles()}, fullCreate(dateOffset(t, 30)))
 
-	_, _ = svc.CreateReserva(ctx, "uid-rfd", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Luisa",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	pessoaLuisa := seedPessoa(t, client, "Luisa")
+	_, _ = svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rfd", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaLuisa),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
-	// Mesmo nome + force=true → 200 (duplicidade dispensada)
-	_, err := svc.CreateReserva(ctx, "uid-rfd", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Luisa",
-		Items: []almoco.ReservaItemPayload{{Type: "simples", Categoria: "adulto", Quantidade: 1}},
-		Force: true,
+	// Mesma pessoaId + force=true → 200 (duplicidade dispensada)
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rfd", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaLuisa),
+		Items:    []almoco.ReservaItemPayload{{Type: "simples", Categoria: "adulto", Quantidade: 1}},
+		Force:    true,
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva com force+duplicidade: %v", err)
@@ -419,12 +419,13 @@ func TestIntegration_Reserva_ProdutoIlimitado_NaoToca(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-ril", roles(), fullCreate(dateOffset(t, 30)))
-	prod, _ := svc.CreateProduto(ctx, "uid-ril", roles(), ev.ID,
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-ril", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	prod, _ := svc.CreateProduto(ctx, pessoas.Principal{PessoaID: "uid-ril", Roles: roles()}, ev.ID,
 		almoco.CreateProdutoPayload{Name: "Água", Category: "bebida", Price: intPtr(150), Remaining: intPtr(-1)})
 
-	rsv, err := svc.CreateReserva(ctx, "uid-ril", roles(), ev.ID, almoco.ReservaPayload{
-		Name:         "Sandra",
+	pessoaSandra := seedPessoa(t, client, "Sandra")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-ril", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID:     rawID(pessoaSandra),
 		Items:        []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 		ProductItems: []almoco.ProductItemPayload{{ProdutoID: prod.ID, Quantity: 5}},
 	})
@@ -438,7 +439,7 @@ func TestIntegration_Reserva_ProdutoIlimitado_NaoToca(t *testing.T) {
 	}
 
 	// Cancelar também não toca remaining=-1
-	if _, err := svc.DeleteReserva(ctx, "uid-ril", roles(), ev.ID, rsv.ID); err != nil {
+	if _, err := svc.DeleteReserva(ctx, pessoas.Principal{PessoaID: "uid-ril", Roles: roles()}, ev.ID, rsv.ID); err != nil {
 		t.Fatalf("DeleteReserva: %v", err)
 	}
 	prodSnap2, _ := client.Collection("eventos").Doc(ev.ID).Collection("produtos").Doc(prod.ID).Get(ctx)
@@ -457,13 +458,14 @@ func TestIntegration_RegisterPayment_AppendsMudaAPagar(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-pay", roles(), fullCreate(dateOffset(t, 30)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-pay", Roles: roles()}, fullCreate(dateOffset(t, 30)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
-	rsv, err := svc.CreateReserva(ctx, "uid-pay", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Pagadora",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	pessoaPagadora := seedPessoa(t, client, "Pagadora")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-pay", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaPagadora),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	if err != nil {
 		t.Fatalf("CreateReserva: %v", err)
@@ -474,7 +476,7 @@ func TestIntegration_RegisterPayment_AppendsMudaAPagar(t *testing.T) {
 	}
 
 	// Registra pagamento parcial de $10.00
-	updated, err := svc.RegisterPayment(ctx, "uid-pay", roles(), ev.ID, rsv.ID,
+	updated, err := svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-pay", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
 	if err != nil {
 		t.Fatalf("RegisterPayment: %v", err)
@@ -491,7 +493,7 @@ func TestIntegration_RegisterPayment_AppendsMudaAPagar(t *testing.T) {
 	}
 
 	// Segundo pagamento → append cumulativo
-	updated2, err := svc.RegisterPayment(ctx, "uid-pay", roles(), ev.ID, rsv.ID,
+	updated2, err := svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-pay", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "square", Amount: 1000}}})
 	if err != nil {
 		t.Fatalf("RegisterPayment 2: %v", err)
@@ -523,13 +525,14 @@ func TestIntegration_RegisterPayment_ExcessoNegativo(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-payex", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-payex", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Doadora",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-payex", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaDoadora := seedPessoa(t, client, "Doadora")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-payex", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaDoadora),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	// aPagar = 2500; paga 5000 → aPagar fica -2500 (doação implícita, RSV-010)
-	updated, err := svc.RegisterPayment(ctx, "uid-payex", roles(), ev.ID, rsv.ID,
+	updated, err := svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-payex", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "etransfer", Amount: 5000}}})
 	if err != nil {
 		t.Fatalf("RegisterPayment excesso: %v", err)
@@ -547,16 +550,17 @@ func TestIntegration_SetCheckin_SetaCheckedInAt(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-ci", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-ci", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Check-inner",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-ci", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaCheckinner := seedPessoa(t, client, "Check-inner")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-ci", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaCheckinner),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	if rsv.CheckedInAt != nil {
 		t.Fatal("checkedInAt deveria ser nil antes do check-in")
 	}
 
-	updated, err := svc.SetCheckin(ctx, "uid-ci", roles(), ev.ID, rsv.ID)
+	updated, err := svc.SetCheckin(ctx, pessoas.Principal{PessoaID: "uid-ci", Roles: roles()}, ev.ID, rsv.ID)
 	if err != nil {
 		t.Fatalf("SetCheckin: %v", err)
 	}
@@ -574,6 +578,48 @@ func TestIntegration_SetCheckin_SetaCheckedInAt(t *testing.T) {
 	}
 }
 
+// TestIntegration_SetCheckinEm_PassaAposDefinirPoliticaDeData é a metade
+// positiva do Passo 9 (Architect.md §D4, R2-F8): DefinirPoliticaDeData com um
+// token de destino válido marca s.cargaAutorizada, e a MESMA chamada que
+// falhava com 409 em client nil passa a gravar checkedInAt no instante
+// explícito fornecido (meio-dia de Toronto da data do evento, na prática —
+// aqui só o valor bruto passado, a conversão de fuso é responsabilidade do
+// orquestrador, não deste método).
+func TestIntegration_SetCheckinEm_PassaAposDefinirPoliticaDeData(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+
+	auth, err := abrirAutorizacaoDeTeste(t)
+	if err != nil {
+		t.Fatalf("carga.Abrir: %v", err)
+	}
+
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-ci-em", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaCheckinner := seedPessoa(t, client, "Check-inner (carga)")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-ci-em", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaCheckinner),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	})
+
+	// Instala a política DEPOIS de criar evento/reserva — s.cargaAutorizada
+	// só passa a valer a partir desta chamada.
+	svc.DefinirPoliticaDeData(auth, carga.Politica{})
+
+	quando := time.Date(2026, 5, 31, 12, 0, 0, 0, time.UTC)
+	updated, err := svc.SetCheckinEm(ctx, pessoas.Principal{PessoaID: "uid-ci-em", Roles: roles()}, ev.ID, rsv.ID, quando)
+	if err != nil {
+		t.Fatalf("SetCheckinEm após DefinirPoliticaDeData deveria passar: %v", err)
+	}
+	if updated.CheckedInAt == nil || !updated.CheckedInAt.Equal(quando) {
+		t.Fatalf("checkedInAt = %v, esperava %v", updated.CheckedInAt, quando)
+	}
+}
+
 func TestIntegration_UnsetCheckin_LimpaCheckedInAt(t *testing.T) {
 	client := newTestClient(t)
 	defer client.Close()
@@ -582,19 +628,20 @@ func TestIntegration_UnsetCheckin_LimpaCheckedInAt(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-uci", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-uci", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Undoer",
-		Items: []almoco.ReservaItemPayload{{Type: "simples", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-uci", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaUndoer := seedPessoa(t, client, "Undoer")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-uci", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaUndoer),
+		Items:    []almoco.ReservaItemPayload{{Type: "simples", Categoria: "adulto", Quantidade: 1}},
 	})
 
 	// Faz check-in
-	if _, err := svc.SetCheckin(ctx, "uid-uci", roles(), ev.ID, rsv.ID); err != nil {
+	if _, err := svc.SetCheckin(ctx, pessoas.Principal{PessoaID: "uid-uci", Roles: roles()}, ev.ID, rsv.ID); err != nil {
 		t.Fatalf("SetCheckin: %v", err)
 	}
 
 	// Desfaz check-in
-	undone, err := svc.UnsetCheckin(ctx, "uid-uci", roles(), ev.ID, rsv.ID)
+	undone, err := svc.UnsetCheckin(ctx, pessoas.Principal{PessoaID: "uid-uci", Roles: roles()}, ev.ID, rsv.ID)
 	if err != nil {
 		t.Fatalf("UnsetCheckin: %v", err)
 	}
@@ -620,19 +667,20 @@ func TestIntegration_DeleteReserva_RSV015_CheckInBloqueiaCancel(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-rsv15", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-rsv15", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Confirmado",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rsv15", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaConfirmado := seedPessoa(t, client, "Confirmado")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rsv15", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaConfirmado),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 
 	// Faz check-in
-	if _, err := svc.SetCheckin(ctx, "uid-rsv15", roles(), ev.ID, rsv.ID); err != nil {
+	if _, err := svc.SetCheckin(ctx, pessoas.Principal{PessoaID: "uid-rsv15", Roles: roles()}, ev.ID, rsv.ID); err != nil {
 		t.Fatalf("SetCheckin: %v", err)
 	}
 
 	// Tentar cancelar → deve retornar 409
-	_, err := svc.DeleteReserva(ctx, "uid-rsv15", roles(), ev.ID, rsv.ID)
+	_, err := svc.DeleteReserva(ctx, pessoas.Principal{PessoaID: "uid-rsv15", Roles: roles()}, ev.ID, rsv.ID)
 	expectHTTPError(t, err, 409)
 }
 
@@ -644,13 +692,14 @@ func TestIntegration_RegisterPayment_APagarZeroAceitaPagamento(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-pz", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-pz", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Quitada",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-pz", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaQuitada := seedPessoa(t, client, "Quitada")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-pz", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaQuitada),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	// aPagar = 2500; quita exatamente
-	paid, err := svc.RegisterPayment(ctx, "uid-pz", roles(), ev.ID, rsv.ID,
+	paid, err := svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-pz", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 2500}}})
 	if err != nil {
 		t.Fatalf("RegisterPayment quitação: %v", err)
@@ -659,7 +708,7 @@ func TestIntegration_RegisterPayment_APagarZeroAceitaPagamento(t *testing.T) {
 		t.Fatalf("aPagar após quitação = %d, esperava 0", paid.APagar)
 	}
 	// Com aPagar=0, novo pagamento ainda é aceito (excesso → doação, RSV-010)
-	extra, err := svc.RegisterPayment(ctx, "uid-pz", roles(), ev.ID, rsv.ID,
+	extra, err := svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-pz", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "square", Amount: 500}}})
 	if err != nil {
 		t.Fatalf("RegisterPayment sobre aPagar=0: %v", err)
@@ -680,18 +729,19 @@ func TestIntegration_Checkin_Pagamento_UndoCheckin_Encadeados(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-enc", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-enc", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Encadeada",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-enc", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaEncadeada := seedPessoa(t, client, "Encadeada")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-enc", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaEncadeada),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 
 	// Check-in
-	if _, err := svc.SetCheckin(ctx, "uid-enc", roles(), ev.ID, rsv.ID); err != nil {
+	if _, err := svc.SetCheckin(ctx, pessoas.Principal{PessoaID: "uid-enc", Roles: roles()}, ev.ID, rsv.ID); err != nil {
 		t.Fatalf("SetCheckin: %v", err)
 	}
 	// Pagamento enquanto com check-in
-	paid, err := svc.RegisterPayment(ctx, "uid-enc", roles(), ev.ID, rsv.ID,
+	paid, err := svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-enc", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
 	if err != nil {
 		t.Fatalf("RegisterPayment com check-in: %v", err)
@@ -703,7 +753,7 @@ func TestIntegration_Checkin_Pagamento_UndoCheckin_Encadeados(t *testing.T) {
 		t.Errorf("payments len = %d, esperava 1", len(paid.Payments))
 	}
 	// Desfaz check-in — pagamento deve ser preservado (independência)
-	undone, err := svc.UnsetCheckin(ctx, "uid-enc", roles(), ev.ID, rsv.ID)
+	undone, err := svc.UnsetCheckin(ctx, pessoas.Principal{PessoaID: "uid-enc", Roles: roles()}, ev.ID, rsv.ID)
 	if err != nil {
 		t.Fatalf("UnsetCheckin: %v", err)
 	}
@@ -726,17 +776,18 @@ func TestIntegration_SetCheckin_TakeoutCompleto(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-tk", roles(), fullCreate(dateOffset(t, 30)))
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-tk", Roles: roles()}, fullCreate(dateOffset(t, 30)))
 	// Reserva 100% takeout (sem dine-in)
-	rsv, _ := svc.CreateReserva(ctx, "uid-tk", roles(), ev.ID, almoco.ReservaPayload{
-		Name: "Só Takeout",
+	pessoaTakeout := seedPessoa(t, client, "Só Takeout")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-tk", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaTakeout),
 		Items: []almoco.ReservaItemPayload{
 			{Type: "tradicional", Categoria: "pote", Quantidade: 2},
 			{Type: "vegana", Categoria: "takeout-completo", Quantidade: 1},
 		},
 	})
 	// Check-in de reserva takeout deve funcionar igual (sem restrição de categoria)
-	updated, err := svc.SetCheckin(ctx, "uid-tk", roles(), ev.ID, rsv.ID)
+	updated, err := svc.SetCheckin(ctx, pessoas.Principal{PessoaID: "uid-tk", Roles: roles()}, ev.ID, rsv.ID)
 	if err != nil {
 		t.Fatalf("SetCheckin takeout: %v", err)
 	}
@@ -753,20 +804,21 @@ func TestIntegration_Checkin_Undo_AuditGravado(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-ciaud", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-ciaud", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Auditada",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-ciaud", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaAuditada := seedPessoa(t, client, "Auditada")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-ciaud", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaAuditada),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 
 	// Audit baseline após criação (1 entrada de criação)
 	baseSnaps, _ := client.Collection("audit").Documents(ctx).GetAll()
 	base := len(baseSnaps)
 
-	if _, err := svc.SetCheckin(ctx, "uid-ciaud", roles(), ev.ID, rsv.ID); err != nil {
+	if _, err := svc.SetCheckin(ctx, pessoas.Principal{PessoaID: "uid-ciaud", Roles: roles()}, ev.ID, rsv.ID); err != nil {
 		t.Fatalf("SetCheckin: %v", err)
 	}
-	if _, err := svc.UnsetCheckin(ctx, "uid-ciaud", roles(), ev.ID, rsv.ID); err != nil {
+	if _, err := svc.UnsetCheckin(ctx, pessoas.Principal{PessoaID: "uid-ciaud", Roles: roles()}, ev.ID, rsv.ID); err != nil {
 		t.Fatalf("UnsetCheckin: %v", err)
 	}
 
@@ -789,12 +841,13 @@ func TestIntegration_Reserva_VendaADescoberto_CancelarRestora(t *testing.T) {
 	ctx := context.Background()
 
 	eventoID := seedEventoOpen(t, client, 90, 10)
-	prod, _ := svc.CreateProduto(ctx, "uid-rvad", roles(), eventoID,
+	prod, _ := svc.CreateProduto(ctx, pessoas.Principal{PessoaID: "uid-rvad", Roles: roles()}, eventoID,
 		almoco.CreateProdutoPayload{Name: "Pudim", Category: "sobremesa", Price: intPtr(400), Remaining: intPtr(1)})
 
 	// force: qty=3 > remaining=1 → piso em 0 (Opção C)
-	rsv, err := svc.CreateReserva(ctx, "uid-rvad", roles(), eventoID, almoco.ReservaPayload{
-		Name:         "Fernanda",
+	pessoaFernanda := seedPessoa(t, client, "Fernanda")
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rvad", Roles: roles()}, eventoID, almoco.ReservaPayload{
+		PessoaID:     rawID(pessoaFernanda),
 		Items:        []almoco.ReservaItemPayload{{Type: "simples", Categoria: "adulto", Quantidade: 1}},
 		ProductItems: []almoco.ProductItemPayload{{ProdutoID: prod.ID, Quantity: 3}},
 		Force:        true,
@@ -808,7 +861,7 @@ func TestIntegration_Reserva_VendaADescoberto_CancelarRestora(t *testing.T) {
 	}
 
 	// Cancelar → restaura aditivo: 0 + 3 = 3 (reembolso de venda a descoberto)
-	if _, err := svc.DeleteReserva(ctx, "uid-rvad", roles(), eventoID, rsv.ID); err != nil {
+	if _, err := svc.DeleteReserva(ctx, pessoas.Principal{PessoaID: "uid-rvad", Roles: roles()}, eventoID, rsv.ID); err != nil {
 		t.Fatalf("DeleteReserva: %v", err)
 	}
 	prodSnap2, _ := client.Collection("eventos").Doc(eventoID).Collection("produtos").Doc(prod.ID).Get(ctx)
@@ -828,15 +881,16 @@ func TestIntegration_RevokePayment_Happy_RemoveEntradaRecomputa(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-rvk", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-rvk", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Revogável",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rvk", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaRevogavel := seedPessoa(t, client, "Revogável")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rvk", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaRevogavel),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	// aPagar inicial = 2500; registra 2 pagamentos
-	r1, _ := svc.RegisterPayment(ctx, "uid-rvk", roles(), ev.ID, rsv.ID,
+	r1, _ := svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-rvk", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
-	_, _ = svc.RegisterPayment(ctx, "uid-rvk", roles(), ev.ID, rsv.ID,
+	_, _ = svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-rvk", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "square", Amount: 500}}})
 	_ = r1
 
@@ -845,7 +899,7 @@ func TestIntegration_RevokePayment_Happy_RemoveEntradaRecomputa(t *testing.T) {
 	baseAuditSnaps, _ := client.Collection("audit").Documents(ctx).GetAll()
 	baseAudit := len(baseAuditSnaps)
 
-	updated, err := svc.RevokePayment(ctx, "uid-rvk", roles(), ev.ID, rsv.ID, 0,
+	updated, err := svc.RevokePayment(ctx, pessoas.Principal{PessoaID: "uid-rvk", Roles: roles()}, ev.ID, rsv.ID, 0,
 		almoco.RevokePaymentPayload{
 			Expected:      almoco.Payment{Method: "dinheiro", Amount: 1000},
 			ExpectedCount: 2,
@@ -901,16 +955,17 @@ func TestIntegration_RevokePayment_409_ExpectedDivergente(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-rvk409a", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-rvk409a", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Conflito A",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rvk409a", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaConflitoA := seedPessoa(t, client, "Conflito A")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rvk409a", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaConflitoA),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
-	_, _ = svc.RegisterPayment(ctx, "uid-rvk409a", roles(), ev.ID, rsv.ID,
+	_, _ = svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-rvk409a", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
 
 	// Envia Expected errado (square em vez de dinheiro) → 409
-	_, err := svc.RevokePayment(ctx, "uid-rvk409a", roles(), ev.ID, rsv.ID, 0,
+	_, err := svc.RevokePayment(ctx, pessoas.Principal{PessoaID: "uid-rvk409a", Roles: roles()}, ev.ID, rsv.ID, 0,
 		almoco.RevokePaymentPayload{
 			Expected:      almoco.Payment{Method: "square", Amount: 1000}, // divergente
 			ExpectedCount: 1,
@@ -928,20 +983,21 @@ func TestIntegration_RevokePayment_409_ExpectedCountDivergente(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-rvk409b", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-rvk409b", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Conflito B",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rvk409b", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaConflitoB := seedPessoa(t, client, "Conflito B")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rvk409b", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaConflitoB),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	// 2 pagamentos idênticos: dinheiro 1000 + dinheiro 1000
-	_, _ = svc.RegisterPayment(ctx, "uid-rvk409b", roles(), ev.ID, rsv.ID,
+	_, _ = svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-rvk409b", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{
 			{Method: "dinheiro", Amount: 1000},
 			{Method: "dinheiro", Amount: 1000},
 		}})
 
 	// Envia expectedCount=1 mas há 2 no array → 409 (contagem divergente)
-	_, err := svc.RevokePayment(ctx, "uid-rvk409b", roles(), ev.ID, rsv.ID, 0,
+	_, err := svc.RevokePayment(ctx, pessoas.Principal{PessoaID: "uid-rvk409b", Roles: roles()}, ev.ID, rsv.ID, 0,
 		almoco.RevokePaymentPayload{
 			Expected:      almoco.Payment{Method: "dinheiro", Amount: 1000},
 			ExpectedCount: 1, // divergente — array tem 2
@@ -957,16 +1013,17 @@ func TestIntegration_RevokePayment_409_IndexForaDeRange(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-rvk409c", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-rvk409c", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Conflito C",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rvk409c", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaConflitoC := seedPessoa(t, client, "Conflito C")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rvk409c", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaConflitoC),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
-	_, _ = svc.RegisterPayment(ctx, "uid-rvk409c", roles(), ev.ID, rsv.ID,
+	_, _ = svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-rvk409c", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
 
 	// index=5 fora de range (só há 1 pagamento) → 409
-	_, err := svc.RevokePayment(ctx, "uid-rvk409c", roles(), ev.ID, rsv.ID, 5,
+	_, err := svc.RevokePayment(ctx, pessoas.Principal{PessoaID: "uid-rvk409c", Roles: roles()}, ev.ID, rsv.ID, 5,
 		almoco.RevokePaymentPayload{
 			Expected:      almoco.Payment{Method: "dinheiro", Amount: 1000},
 			ExpectedCount: 1,
@@ -983,16 +1040,17 @@ func TestIntegration_RevokePayment_409_IndexNegativo(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-rvk409d", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-rvk409d", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Conflito D",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rvk409d", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaConflitoD := seedPessoa(t, client, "Conflito D")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rvk409d", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaConflitoD),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
-	_, _ = svc.RegisterPayment(ctx, "uid-rvk409d", roles(), ev.ID, rsv.ID,
+	_, _ = svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-rvk409d", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
 
 	// index=-1 → guard index<0 → 409
-	_, err := svc.RevokePayment(ctx, "uid-rvk409d", roles(), ev.ID, rsv.ID, -1,
+	_, err := svc.RevokePayment(ctx, pessoas.Principal{PessoaID: "uid-rvk409d", Roles: roles()}, ev.ID, rsv.ID, -1,
 		almoco.RevokePaymentPayload{
 			Expected:      almoco.Payment{Method: "dinheiro", Amount: 1000},
 			ExpectedCount: 1,
@@ -1010,20 +1068,21 @@ func TestIntegration_EditPayment_Happy_TrocaMetodoValorRecomputa(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-edt", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-edt", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Editável",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-edt", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaEditavel := seedPessoa(t, client, "Editável")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-edt", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaEditavel),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	// aPagar inicial = 2500; registra 1 pagamento (dinheiro, 1000)
-	_, _ = svc.RegisterPayment(ctx, "uid-edt", roles(), ev.ID, rsv.ID,
+	_, _ = svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-edt", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
 
 	baseAuditSnaps, _ := client.Collection("audit").Documents(ctx).GetAll()
 	baseAudit := len(baseAuditSnaps)
 
 	// Edita para square, 2000
-	updated, err := svc.EditPayment(ctx, "uid-edt", roles(), ev.ID, rsv.ID, 0,
+	updated, err := svc.EditPayment(ctx, pessoas.Principal{PessoaID: "uid-edt", Roles: roles()}, ev.ID, rsv.ID, 0,
 		almoco.EditPaymentPayload{
 			Expected:      almoco.Payment{Method: "dinheiro", Amount: 1000},
 			ExpectedCount: 1,
@@ -1081,16 +1140,17 @@ func TestIntegration_EditPayment_409_Mismatch(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-edt409", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-edt409", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Conflito Edit",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-edt409", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaConflitoEdit := seedPessoa(t, client, "Conflito Edit")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-edt409", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaConflitoEdit),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
-	_, _ = svc.RegisterPayment(ctx, "uid-edt409", roles(), ev.ID, rsv.ID,
+	_, _ = svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-edt409", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
 
 	// Envia expected errado (square 999 em vez de dinheiro 1000) → 409
-	_, err := svc.EditPayment(ctx, "uid-edt409", roles(), ev.ID, rsv.ID, 0,
+	_, err := svc.EditPayment(ctx, pessoas.Principal{PessoaID: "uid-edt409", Roles: roles()}, ev.ID, rsv.ID, 0,
 		almoco.EditPaymentPayload{
 			Expected:      almoco.Payment{Method: "square", Amount: 999}, // divergente
 			ExpectedCount: 1,
@@ -1108,16 +1168,17 @@ func TestIntegration_EditPayment_409_IndexForaDeRange(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-edt409c", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-edt409c", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Conflito Edit C",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-edt409c", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaConflitoEditC := seedPessoa(t, client, "Conflito Edit C")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-edt409c", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaConflitoEditC),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
-	_, _ = svc.RegisterPayment(ctx, "uid-edt409c", roles(), ev.ID, rsv.ID,
+	_, _ = svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-edt409c", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
 
 	// index=5 fora de range (só há 1 pagamento) → 409
-	_, err := svc.EditPayment(ctx, "uid-edt409c", roles(), ev.ID, rsv.ID, 5,
+	_, err := svc.EditPayment(ctx, pessoas.Principal{PessoaID: "uid-edt409c", Roles: roles()}, ev.ID, rsv.ID, 5,
 		almoco.EditPaymentPayload{
 			Expected:      almoco.Payment{Method: "dinheiro", Amount: 1000},
 			ExpectedCount: 1,
@@ -1135,16 +1196,17 @@ func TestIntegration_EditPayment_409_IndexNegativo(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-edt409d", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-edt409d", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Conflito Edit D",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-edt409d", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaConflitoEditD := seedPessoa(t, client, "Conflito Edit D")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-edt409d", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaConflitoEditD),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
-	_, _ = svc.RegisterPayment(ctx, "uid-edt409d", roles(), ev.ID, rsv.ID,
+	_, _ = svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-edt409d", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
 
 	// index=-1 → guard index<0 → 409
-	_, err := svc.EditPayment(ctx, "uid-edt409d", roles(), ev.ID, rsv.ID, -1,
+	_, err := svc.EditPayment(ctx, pessoas.Principal{PessoaID: "uid-edt409d", Roles: roles()}, ev.ID, rsv.ID, -1,
 		almoco.EditPaymentPayload{
 			Expected:      almoco.Payment{Method: "dinheiro", Amount: 1000},
 			ExpectedCount: 1,
@@ -1162,17 +1224,18 @@ func TestIntegration_RevokePayment_Happy_UltimoRemovido_ArrayVazio(t *testing.T)
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, _ := svc.CreateEvento(ctx, "uid-rvkvazio", roles(), fullCreate(dateOffset(t, 30)))
-	rsv, _ := svc.CreateReserva(ctx, "uid-rvkvazio", roles(), ev.ID, almoco.ReservaPayload{
-		Name:  "Vazio",
-		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rvkvazio", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaVazio := seedPessoa(t, client, "Vazio")
+	rsv, _ := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rvkvazio", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaVazio),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
 	})
 	// Registra 1 pagamento dinheiro 1000 → aPagar = 2500 - 1000 = 1500
-	_, _ = svc.RegisterPayment(ctx, "uid-rvkvazio", roles(), ev.ID, rsv.ID,
+	_, _ = svc.RegisterPayment(ctx, pessoas.Principal{PessoaID: "uid-rvkvazio", Roles: roles()}, ev.ID, rsv.ID,
 		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 1000}}})
 
 	// Revoga o único pagamento → payments vazio, aPagar volta ao total
-	updated, err := svc.RevokePayment(ctx, "uid-rvkvazio", roles(), ev.ID, rsv.ID, 0,
+	updated, err := svc.RevokePayment(ctx, pessoas.Principal{PessoaID: "uid-rvkvazio", Roles: roles()}, ev.ID, rsv.ID, 0,
 		almoco.RevokePaymentPayload{
 			Expected:      almoco.Payment{Method: "dinheiro", Amount: 1000},
 			ExpectedCount: 1,
@@ -1186,5 +1249,245 @@ func TestIntegration_RevokePayment_Happy_UltimoRemovido_ArrayVazio(t *testing.T)
 	// aPagar volta ao total: 1 adulto × precoAdulto(2500) = 2500
 	if updated.APagar != 2500 {
 		t.Errorf("aPagar = %d, esperava 2500 após revogar o único pagamento", updated.APagar)
+	}
+}
+
+// seedPessoa cria uma Pessoa direto no emulador (espelha
+// atendimento/agendamento_integration_test.go:~354-362) — basta o doc existir
+// para o tx.Get de validação do almoco passar.
+func seedPessoa(t *testing.T, client *firestore.Client, name string) string {
+	t.Helper()
+	ctx := context.Background()
+	pref := client.Collection("pessoas").NewDoc()
+	if _, err := pref.Set(ctx, map[string]interface{}{
+		"name":     name,
+		"nameFold": strings.ToLower(name),
+		"contact":  "",
+		"phoneKey": "",
+	}); err != nil {
+		t.Fatalf("seed pessoa: %v", err)
+	}
+	return pref.ID
+}
+
+// TestIntegration_Reserva_PessoaId_ValidoLinka verifica o vínculo com o catálogo
+// (catalogo-pessoas-almoco): pessoaId de uma Pessoa existente é gravado no doc e
+// retornado.
+func TestIntegration_Reserva_PessoaId_ValidoLinka(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	clearCollection(t, client, "pessoas")
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rpid", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaID := seedPessoa(t, client, "Maria Catálogo")
+
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rpid", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		PessoaID: rawID(pessoaID),
+	})
+	if err != nil {
+		t.Fatalf("CreateReserva com pessoaId válido: %v", err)
+	}
+	if rsv.PessoaID != pessoaID {
+		t.Errorf("PessoaID = %q, esperava %q", rsv.PessoaID, pessoaID)
+	}
+	snap, err := client.Collection("eventos").Doc(ev.ID).Collection("reservas").Doc(rsv.ID).Get(ctx)
+	if err != nil {
+		t.Fatalf("get reserva: %v", err)
+	}
+	if snap.Data()["pessoaId"] != pessoaID {
+		t.Errorf("persisted pessoaId = %v, esperava %s", snap.Data()["pessoaId"], pessoaID)
+	}
+}
+
+// TestIntegration_Reserva_PessoaId_InexistenteRetorna400 garante que um pessoaId
+// que não existe no catálogo é rejeitado (400) antes de gravar a reserva.
+func TestIntegration_Reserva_PessoaId_InexistenteRetorna400(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	clearCollection(t, client, "pessoas")
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rpid404", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rpid404", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		PessoaID: rawID("nao-existe"),
+	})
+	expectHTTPError(t, err, 400)
+
+	snaps, err := client.Collection("eventos").Doc(ev.ID).Collection("reservas").Documents(ctx).GetAll()
+	if err != nil {
+		t.Fatalf("listar reservas: %v", err)
+	}
+	if len(snaps) != 0 {
+		t.Errorf("esperava 0 reservas após 400, veio %d", len(snaps))
+	}
+}
+
+// TestIntegration_Reserva_PessoaId_Tombstoned_Retorna400 garante que CreateReserva
+// rejeita vínculo com uma Pessoa mesclada (mergedInto preenchido), mesmo o doc
+// existindo — D16/R2-B1: sem isso o tombstone não segura nada, uma aba velha
+// ainda consegue criar referência para o registro morto.
+func TestIntegration_Reserva_PessoaId_Tombstoned_Retorna400(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	clearCollection(t, client, "pessoas")
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rpidts", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaID := seedPessoa(t, client, "Mesclada Fantasma")
+	if _, err := client.Collection("pessoas").Doc(pessoaID).Update(ctx, []firestore.Update{
+		{Path: "mergedInto", Value: "pessoa-canonica-x"},
+	}); err != nil {
+		t.Fatalf("tombstoning pessoa: %v", err)
+	}
+
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rpidts", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		PessoaID: rawID(pessoaID),
+	})
+	expectHTTPError(t, err, 400)
+
+	snaps, err := client.Collection("eventos").Doc(ev.ID).Collection("reservas").Documents(ctx).GetAll()
+	if err != nil {
+		t.Fatalf("listar reservas: %v", err)
+	}
+	if len(snaps) != 0 {
+		t.Errorf("esperava 0 reservas após 400, veio %d", len(snaps))
+	}
+}
+
+// TestIntegration_Reserva_PessoaId_AusenteRetorna400 (P11: vínculo obrigatório
+// no Almoço) substitui o antigo AusenteFicaVazio — sem pessoaId no payload, a
+// criação é rejeitada com 400 "pessoa é obrigatória" e nenhuma reserva é
+// gravada. Cobertura mais ampla (null/""/"  ", PATCH) vive em
+// reserva_pessoa_obrigatoria_integration_test.go (Passo 19).
+func TestIntegration_Reserva_PessoaId_AusenteRetorna400(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	clearCollection(t, client, "pessoas")
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rpidvazio", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rpidvazio", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	})
+	expectHTTPError(t, err, 400)
+
+	snaps, err := client.Collection("eventos").Doc(ev.ID).Collection("reservas").Documents(ctx).GetAll()
+	if err != nil {
+		t.Fatalf("listar reservas: %v", err)
+	}
+	if len(snaps) != 0 {
+		t.Errorf("esperava 0 reservas após 400, veio %d", len(snaps))
+	}
+}
+
+// TestIntegration_Reserva_PessoaId_DuplicadoNoEvento_409SemForce_CriaComForce
+// verifica o warning D6: pessoaId já vinculado a outra reserva do evento gera
+// 409 dispensável por force. Desde a P11 a checagem por pessoaId é a ÚNICA —
+// a de nome/contato saiu do service (superada, o documento não carrega mais
+// os dois campos).
+func TestIntegration_Reserva_PessoaId_DuplicadoNoEvento_409SemForce_CriaComForce(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	clearCollection(t, client, "pessoas")
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rpiddup", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaID := seedPessoa(t, client, "Pessoa Duplicada")
+
+	_, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rpiddup", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		PessoaID: rawID(pessoaID),
+	})
+	if err != nil {
+		t.Fatalf("primeira CreateReserva: %v", err)
+	}
+
+	// mesma pessoaId → 409 deve ser o de pessoaId (não há mais checagem de nome/contato)
+	_, err = svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rpiddup", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		PessoaID: rawID(pessoaID),
+	})
+	expectHTTPError(t, err, 409)
+	if he, ok := err.(*almoco.HTTPError); ok && he.Message != "já existe uma reserva vinculada a esta pessoa neste evento" {
+		t.Errorf("mensagem = %q, esperava a mensagem do warning D6", he.Message)
+	}
+
+	// com force: true, a segunda reserva é criada mesmo com pessoaId duplicado
+	rsv2, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rpiddup", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		PessoaID: rawID(pessoaID),
+		Force:    true,
+	})
+	if err != nil {
+		t.Fatalf("CreateReserva com force: %v", err)
+	}
+	if rsv2.PessoaID != pessoaID {
+		t.Errorf("PessoaID = %q, esperava %q", rsv2.PessoaID, pessoaID)
+	}
+}
+
+// TestIntegration_Reserva_PessoaId_PatchPreserva garante preservação por
+// OMISSÃO: UpdateReserva (PATCH) preserva o pessoaId existente quando o campo
+// não vem no payload (P10, revoga D7 — o valor enviado agora GRAVA; ver
+// reserva_vinculo_integration_test.go para a cobertura da troca/adoção/
+// desvínculo). D7 dizia "imutável via PATCH" para qualquer payload; o
+// comportamento atual é mais estreito: só a AUSÊNCIA da chave preserva.
+func TestIntegration_Reserva_PessoaId_PatchPreserva(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	clearCollection(t, client, "pessoas")
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+
+	ev, _ := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-rpidpatch", Roles: roles()}, fullCreate(dateOffset(t, 30)))
+	pessoaID := seedPessoa(t, client, "Vínculo Estável")
+
+	rsv, err := svc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-rpidpatch", Roles: roles()}, ev.ID, almoco.ReservaPayload{
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		PessoaID: rawID(pessoaID),
+	})
+	if err != nil {
+		t.Fatalf("CreateReserva: %v", err)
+	}
+
+	// PATCH não envia pessoaId — deve permanecer preservado por omissão (P10), não zerado.
+	updated, err := svc.UpdateReserva(ctx, pessoas.Principal{PessoaID: "uid-rpidpatch", Roles: roles()}, ev.ID, rsv.ID, almoco.ReservaPayload{
+		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	})
+	if err != nil {
+		t.Fatalf("UpdateReserva: %v", err)
+	}
+	if updated.PessoaID != pessoaID {
+		t.Errorf("PessoaID após PATCH = %q, esperava preservado %q (omissão)", updated.PessoaID, pessoaID)
+	}
+	snap, err := client.Collection("eventos").Doc(ev.ID).Collection("reservas").Doc(rsv.ID).Get(ctx)
+	if err != nil {
+		t.Fatalf("get reserva: %v", err)
+	}
+	if snap.Data()["pessoaId"] != pessoaID {
+		t.Errorf("persisted pessoaId após PATCH = %v, esperava %s", snap.Data()["pessoaId"], pessoaID)
 	}
 }

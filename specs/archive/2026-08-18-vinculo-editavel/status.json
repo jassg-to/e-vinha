@@ -1,0 +1,9 @@
+{
+  "feature": "vinculo-editavel",
+  "status": "complete",
+  "current_step": 30,
+  "total_steps": 30,
+  "completed_steps": [1, "1b", 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, "12b", 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, "22b", 23, 24, 25, 26, "26b"],
+  "errors": [],
+  "notes": "TODOS OS 30 PASSOS CONCLUIDOS. Verificacao final definitiva: backend go vet limpo + go test -p 1 -v ./... sob emulador real = 627 PASS, 0 FAIL, 0 SKIP (almoco 84.1% cov, atendimento 85.9% cov). Frontend: npm run check 0 erros, npm run lint limpo, npm run build ok, vitest 49 arquivos/517 testes verdes (coverage all-files 85.84% linhas, threshold 70%). E2E: just e2e-ci de ponta a ponta, 107/107 verdes, incluindo os 13 testes novos de frontend/e2e/vinculo-editavel.test.ts. Doc STATE.md ganhou AD-045; D7 da catalogo-pessoas-almoco marcada revogada (com qualificador da spec de origem, per CriticReview X1); ROADMAP.md: P10 marcada codigo-completo-aguardando-Fase-5, P11 (forcar-vinculo-almoco) registrada com o conteudo do Analyst SS Excluido. BR-ALM-RSV-027 e BR-AF-AGD-021 reescritas (as 3 afirmacoes de imutavel via PATCH corrigidas). Um bug real de teste (nao de producao) foi encontrado e corrigido durante a verificacao final: auditDetalheParaAlvo em reserva_vinculo_integration_test.go assumia ordem cronologica de Documents(ctx).GetAll() do Firestore, que NAO e garantida — causou falha intermitente em 2 testes (AdocaoDeOrfa, Desvinculo) sob 'go test -cover' isolado; corrigido ordenando por campo timestamp. Confirmado estavel em 8 execucoes limpas consecutivas (-count=1). Nenhum erro, nenhum blocker. Pronto para Fase 5 (sdd-avaliador, contexto fresco) — nao arquivar ainda."
+}

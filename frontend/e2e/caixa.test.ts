@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { seedPessoa } from "./global-setup.ts";
 
 /**
  * Smoke E2E do happy-path do Caixa (feature caixa-checkin-pagamentos).
@@ -28,6 +29,7 @@ import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
 const EVENTOS_BASE = `${EMULATOR_FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/eventos`;
 const SEED_EVENTO_ID = "e2e-caixa-smoke";
 const SEED_RESERVA_ID = "e2e-caixa-reserva";
+const SEED_PESSOA_ID = "e2e-pessoa-caixa-smoke";
 
 async function seedEventoCaixa(): Promise<void> {
   const d = new Date();
@@ -63,11 +65,14 @@ async function seedEventoCaixa(): Promise<void> {
     },
   );
 
+  // P11: toda reserva precisa de vínculo — semeia a Pessoa antes.
+  await seedPessoa(SEED_PESSOA_ID, "Caixa E2E", "");
+
   // Semeia a reserva na subcoleção via REST (upsert via PATCH com updateMask).
   // Formato Firestore REST typed fields. precoAdulto=2500; 1 adulto → aPagar=2500.
   const reservaUrl =
     `${EVENTOS_BASE}/${SEED_EVENTO_ID}/reservas/${SEED_RESERVA_ID}` +
-    `?updateMask.fieldPaths=name&updateMask.fieldPaths=contact&updateMask.fieldPaths=items` +
+    `?updateMask.fieldPaths=pessoaId&updateMask.fieldPaths=items` +
     `&updateMask.fieldPaths=productItems&updateMask.fieldPaths=extraCharge` +
     `&updateMask.fieldPaths=payments&updateMask.fieldPaths=checkedInAt` +
     `&updateMask.fieldPaths=createdAt&updateMask.fieldPaths=createdBy&updateMask.fieldPaths=updatedAt`;
@@ -79,8 +84,7 @@ async function seedEventoCaixa(): Promise<void> {
     },
     body: JSON.stringify({
       fields: {
-        name: { stringValue: "Caixa E2E" },
-        contact: { stringValue: "" },
+        pessoaId: { stringValue: SEED_PESSOA_ID },
         items: {
           arrayValue: {
             values: [

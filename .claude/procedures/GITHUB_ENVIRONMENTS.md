@@ -37,6 +37,11 @@ Pré-requisito de auth para a seção de GitHub:
 gh auth status   # precisa de escopo repo
 ```
 
+> **PowerShell 7 (Windows nativo):** os blocos `bash` abaixo usam `\` para continuar a linha,
+> `$VAR=`, `for ... do ... done` e `< arquivo`, que não existem em PowerShell. Onde isso aparece há
+> um bloco `powershell` ao lado (continuação de linha = crase `` ` ``; `< arquivo` vira `Get-Content -Raw`).
+> Comandos de uma linha só (`gh`, `gcloud`, `git`) rodam iguais nos dois shells e não foram duplicados.
+
 ---
 
 ## Parte A — Provisionar `test-evinha` (Passos 4–9)
@@ -74,7 +79,7 @@ gcloud firestore databases describe '(default)' --project <PROJECT>
 
 1. Authentication → Get started.
 2. Sign-in method → Google → Enable. Public-facing name: **"e-Vinha"**;
-   Support email: **gestao@example.com**.
+   Support email: **`<e-mail de suporte do JASSG>`**.
 3. Settings → Authorized domains → Add domain: **`testinha.jassg.ca`**.
    (`localhost` já vem; preview channels `*.web.app` são cobertos por wildcard.)
 
@@ -89,40 +94,113 @@ gcloud artifacts repositories create evinha \
 gcloud artifacts repositories describe evinha \
   --location=northamerica-northeast2 --project <PROJECT>   # verificar
 ```
+
+```powershell
+gcloud artifacts repositories create evinha `
+  --repository-format=docker `
+  --location=northamerica-northeast2 `
+  --project <PROJECT>
+
+gcloud artifacts repositories describe evinha `
+  --location=northamerica-northeast2 --project <PROJECT>   # verificar
+```
 O nome do repo (`evinha`) e a região são os mesmos que `deploy.yaml` deriva em
 `REGISTRY` — não mudar.
 
-### Passo 8 — SA única de deploy `evinha-deploy@<PROJECT>`
+### Passo 8 — SAs de deploy `evinha-deploy@<PROJECT>` e de runtime `evinha-api@<PROJECT>`
+
+Duas SAs, privilégio mínimo (enxugado em 2026-10-29, auditoria de abertura do código —
+AD-077). A de **runtime** é a identidade do backend no Cloud Run e só toca o Firestore;
+a de **deploy** só publica. Nenhuma das duas tem `firebase.admin` (acesso total aos dados
+do Firestore e do Auth), `serviceAccountTokenCreator` (assumir qualquer SA do projeto) ou
+`serviceAccountUser` em nível de projeto. O `deploy.yaml` passa `--service-account
+evinha-api@…` explicitamente — sem a SA de runtime o deploy falha.
 
 ```bash
+# Runtime: só Firestore
+gcloud iam service-accounts create evinha-api \
+  --display-name="API (runtime do Cloud Run)" --project <PROJECT>
+API=evinha-api@<PROJECT>.iam.gserviceaccount.com
+gcloud projects add-iam-policy-binding <PROJECT> \
+  --member="serviceAccount:$API" --role=roles/datastore.user
+
+# Deploy
 gcloud iam service-accounts create evinha-deploy \
   --display-name="Deploy (CI/CD)" --project <PROJECT>
-
 SA=evinha-deploy@<PROJECT>.iam.gserviceaccount.com
 for ROLE in \
   roles/run.admin \
   roles/artifactregistry.writer \
-  roles/iam.serviceAccountUser \
-  roles/firebase.admin \
   roles/firebasehosting.admin \
-  roles/iam.serviceAccountTokenCreator ; do
+  roles/firebaserules.admin \
+  roles/datastore.indexAdmin \
+  roles/serviceusage.serviceUsageConsumer ; do
   gcloud projects add-iam-policy-binding <PROJECT> \
     --member="serviceAccount:$SA" --role="$ROLE"
 done
+# actAs só na SA de runtime, não no projeto inteiro
+gcloud iam service-accounts add-iam-policy-binding "$API" \
+  --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser --project <PROJECT>
 
 gcloud iam service-accounts keys create evinha-deploy-test.json \
   --iam-account="$SA"
 ```
-A união dos seis papéis substitui o par `evinha-cicd@`/`evinha-hosting@` e remove
-o passo de re-auth. A mesma chave alimenta `gcloud auth`, `firebase deploy` (ADC)
-e `firebaseServiceAccount` do hosting. **Não** é a SA de runtime do Cloud Run
-(Compute Engine default, fora de escopo).
+
+```powershell
+# Runtime: só Firestore
+gcloud iam service-accounts create evinha-api `
+  --display-name="API (runtime do Cloud Run)" --project <PROJECT>
+$API = 'evinha-api@<PROJECT>.iam.gserviceaccount.com'
+gcloud projects add-iam-policy-binding <PROJECT> `
+  --member="serviceAccount:$API" --role=roles/datastore.user
+
+# Deploy
+gcloud iam service-accounts create evinha-deploy `
+  --display-name="Deploy (CI/CD)" --project <PROJECT>
+$SA = 'evinha-deploy@<PROJECT>.iam.gserviceaccount.com'
+$roles = @(
+  'roles/run.admin',
+  'roles/artifactregistry.writer',
+  'roles/firebasehosting.admin',
+  'roles/firebaserules.admin',
+  'roles/datastore.indexAdmin',
+  'roles/serviceusage.serviceUsageConsumer'
+)
+foreach ($role in $roles) {
+  gcloud projects add-iam-policy-binding <PROJECT> `
+    --member="serviceAccount:$SA" --role="$role"
+}
+# actAs só na SA de runtime, não no projeto inteiro
+gcloud iam service-accounts add-iam-policy-binding $API `
+  --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser --project <PROJECT>
+
+gcloud iam service-accounts keys create evinha-deploy-test.json `
+  --iam-account="$SA"
+```
+A mesma chave alimenta `gcloud auth`, `firebase deploy` (ADC) e `firebaseServiceAccount`
+do hosting. `run.admin` (e não `run.developer`) porque o `--allow-unauthenticated` do
+deploy reescreve a IAM policy do serviço. `serviceUsageConsumer` é o que o `firebase
+deploy` usa para checar que as APIs estão ligadas.
+
+A SA default do Compute Engine (`<num>-compute@developer`) **não** roda nada: não
+deixar `roles/editor` nela (o default do projeto concede). Remover:
+`gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<num>-compute@developer.gserviceaccount.com --role=roles/editor`.
+
+Em `test-evinha` a SA de deploy se chama `deploy@` (legado do cutover AD-025), não
+`evinha-deploy@` — mesmos papéis.
 
 Verificar papéis:
 ```bash
 gcloud projects get-iam-policy <PROJECT> \
   --flatten="bindings[].members" \
   --filter="bindings.members:evinha-deploy@<PROJECT>.iam.gserviceaccount.com" \
+  --format="value(bindings.role)"
+```
+
+```powershell
+gcloud projects get-iam-policy <PROJECT> `
+  --flatten="bindings[].members" `
+  --filter="bindings.members:evinha-deploy@<PROJECT>.iam.gserviceaccount.com" `
   --format="value(bindings.role)"
 ```
 
@@ -141,6 +219,13 @@ gcloud projects get-iam-policy <PROJECT> \
      -d '{"displayName":"e-Vinha"}' \
      "https://firebase.googleapis.com/v1beta1/projects/<PROJECT>/webApps"
    # depois GET .../webApps/<appId>/config → entrega apiKey/authDomain/appId/etc (Passo 11).
+   ```
+   ```powershell
+   $TOK = gcloud auth print-access-token
+   # `curl` em PowerShell é alias de Invoke-WebRequest — usar curl.exe (ou Invoke-RestMethod)
+   curl.exe -s -X POST -H "Authorization: Bearer $TOK" -H "Content-Type: application/json" `
+     -d '{\"displayName\":\"e-Vinha\"}' `
+     "https://firebase.googleapis.com/v1beta1/projects/<PROJECT>/webApps"
    ```
    Sem Web App, `GET .../webApps` retorna `{}` e o Passo 11 não tem o que preencher.
 1. Firebase console → Hosting → criar site (se necessário). **Anotar o `siteId` real.**
@@ -180,6 +265,13 @@ gh secret set VITE_FIREBASE_STORAGE_BUCKET     --env test --repo jassg-to/e-vinh
 gh secret set VITE_FIREBASE_MESSAGING_SENDER_ID --env test --repo jassg-to/e-vinha
 gh secret set VITE_FIREBASE_APP_ID             --env test --repo jassg-to/e-vinha
 ```
+
+```powershell
+# `<` não existe em PowerShell: entrar o arquivo pelo pipe (-Raw preserva o JSON inteiro)
+Get-Content -Raw evinha-deploy-test.json | gh secret set DEPLOY_SA_KEY --env test --repo jassg-to/e-vinha
+# As 6 VITE_FIREBASE_*: mesmos comandos do bloco bash acima (uma linha cada, sem `\`)
+gh secret set VITE_FIREBASE_API_KEY --env test --repo jassg-to/e-vinha
+```
 Nomes **sem sufixo** — é o ambiente selecionado que resolve o valor. Depois apagar
 `evinha-deploy-test.json` do disco.
 
@@ -212,6 +304,7 @@ Acompanhar em Actions. **Captar a URL do Cloud Run** gerada:
 gcloud run services describe evinha-api \
   --region northamerica-northeast2 --project <PROJECT> \
   --format="value(status.url)"
+# PowerShell: mesma linha com crase (`) no lugar de `\` no fim de cada linha
 # formato: https://evinha-api-<projectNumber>.northamerica-northeast2.run.app
 ```
 > Neste 1º deploy `vars.VITE_API_BASE_URL` ainda está vazio → o frontend é buildado
@@ -222,6 +315,7 @@ gcloud run services describe evinha-api \
 ```bash
 gh variable set VITE_API_BASE_URL --env test --repo jassg-to/e-vinha \
   --body "<URL do Passo 13>"
+# PowerShell: crase (`) no lugar de `\`, ou tudo numa linha só
 # Re-disparar o workflow (re-run em Actions, ou um push vazio em `test`)
 git commit --allow-empty -m "ci: rebuild test frontend com VITE_API_BASE_URL" && git push
 ```
@@ -260,6 +354,7 @@ chave por `evinha-deploy-prod.json`.
 gh api -X PUT /repos/jassg-to/e-vinha/environments/prod    # sem protection rules
 
 gh secret set DEPLOY_SA_KEY --env prod --repo jassg-to/e-vinha < evinha-deploy-prod.json
+# PowerShell: Get-Content -Raw evinha-deploy-prod.json | gh secret set DEPLOY_SA_KEY --env prod --repo jassg-to/e-vinha
 # 6× VITE_FIREBASE_* de PROD (valores que hoje vivem nos secrets PROD_VITE_*)
 gh secret set VITE_FIREBASE_API_KEY             --env prod --repo jassg-to/e-vinha
 # ... (as 5 restantes, idem Passo 11)
@@ -332,6 +427,21 @@ for S in GCP_SA_KEY_DEV GCP_SA_KEY_PROD FIREBASE_SERVICE_ACCOUNT_DEV FIREBASE_SE
   DEV_VITE_FIREBASE_APP_ID PROD_VITE_FIREBASE_APP_ID ; do
   gh secret delete "$S" --repo jassg-to/e-vinha 2>/dev/null || true
 done
+```
+
+```powershell
+$secrets = @(
+  'GCP_SA_KEY_DEV', 'GCP_SA_KEY_PROD', 'FIREBASE_SERVICE_ACCOUNT_DEV', 'FIREBASE_SERVICE_ACCOUNT_PROD',
+  'DEV_VITE_FIREBASE_API_KEY', 'PROD_VITE_FIREBASE_API_KEY',
+  'DEV_VITE_FIREBASE_AUTH_DOMAIN', 'PROD_VITE_FIREBASE_AUTH_DOMAIN',
+  'DEV_VITE_FIREBASE_PROJECT_ID', 'PROD_VITE_FIREBASE_PROJECT_ID',
+  'DEV_VITE_FIREBASE_STORAGE_BUCKET', 'PROD_VITE_FIREBASE_STORAGE_BUCKET',
+  'DEV_VITE_FIREBASE_MESSAGING_SENDER_ID', 'PROD_VITE_FIREBASE_MESSAGING_SENDER_ID',
+  'DEV_VITE_FIREBASE_APP_ID', 'PROD_VITE_FIREBASE_APP_ID'
+)
+foreach ($s in $secrets) {
+  gh secret delete $s --repo jassg-to/e-vinha 2>$null   # ignora "não existe", como o `|| true`
+}
 ```
 Confirmar que as pipelines (`test`, `prod`, `preview`) seguem verdes após a remoção.
 

@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { clearNonFixturePessoas } from "./global-setup.ts";
 
 /**
  * Smoke E2E do happy-path de reservas (feature reservas-modos).
@@ -153,7 +154,7 @@ test.describe("almoço — fluxo de reservas", () => {
     await expect(page.getByText("Nenhuma reserva")).toBeVisible();
 
     // Vagas restantes aparecem no header (seed: meatRemaining=90, veganRemaining=10).
-    // Escopadas ao container .vagas — "Vegana" também é option do seletor de tipo no /novo.
+    // Escopadas ao container .vagas — "Vegana" também é linha da grade de pratos no /novo.
     const vagasLista = page.locator(".vagas").first();
     await expect(vagasLista).toContainText("Carne");
     await expect(vagasLista).toContainText("90");
@@ -169,23 +170,21 @@ test.describe("almoço — fluxo de reservas", () => {
     await expect(vagasForm).toContainText("Carne");
     await expect(vagasForm).toContainText("Vegana");
 
-    // Preenche nome (primeiro input[type="text"] da página).
+    // Preenche nome (primeiro input[type="text"] da página) e resolve o
+    // vínculo — P11: pessoaId passou a ser obrigatório na criação.
     await page.locator('input[type="text"]').first().fill("João E2E");
+    await page.getByRole("button", { name: 'Criar "João E2E"' }).click();
 
-    // Item 1: categoria=adulto (já selecionado por default), quantidade=2.
+    // Item 1: o form nasce com 1 Simples Adulto semeado — mais um toque na
+    // célula da grade eleva a quantidade para 2.
     await page
-      .locator('.item-row select[name="categoria"]')
-      .first()
-      .selectOption("adulto");
-    await page.locator('.item-row input[name="quantidade"]').first().fill("2");
+      .getByRole("button", { name: "Adicionar Simples Adulto" })
+      .click();
 
-    // Adiciona segundo item: categoria=infantil, quantidade=1.
-    await page.getByRole("button", { name: "+ Adicionar prato" }).click();
+    // Item 2: 1 Simples Infantil (um toque na célula correspondente).
     await page
-      .locator('.item-row select[name="categoria"]')
-      .nth(1)
-      .selectOption("infantil");
-    await page.locator('.item-row input[name="quantidade"]').nth(1).fill("1");
+      .getByRole("button", { name: "Adicionar Simples Infantil" })
+      .click();
 
     // Submete.
     await page.getByRole("button", { name: "Criar reserva" }).click();
@@ -195,7 +194,7 @@ test.describe("almoço — fluxo de reservas", () => {
 
     // Reserva aparece na lista com nome e resumo (ReservaCard: "N itens · $X.XX").
     // 2 adultos ($25) + 1 infantil ($10) = 3 itens, $60.00 total.
-    await expect(page.getByText("João E2E")).toBeVisible();
+    await expect(page.getByText("João E2E", { exact: true })).toBeVisible();
     // ReservaCard mostra "N itens" (não breakdown por tipo); G2-6 coberto por ReservaItemsEditor.test.ts.
     await expect(page.getByText("3 itens")).toBeVisible();
   });
@@ -210,13 +209,14 @@ test.describe("almoço — fluxo de reservas", () => {
     await expect(page).toHaveURL(/\/reservas\/novo\/?$/);
 
     await page.locator('input[type="text"]').first().fill("Infantil E2E");
+    await page.getByRole("button", { name: 'Criar "Infantil E2E"' }).click();
 
-    // Único item: categoria=infantil, quantidade=1.
+    // Único item infantil: remover o Simples Adulto do seed (célula-menos ou
+    // stepper do resumo — first() pega a célula) e adicionar 1 Simples Infantil.
+    await page.getByLabel("Remover um Simples Adulto").first().click();
     await page
-      .locator('.item-row select[name="categoria"]')
-      .first()
-      .selectOption("infantil");
-    await page.locator('.item-row input[name="quantidade"]').first().fill("1");
+      .getByRole("button", { name: "Adicionar Simples Infantil" })
+      .click();
 
     await page.getByRole("button", { name: "Criar reserva" }).click();
 
@@ -225,7 +225,7 @@ test.describe("almoço — fluxo de reservas", () => {
 
     // A reserva cai em estado "devendo" e a lista exibe "A pagar: $10.00".
     // $10.00 = precoInfantil 1000 centavos ≠ $12.50 = floor(precoAdulto/2). AD-028.
-    await expect(page.getByText("Infantil E2E")).toBeVisible();
+    await expect(page.getByText("Infantil E2E", { exact: true })).toBeVisible();
     await expect(page.getByText(/A pagar: \$10\.00/)).toBeVisible();
   });
 
@@ -235,6 +235,9 @@ test.describe("almoço — fluxo de reservas", () => {
     // Criar reserva para garantir que a lista não está vazia neste teste isolado.
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
     await page.locator('input[type="text"]').first().fill("Visibilidade E2E");
+    await page
+      .getByRole("button", { name: 'Criar "Visibilidade E2E"' })
+      .click();
     await page.getByRole("button", { name: "Criar reserva" }).click();
     await expect(page).toHaveURL(/\/reservas\/?$/);
 
@@ -261,6 +264,7 @@ test.describe("almoço — fluxo de reservas", () => {
     // Criar reserva para cancelar neste teste.
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
     await page.locator('input[type="text"]').first().fill("Cancelar E2E");
+    await page.getByRole("button", { name: 'Criar "Cancelar E2E"' }).click();
     await page.getByRole("button", { name: "Criar reserva" }).click();
     await expect(page).toHaveURL(/\/reservas\/?$/);
 
@@ -299,6 +303,7 @@ test.describe("almoço — fluxo de reservas", () => {
     // Criar reserva (1 prato adulto, tipo default) → consome capacidade de carne.
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
     await page.locator('input[type="text"]').first().fill("Totais E2E");
+    await page.getByRole("button", { name: 'Criar "Totais E2E"' }).click();
     await page.getByRole("button", { name: "Criar reserva" }).click();
     await expect(page).toHaveURL(/\/reservas\/?$/);
 
@@ -331,9 +336,13 @@ test.describe("almoço — fluxo de reservas", () => {
         `/almoco/eventos/${SEED_OVERRIDE_EVENTO_ID}/reservas/novo`,
       );
       await page.locator('input[type="text"]').first().fill("Override E2E");
+      await page.getByRole("button", { name: 'Criar "Override E2E"' }).click();
 
-      // Selecionar tipo vegana: primeiro select em .item-row (sem name, antes de select[name="categoria"])
-      await page.locator(".item-row select").first().selectOption("vegana");
+      // Vegana no lugar do seed: remove o Simples Adulto e toca na célula Vegana Adulto.
+      await page.getByLabel("Remover um Simples Adulto").first().click();
+      await page
+        .getByRole("button", { name: "Adicionar Vegana Adulto" })
+        .click();
 
       // Submeter — backend retorna 409 "capacidade de vegana insuficiente"
       await page.getByRole("button", { name: "Criar reserva" }).click();
@@ -351,7 +360,55 @@ test.describe("almoço — fluxo de reservas", () => {
 
       // Sucesso → redireciona para lista; reserva aparece
       await expect(page).toHaveURL(/\/reservas\/?$/);
-      await expect(page.getByText("Override E2E")).toBeVisible();
+      await expect(
+        page.getByText("Override E2E", { exact: true }),
+      ).toBeVisible();
+    });
+  });
+
+  // Smoke do vínculo com o catálogo de Pessoas (catalogo-pessoas-almoco):
+  // criar reserva selecionando/criando uma Pessoa no PessoaPicker → submit ok.
+  // Exercita o gate requireCatalogo ampliado (Step 5) com o role "almoco".
+  test.describe("catalogo-pessoas-almoco: vínculo via PessoaPicker", () => {
+    const PESSOAS_URL = `${EMULATOR_FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/pessoas`;
+
+    // clearNonFixturePessoas (não um clear cego): este describe herda
+    // `role: "almoco"` do describe pai (linha 141) — apagar a coleção
+    // inteira orfanizaria `users/{uid}.pessoaId` do próprio fixture user
+    // "almoco" usado nos testes abaixo (P5/D1).
+    async function clearPessoas(): Promise<void> {
+      await clearNonFixturePessoas(PESSOAS_URL);
+    }
+
+    test.beforeAll(clearPessoas);
+    test.afterAll(clearPessoas);
+
+    test("cria Pessoa nova via PessoaPicker e vincula à reserva", async ({
+      authedPage: page,
+    }) => {
+      await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
+
+      // 1º/2º inputs de texto do form são nome/telefone do PessoaPicker
+      // (a substituição do TextField livre pelo picker é o que esta feature muda).
+      await page.locator('input[type="text"]').first().fill("Catálogo E2E");
+
+      // Sem match no catálogo (coleção limpa) → aparece "Criar" do picker.
+      // Nome exato (não /^Criar/): a página também tem o botão "Criar reserva".
+      const criar = page.getByRole("button", { name: 'Criar "Catálogo E2E"' });
+      await expect(criar).toBeVisible();
+      await criar.click();
+      await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+
+      // Submete com o seed padrão (1 Simples Adulto).
+      await page.getByRole("button", { name: "Criar reserva" }).click();
+
+      // Sucesso → lista de reservas; reserva com vínculo aparece normalmente.
+      // Escopar ao ReservaCard (role button) — o snackbar "Pessoa […] criada"
+      // também contém o texto e ainda pode estar visível nesse instante.
+      await expect(page).toHaveURL(/\/reservas\/?$/);
+      await expect(
+        page.getByRole("button", { name: /Catálogo E2E/ }),
+      ).toBeVisible();
     });
   });
 });

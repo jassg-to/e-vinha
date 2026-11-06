@@ -77,12 +77,11 @@ describe("api", () => {
     });
   });
 
-  it("syncUser returns typed UserDoc on 200", async () => {
+  it("syncUser returns typed SessaoDoc on 200", async () => {
     const expected = {
       uid: "uid-1",
-      displayName: "Test User",
-      email: "test@test.com",
-      photoURL: "",
+      pessoaId: "p1",
+      nome: "Test User",
       roles: {},
       createdAt: "2024-01-01T00:00:00Z",
       lastLoginAt: "2024-01-01T00:00:00Z",
@@ -94,45 +93,69 @@ describe("api", () => {
       json: async () => expected,
     });
 
-    const result = await api.syncUser({
-      displayName: "Test User",
-      email: "test@test.com",
-      photoURL: "",
-    });
+    const result = await api.syncUser();
 
+    const [, init] = mockFetch.mock.calls[0];
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeUndefined();
     expect(result.uid).toBe("uid-1");
+    expect(result.pessoaId).toBe("p1");
     expect(result.roles).toEqual({});
   });
 
-  it("patchRoles hits PATCH /api/v1/users/{uid}/roles with serialized body", async () => {
+  it("reresolverSessao POSTs to /api/v1/auth/reresolve with no body (D6)", async () => {
+    const expected = {
+      uid: "uid-1",
+      pessoaId: "p-canonico",
+      nome: "Test User",
+      roles: { almoco: "voluntario" },
+      createdAt: "2024-01-01T00:00:00Z",
+      lastLoginAt: "2024-01-01T00:00:00Z",
+    };
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => expected,
+    });
+
+    const result = await api.reresolverSessao();
+
+    const [url, options] = mockFetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/auth\/reresolve$/);
+    expect(options?.method).toBe("POST");
+    expect(options?.body).toBeUndefined();
+    expect(result.pessoaId).toBe("p-canonico");
+  });
+
+  it("patchRoles hits PATCH /api/v1/pessoas/{pessoaId}/roles with serialized body", async () => {
     mockFetch.mockResolvedValue({
       ok: true,
       status: 200,
       json: async () => ({}),
     });
 
-    await api.patchRoles("uid-x", { almoco: "membro" });
+    await api.patchRoles("pessoa-x", { almoco: "voluntario" });
 
     expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining("/api/v1/users/uid-x/roles"),
+      expect.stringContaining("/api/v1/pessoas/pessoa-x/roles"),
       expect.objectContaining({
         method: "PATCH",
-        body: JSON.stringify({ almoco: "membro" }),
+        body: JSON.stringify({ almoco: "voluntario" }),
       }),
     );
   });
 
-  it("patchRoles hits PATCH /api/v1/users/{uid}/roles with gestao body", async () => {
+  it("patchRoles hits PATCH /api/v1/pessoas/{pessoaId}/roles with gestao body", async () => {
     mockFetch.mockResolvedValue({
       ok: true,
       status: 200,
       json: async () => ({}),
     });
 
-    await api.patchRoles("uid-y", { gestao: "admin" });
+    await api.patchRoles("pessoa-y", { gestao: "admin" });
 
     expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining("/api/v1/users/uid-y/roles"),
+      expect.stringContaining("/api/v1/pessoas/pessoa-y/roles"),
       expect.objectContaining({
         method: "PATCH",
         body: JSON.stringify({ gestao: "admin" }),
@@ -153,18 +176,18 @@ describe("api", () => {
     expect(url).toMatch(/\/api\/v1\/audit$/);
   });
 
-  it("getAudit appends actorUid and targetUid filters as query string", async () => {
+  it("getAudit appends actorPessoaId and targetId filters as query string", async () => {
     mockFetch.mockResolvedValue({
       ok: true,
       status: 200,
       json: async () => [],
     });
 
-    await api.getAudit({ actorUid: "a-1", targetUid: "t-2" });
+    await api.getAudit({ actorPessoaId: "a-1", targetId: "t-2" });
 
     const [url] = mockFetch.mock.calls[0];
-    expect(url).toContain("actorUid=a-1");
-    expect(url).toContain("targetUid=t-2");
+    expect(url).toContain("actorPessoaId=a-1");
+    expect(url).toContain("targetId=t-2");
   });
 
   it("throws with status when API returns non-401 error and parses error body", async () => {
@@ -377,8 +400,6 @@ describe("api", () => {
     });
 
     const payload = {
-      name: "Maria",
-      contact: "+14165551234",
       items: [
         {
           type: "tradicional" as const,
@@ -390,6 +411,7 @@ describe("api", () => {
       productItems: [],
       extraCharge: 0,
       force: false,
+      pessoaId: "pessoa-abc",
     };
     await api.createReserva("ev-1", payload);
 
@@ -402,6 +424,27 @@ describe("api", () => {
     );
   });
 
+  it("createReserva inclui pessoaId no corpo quando setado (catalogo-pessoas-almoco)", async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({ id: "rsv-1" }),
+    });
+
+    const payload = {
+      items: [],
+      productItems: [],
+      extraCharge: 0,
+      force: false,
+      pessoaId: "pessoa-abc",
+    };
+    await api.createReserva("ev-1", payload);
+
+    const [, options] = mockFetch.mock.calls[0];
+    const body = JSON.parse(options?.body as string);
+    expect(body.pessoaId).toBe("pessoa-abc");
+  });
+
   it("updateReserva PATCHes serialized payload to /api/v1/almoco/eventos/{id}/reservas/{reservaId}", async () => {
     mockFetch.mockResolvedValue({
       ok: true,
@@ -410,8 +453,6 @@ describe("api", () => {
     });
 
     const payload = {
-      name: "Pedro",
-      contact: "",
       items: [
         {
           type: "simples" as const,
@@ -430,6 +471,42 @@ describe("api", () => {
       expect.stringContaining("/api/v1/almoco/eventos/ev-2/reservas/rsv-2"),
       expect.objectContaining({
         method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    );
+  });
+
+  it("splitReserva POSTs pessoaId de cada lado quando setado (catalogo-pessoas-almoco)", async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ original: { id: "rsv-2" }, nova: { id: "rsv-3" } }),
+    });
+
+    const payload = {
+      left: {
+        items: [],
+        productItems: [],
+        extraCharge: 0,
+        payments: [],
+        pessoaId: "pessoa-esquerda",
+      },
+      right: {
+        items: [],
+        productItems: [],
+        extraCharge: 0,
+        payments: [],
+        pessoaId: "pessoa-direita",
+      },
+    };
+    await api.splitReserva("ev-2", "rsv-2", payload);
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "/api/v1/almoco/eventos/ev-2/reservas/rsv-2/divisao",
+      ),
+      expect.objectContaining({
+        method: "POST",
         body: JSON.stringify(payload),
       }),
     );
@@ -545,6 +622,110 @@ describe("api", () => {
       message:
         "os pagamentos mudaram desde que você abriu — recarregue e tente de novo",
       status: 409,
+    });
+  });
+
+  it("previewMergePessoas hits GET /api/v1/pessoas/merge/preview with targetId and duplicateId", async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        target: {},
+        duplicate: {},
+        resolvedTargetId: "t-1",
+        resolvedDuplicateId: "d-1",
+        consolidaMembro: false,
+        podeConcluir: true,
+        motivoBloqueio: "",
+        referencias: { reservas: 0, agendamentos: 0, membros: 0, logins: 0 },
+      }),
+    });
+
+    await api.previewMergePessoas("t-1", "d-1");
+
+    const [url, options] = mockFetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/pessoas\/merge\/preview\?/);
+    expect(url).toContain("targetId=t-1");
+    expect(url).toContain("duplicateId=d-1");
+    expect(options?.method).toBeUndefined();
+  });
+
+  it("mergePessoas posts to /api/v1/pessoas/merge with the origem selectors", async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        target: { id: "t-1", name: "Sobrevivente" },
+        resolvedTargetId: "t-1",
+        resolvedDuplicateId: "d-1",
+        reapontadas: { reservas: 2, agendamentos: 1, membros: 0, logins: 1 },
+        consolidouMembro: false,
+        residuo: { reservas: 0, agendamentos: 0, membros: 0, logins: 0 },
+      }),
+    });
+
+    const result = await api.mergePessoas({
+      targetId: "t-1",
+      duplicateId: "d-1",
+      name: "target",
+      contact: "duplicate",
+      endereco: "target",
+      telefoneMembro: "target",
+      autorizaImagem: "target",
+    });
+
+    const [url, options] = mockFetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/pessoas\/merge$/);
+    expect(options?.method).toBe("POST");
+    expect(JSON.parse(options?.body as string)).toEqual({
+      targetId: "t-1",
+      duplicateId: "d-1",
+      name: "target",
+      contact: "duplicate",
+      endereco: "target",
+      telefoneMembro: "target",
+      autorizaImagem: "target",
+    });
+    expect(result.reapontadas).toEqual({
+      reservas: 2,
+      agendamentos: 1,
+      membros: 0,
+      logins: 1,
+    });
+    // D7: residuo desserializa como Referencias com os 4 campos, não mais
+    // um número único (residuoPendente).
+    expect(result.residuo).toEqual({
+      reservas: 0,
+      agendamentos: 0,
+      membros: 0,
+      logins: 0,
+    });
+  });
+
+  it("mergePessoas exposes status 403 when consolidation lacks secretario", async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({
+        error:
+          "Ambas as pessoas possuem registro de membro. Concluir esta mesclagem exige papel de secretário no módulo Membros.",
+      }),
+    });
+
+    await expect(
+      api.mergePessoas({
+        targetId: "t-1",
+        duplicateId: "d-1",
+        name: "target",
+        contact: "target",
+        endereco: "target",
+        telefoneMembro: "target",
+        autorizaImagem: "target",
+      }),
+    ).rejects.toMatchObject({
+      message:
+        "Ambas as pessoas possuem registro de membro. Concluir esta mesclagem exige papel de secretário no módulo Membros.",
+      status: 403,
     });
   });
 });

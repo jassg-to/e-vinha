@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/stores";
-  import { Button, TextField } from "m3-svelte";
+  import { Button } from "m3-svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import {
     api,
@@ -12,15 +12,16 @@
     type Evento,
   } from "$lib/api";
   import { snackbarStore } from "$lib/stores/snackbar";
-  import { guessE164 } from "$lib/phone";
   import ReservaItemsEditor from "$lib/components/ReservaItemsEditor.svelte";
   import OverrideConfirm from "$lib/components/OverrideConfirm.svelte";
   import VagasRestantes from "$lib/components/VagasRestantes.svelte";
+  import PessoaPicker from "$lib/components/pessoas/PessoaPicker.svelte";
 
   const eventoId = $page.params.id ?? "";
 
   let name = $state("");
   let contact = $state("");
+  let pessoaId = $state("");
   let items = $state<ReservaItemPayload[]>([
     { type: "simples", categoria: "adulto", quantidade: 1, notes: "" },
   ]);
@@ -46,22 +47,17 @@
     }
   });
 
-  function onContactBlur(): void {
-    contact = guessE164(contact);
-  }
-
   async function enviar(force: boolean): Promise<void> {
     // Limpar confirmação obsoleta no início de cada tentativa
     overrideMotivo = null;
     submitting = true;
     try {
       await api.createReserva(eventoId, {
-        name: name.trim(),
-        contact,
         items,
         productItems,
         extraCharge,
         force,
+        pessoaId,
       });
       snackbarStore.show({ text: "Reserva criada.", severity: "info" });
       goto(`/almoco/eventos/${eventoId}/reservas`);
@@ -81,6 +77,17 @@
 
   function onSubmit(e: SubmitEvent): void {
     e.preventDefault();
+    // Guarda manual (defesa em profundidade — P11, vínculo obrigatório): o
+    // botão já fica disabled com pessoaId === "", mas o PessoaPicker zera
+    // pessoaId sempre que o operador digita em vez de selecionar uma
+    // sugestão, então o estado inválido é alcançável a qualquer momento.
+    if (pessoaId === "") {
+      snackbarStore.show({
+        text: "Selecione ou crie uma pessoa antes de criar a reserva.",
+        severity: "error",
+      });
+      return;
+    }
     enviar(false);
   }
 </script>
@@ -100,13 +107,20 @@
   {/if}
 
   <form class="form" onsubmit={onSubmit}>
-    <TextField label="Nome" type="text" bind:value={name} required />
-    <TextField
-      label="Contato (telefone)"
-      type="text"
-      inputmode="tel"
-      bind:value={contact}
-      onblur={onContactBlur}
+    <!-- name/contact viraram rascunho de CRIAÇÃO de Pessoa no PessoaPicker
+         (P11) — não são mais campos da reserva. Só pessoaId vai no payload.
+         requireVinculo mostra o aviso visual quando o operador digita sem
+         selecionar (mesmo padrão de Recepção/Agendamentos); o bloqueio de
+         verdade é o disabled do botão + a guarda manual em onSubmit — o
+         PessoaPicker zera pessoaId sempre que o operador digita em vez de
+         selecionar uma sugestão. -->
+    <PessoaPicker
+      bind:name
+      bind:contact
+      bind:pessoaId
+      contactLabel="Telefone ou usuário do WhatsApp"
+      required
+      requireVinculo
     />
 
     <ReservaItemsEditor
@@ -114,6 +128,7 @@
       bind:productItems
       bind:extraCharge
       {produtos}
+      evento={eventoAtual}
     />
 
     <div class="actions">
@@ -121,6 +136,7 @@
         variant="filled"
         type="submit"
         disabled={submitting ||
+          pessoaId === "" ||
           (items.length === 0 && productItems.length === 0)}
       >
         Criar reserva

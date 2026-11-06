@@ -26,7 +26,7 @@ Nenhum. `p SplitReservaPayload` é o param do método (`split_service.go:99`); `
 
 ### Round 2 Riscos residuais (não verificáveis offline)
 
-- Smoke `caixa-split.test.ts` não foi executado (sem emulador/`vite build` no harden). Todos os símbolos/labels referenciados existem estaticamente; a confirmação real (`onSnapshot` pós-mutação refletindo as 2 linhas, redirect para `/almoco/caixa`) acontece no `just e2e` do `sdd-coder`. Item 18/29/31 do checklist de harden cobre o restante.
+- Smoke `caixa-split.test.ts` não foi executado (sem emulador/`vite build` no harden). Todos os símbolos/labels referenciados existem estaticamente; a confirmação real (`onSnapshot` pós-mutação refletindo as 2 linhas, redirect para `/almoco/caixa`) acontece no `just e2e` do `sdd-codificador`. Item 18/29/31 do checklist de harden cobre o restante.
 - A coerção `<input type=number>` → `number` na `/dividir` é o padrão atual (`valueAsNumber`), não introduzida por esta mordida — sem regressão esperada (AD-023/L-001).
 
 ---

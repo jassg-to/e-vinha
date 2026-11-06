@@ -122,7 +122,7 @@
 <style>
   .app-bar {
     position: sticky;
-    top: 0;
+    top: var(--ambiente-faixa-altura, 0px);
     z-index: 800;
     display: flex;
     align-items: center;

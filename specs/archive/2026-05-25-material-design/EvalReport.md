@@ -1,6 +1,6 @@
 # Eval Report: Material Design Overhaul
 
-> Phase 4b — Post-implementation evaluation. Run after sdd-coder marked all 40 steps complete.
+> Phase 4b — Post-implementation evaluation. Run after sdd-codificador marked all 40 steps complete.
 > Evaluator had no access to the coder's reasoning — verified the spec against actual files on disk.
 
 ## Computational Sensors

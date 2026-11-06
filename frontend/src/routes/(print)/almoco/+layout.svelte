@@ -4,14 +4,14 @@
   // (a regra de leitura de reservas já exige roles.almoco — AD-030).
   import { goto } from "$app/navigation";
   import { browser } from "$app/environment";
-  import { userDocStore } from "$lib/stores/userDoc";
+  import { sessaoStore } from "$lib/stores/sessao";
 
   let { children } = $props();
 
   $effect(() => {
     if (!browser) return;
-    const userDoc = $userDocStore;
-    if (userDoc !== null && !userDoc.roles?.almoco) {
+    const sessao = $sessaoStore;
+    if (sessao.estado === "pronto" && !sessao.roles.almoco) {
       goto("/");
     }
   });

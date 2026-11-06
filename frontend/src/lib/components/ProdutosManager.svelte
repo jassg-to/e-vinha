@@ -9,9 +9,17 @@
     eventoId: string;
     editable: boolean;
     produtos?: Produto[];
+    // Só de saída (o pai faz bind:): há gravação de produto em andamento. A
+    // Cozinha usa para bloquear a troca de evento (almoco-seletor-evento).
+    salvando?: boolean;
   };
 
-  let { eventoId, editable, produtos = undefined }: Props = $props();
+  let {
+    eventoId,
+    editable,
+    produtos = undefined,
+    salvando = $bindable(false),
+  }: Props = $props();
 
   // Estado interno — usado no modo não controlado (prop ausente)
   let selfProdutos = $state<Produto[]>([]);
@@ -19,6 +27,9 @@
   // untrack: ler apenas o valor inicial da prop sem criar dependência reativa (B1/R1).
   let loading = $state(untrack(() => produtos === undefined));
   let submitting = $state(false);
+  $effect(() => {
+    salvando = submitting;
+  });
 
   // Lista ativa: prop controlada quando presente, estado interno quando não
   let lista = $derived(produtos ?? selfProdutos);

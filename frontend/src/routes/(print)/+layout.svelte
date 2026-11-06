@@ -5,14 +5,14 @@
   // papel de (print)/almoco/+layout.svelte trata sem-papel mandando para "/",
   // que então cai em /espera pelo (app)).
   //
-  // Render gateado até userDoc !== null para não vazar a folha antes do perfil
-  // resolver — e, por consequência, o onMount da página (que chama listEventos
-  // e exige token) só dispara depois do gate. AD-005/AD-006.
+  // Render gateado até sessaoStore sair de "carregando" para não vazar a folha
+  // antes do perfil resolver — e, por consequência, o onMount da página (que
+  // chama listEventos e exige token) só dispara depois do gate. AD-005/AD-006.
   import { goto } from "$app/navigation";
   import { browser } from "$app/environment";
   import { page } from "$app/stores";
   import { authStore } from "$lib/stores/auth";
-  import { userDocStore } from "$lib/stores/userDoc";
+  import { sessaoStore } from "$lib/stores/sessao";
 
   let { children } = $props();
 
@@ -29,8 +29,12 @@
 
 {#if $authStore.loading || !$authStore.user}
   <p class="loading">Carregando…</p>
-{:else if $userDocStore === null}
+{:else if $sessaoStore.estado === "carregando"}
   <p class="loading">Carregando perfil…</p>
+{:else if $sessaoStore.estado === "irrecuperavel"}
+  <p class="loading">
+    Não conseguimos carregar seu perfil. Tente sair e entrar novamente.
+  </p>
 {:else}
   {@render children?.()}
 {/if}

@@ -38,3 +38,37 @@ body {
     transition: none !important;
   }
 }
+
+/*
+ * Contrato do marcador de ambiente (AD-074): a variável só é diferente de zero
+ * quando <MarcadorAmbiente> existe no DOM (fora de prod). Toda tela com
+ * 100dvh, sticky ou fixed-top desconta `var(--ambiente-faixa-altura, 0px)`.
+ * A expressão tem que bater com o `height` de MarcadorAmbiente.svelte.
+ */
+:root {
+  --ambiente-faixa-altura: 0px;
+}
+
+:root:has(.marcador-ambiente) {
+  --ambiente-faixa-altura: calc(1.5rem + env(safe-area-inset-top, 0px));
+}
+
+/*
+ * Material Symbols Outlined: antes vinha do CSS do Google Fonts; AD-075.
+ * O @font-face vem de @fontsource/material-symbols-outlined (import no layout
+ * raiz); a classe é cópia do bloco que o Google servia.
+ */
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  font-feature-settings: "liga";
+}

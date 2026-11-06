@@ -33,9 +33,16 @@ gcloud services enable firestore.googleapis.com --project <FIREBASE_PROJECT_ID>
 ### 2. Criar o banco Firestore
 
 ```bash
-# linux/macOS/PowerShell — comando idêntico
+# linux/macOS/git-bash — a continuação de linha `\` é bash
 gcloud firestore databases create \
   --location=northamerica-northeast2 \
+  --project <FIREBASE_PROJECT_ID>
+```
+
+```powershell
+# PowerShell — a continuação de linha é a crase (`), não `\`
+gcloud firestore databases create `
+  --location=northamerica-northeast2 `
   --project <FIREBASE_PROJECT_ID>
 ```
 

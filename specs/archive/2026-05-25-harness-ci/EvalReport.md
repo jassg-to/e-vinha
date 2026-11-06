@@ -1,6 +1,6 @@
 # Eval Report: harness-ci (Fase C do LLM Harness)
 
-> Phase 4b — Post-implementation evaluation. Run after sdd-coder completed (status.json = "completed", 9/9 implementation steps; Step 10 is manual Liz verification).
+> Phase 4b — Post-implementation evaluation. Run after sdd-codificador completed (status.json = "completed", 9/9 implementation steps; Step 10 is manual Liz verification).
 > Evaluator had no access to the coder's reasoning — fresh context only.
 > Date: 2026-05-25
 

@@ -1,6 +1,6 @@
 # Eval Report: caixa-produtos-inline
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco (sonnet).
 > Feature **100% frontend** (zero backend, zero Firestore rules/indexes — confirmado no Architect).
 

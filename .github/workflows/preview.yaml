@@ -9,19 +9,24 @@ concurrency:
   group: preview-pr-${{ github.event.number }}
   cancel-in-progress: true
 
+# Token mínimo por padrão (o default do repo também é read). Só o job `preview`
+# escreve no GitHub: o action-hosting-deploy comenta a URL do canal no PR.
+permissions:
+  contents: read
+
 jobs:
   archive-gate:
     name: Archive gate
     if: github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/mise-toolchain
         with:
-          node-version: '24'
+          tools: node
 
       - name: Compute merge-base
         run: |
@@ -31,17 +36,84 @@ jobs:
       - name: Run archive gate
         run: node .claude/hooks/spec-archive-gate-range.mjs --base $MERGE_BASE --head ${{ github.event.pull_request.head.sha }}
 
+  # Até 2026-08-15 o gitleaks só existia no pre-commit do lefthook. Como `develop` não
+  # dispara workflow nenhum, um clone sem `lefthook install` ficava com ZERO varredura de
+  # segredos — e a ausência do hook não tem sintoma (incidente: commit efc9a43 entrou sem
+  # gate algum). Aqui o gate passa a existir num lugar que ninguém pode pular por engano.
+  secrets:
+    name: Secrets
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Versão e checksum pinados iguais aos do mise.toml e do deploy.yaml: o hook local
+      # (`gitleaks protect --staged`) e os dois gates de CI têm de concordar sobre o que é
+      # segredo, senão um barra o que o outro deixa passar. Ao bumpar, bumpar nos três.
+      # Binário direto em vez do gitleaks-action: a action exige chave de licença — grátis,
+      # mas obrigatória para repos de organização, e `jassg-to` é org. Seria mais um secret
+      # a provisionar e renovar, para fazer o que um curl faz.
+      # Baixado em $RUNNER_TEMP e não no workspace, para o tarball não virar arquivo escaneado.
+      - name: Install gitleaks 8.18.4
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.18.4/gitleaks_8.18.4_linux_x64.tar.gz
+          echo "ba6dbb656933921c775ee5a2d1c13a91046e7952e9d919f9bac4cec61d628e7d  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # Merge-base e não `base.sha` cru — mesmo motivo do archive-gate acima: se a base
+      # andou desde a abertura do PR, o range cru arrasta commits que não são deste PR.
+      - name: Compute merge-base
+        run: |
+          MERGE_BASE=$(git merge-base ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }})
+          echo "MERGE_BASE=$MERGE_BASE" >> $GITHUB_ENV
+
+      # Só os commits do PR: achado antigo no histórico não deve bloquear PR novo, e este
+      # range é exatamente o que o pre-commit teria visto se tivesse rodado. Por varrer
+      # commits (e não a árvore final), pega também o segredo adicionado e removido dentro
+      # do próprio PR — que é o que o `--no-git` do deploy.yaml não veria.
+      # `--redact` para o segredo não vazar de novo no log público do run.
+      - name: Scan PR commits
+        run: |
+          gitleaks detect --config .gitleaks.toml --redact --no-banner \
+            --log-opts="$MERGE_BASE..${{ github.event.pull_request.head.sha }}"
+
   backend:
     name: Backend
     if: github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      # Firestore emulator exige JDK 17+ (tooling.md §1).
+      - uses: ./.github/actions/mise-toolchain
         with:
-          go-version: '1.26'
-          cache-dependency-path: backend/go.sum
+          tools: go node java npm:firebase-tools
+          go-cache: 'true'
+
+      # Go do Dockerfile (prod) tem de ter o mesmo MAJOR.MINOR do mise.toml (D5/D6).
+      - name: Dockerfile × mise.toml (Go MAJOR.MINOR)
+        run: node --test scripts/check-dockerfile-go.test.mjs && node scripts/check-dockerfile-go.mjs
+
+      # O hook local corrige formatação sozinho (`stage_fixed`), mas quem commita sem o
+      # lefthook instalado não tem quem corrija — e a ausência do hook não tem sintoma
+      # (incidente 2026-08-15). Aqui é só verificação: falha e diz o que rodar.
+      # `set -eu` não é decoração: sem ele, um `gofmt` ausente faz a substituição devolver
+      # string vazia e o step passa VERDE sem ter verificado nada.
+      - name: Go fmt
+        run: |
+          set -euo pipefail
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Arquivos fora do gofmt (rode 'gofmt -w .' em backend/):"
+            echo "$unformatted"
+            exit 1
+          fi
+        working-directory: backend
 
       - name: Go vet
         run: go vet ./...
@@ -51,22 +123,23 @@ jobs:
         run: go build ./...
         working-directory: backend
 
-      - name: Go test
-        run: go test ./...
-        working-directory: backend
+      # Ver deploy.yaml para o porquê de `-p 1` e EVINHA_REQUIRE_EMULATOR.
+      - name: Go test (com emulador)
+        run: firebase emulators:exec --project test-evinha 'cd backend && go test -p 1 ./...'
+        env:
+          EVINHA_REQUIRE_EMULATOR: '1'
 
   frontend:
     name: Frontend
     if: github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/mise-toolchain
         with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
+          tools: node
+          npm-cache: 'true'
 
       - name: Install dependencies
         run: npm ci
@@ -84,19 +157,78 @@ jobs:
         run: npm test
         working-directory: frontend
 
+  # Até 2026-08-15 nenhum workflow rodava Playwright: o e2e existia só na máquina de quem
+  # lembrava de subir `just all`, e uma regressão de browser não era detetada por gate
+  # nenhum. É a L-011 ("detecção só vale onde ela roda") aplicada à última rede que faltava
+  # — a única que exercita form submit + mutação de verdade, que unit + svelte-check +
+  # build não conseguem ver (L-001).
+  #
+  # A stack inteira sobe aqui, sem nenhum secret: `emulators:exec` dá firestore+auth e
+  # scripts/e2e-ci.mjs sobe api+dev server por dentro. As `VITE_FIREBASE_*` saem do
+  # `.env.development` commitado, e em modo emulador o SDK nem as usa.
+  e2e:
+    name: E2E
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-26.04
+    # A suíte leva ~2.4min numa máquina de dev (91 testes, worker único, serial). O teto
+    # generoso é para o job morrer com log em vez de pendurar o PR se a stack não subir.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # Firestore emulator exige JDK 17+ (tooling.md §1).
+      - uses: ./.github/actions/mise-toolchain
+        with:
+          tools: go node java npm:firebase-tools
+          go-cache: 'true'
+          npm-cache: 'true'
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: frontend
+
+      # Os browsers vivem em ~/.cache/ms-playwright, fora do node_modules — `npm ci` não os
+      # traz. `--with-deps` (que o `just e2e-install` local não usa) instala as libs de
+      # sistema do Chromium: no runner não há nix-ld para supri-las, e sem elas o browser
+      # baixa inteiro e só morre no launch. Ver testing.md §7.
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Run E2E
+        run: firebase emulators:exec --project test-evinha 'node scripts/e2e-ci.mjs'
+
+      # Sem retry o trace só existe se o teste falhar (`retain-on-failure`), e o run não é
+      # reproduzível fora do runner — este artefato é a única janela para o que o browser viu.
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-pr-${{ github.event.number }}
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+            frontend/playwright-report-prod
+            frontend/test-results-prod
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # `e2e` NÃO entra no `needs` de propósito: o preview channel serve para OLHAR o PR, e
+  # atrasá-lo em ~15min por um gate que já aparece como check próprio no PR trocaria
+  # feedback visual rápido por redundância. Quem bloqueia merge é branch protection
+  # (BRANCH_PROTECTION.md), não a fila de deploy do preview.
   build:
     name: Build frontend (dev)
     if: github.event.action != 'closed'
     needs: [archive-gate, backend, frontend]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/mise-toolchain
         with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
+          tools: node
+          npm-cache: 'true'
 
       - name: Install dependencies
         run: npm ci
@@ -105,9 +237,12 @@ jobs:
       - name: Build
         run: npx vite build --mode development
         working-directory: frontend
+        env:
+          # Marcador de ambiente (AD-074): o preview fala com test-evinha.
+          VITE_AMBIENTE: test
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-build
           path: frontend/build
@@ -116,26 +251,32 @@ jobs:
     name: Deploy preview channel
     if: github.event.action != 'closed'
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment: test
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/mise-toolchain
+        with:
+          tools: node npm:firebase-tools
 
       - name: Download build artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frontend-build
           path: frontend/build
 
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.DEPLOY_SA_KEY }}
 
       - name: Deploy Firestore rules and indexes
-        run: |
-          npm install -g firebase-tools@15.10.0
-          firebase deploy --only firestore:rules,firestore:indexes --project ${{ vars.FIREBASE_PROJECT_ID }}
+        run: firebase deploy --only firestore:rules,firestore:indexes --project ${{ vars.FIREBASE_PROJECT_ID }}
 
       - name: Deploy to Firebase Hosting preview channel
         uses: FirebaseExtended/action-hosting-deploy@v0
@@ -148,17 +289,19 @@ jobs:
   cleanup:
     name: Remove preview channel
     if: github.event.action == 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/mise-toolchain
+        with:
+          tools: node npm:firebase-tools
 
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.DEPLOY_SA_KEY }}
 
       - name: Delete Firebase Hosting preview channel
-        run: |
-          npm install -g firebase-tools@15.10.0
-          firebase hosting:channel:delete pr-${{ github.event.number }} --project ${{ vars.FIREBASE_PROJECT_ID }} --force
+        run: firebase hosting:channel:delete pr-${{ github.event.number }} --project ${{ vars.FIREBASE_PROJECT_ID }} --force

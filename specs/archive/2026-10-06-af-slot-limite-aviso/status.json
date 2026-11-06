@@ -1,0 +1,41 @@
+{
+  "feature": "af-slot-limite-aviso",
+  "status": "archived",
+  "current_step": 21,
+  "total_steps": 21,
+  "completed_steps": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21
+  ],
+  "errors": [],
+  "notes": "e2e rodado em 2026-10-06: just e2e-ci 153/154 (falha = regex do teste novo, corrigido), atendimento.test.ts 18/18 depois do fix.",
+  "fase": 5,
+  "atualizado_em": "2026-10-06",
+  "proxima_fase": "nenhuma — spec arquivada em specs/archive/2026-10-06-af-slot-limite-aviso",
+  "avaliacao": {
+    "fase_5": "PARTIAL PASS em 2026-10-06, sem ❌. Finding 1 (docs/design.md desatualizado) corrigido. Finding 3 (e2e nao re-rodado pelo avaliador) coberto pelo relato do coder: 153/154 e depois atendimento.test.ts 18/18."
+  },
+  "limitacoes_conhecidas": [
+    "Form Editar de /atendimento/agendamentos (edicaoEntraNoSlot + confirmandoEditSlot) coberto so pela logica pura no Vitest; sem teste de componente nem e2e (o e2e cobre so o form Novo).",
+    "Caminho \"consulta de ocupacao falhou -> salva sem aviso\" sem teste automatizado."
+  ]
+}

@@ -1,6 +1,6 @@
 # Eval Report: Caixa — ajuste automático das vagas de walk-in
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco (sonnet).
 > Rodado 2026-06-12.
 

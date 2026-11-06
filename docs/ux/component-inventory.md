@@ -16,12 +16,13 @@
 | `UserRoleControl` | ✅ Feito | Verde | AdminUserCard, AdminUserRow |
 | `AuditFilter` | ✅ Feito | Verde | admin/auditoria |
 | `WalkinControl` | ✅ Feito | Verde | almoco/cozinha |
+| `DatePicker` | ✅ Feito | Verde | atendimento |
 
 ## Padrões estabelecidos
 
 - **Alvo tocável mínimo:** 44px (mobile), 48px para controles de incremento/decremento (WalkinControl)
 - **Tokens:** zero hex literal; sempre `var(--m3c-*)` ou `color-mix(in srgb, …)`
-- **Icons:** Material Symbols Outlined, subset declarado em `app.html &text=`
+- **Icons:** Material Symbols Outlined, self-hosted via `@fontsource/material-symbols-outlined` (AD-075)
 - **Estado vazio:** sempre `EmptyState` com `icon`, `title`, `description`
 - **Estado de carregamento:** sempre `LoadingFeedback variant="spinner"`
 - **Navegação de volta:** sempre `NavBack` com `href` e `label` canônico da tela de origem

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // httptest para o handler PATCH /eventos/{id}/fundo-caixa.
@@ -15,7 +16,7 @@ import (
 
 func TestHandler_UpdateFundoCaixa_NoToken_Returns401(t *testing.T) {
 	svc := almoco.NewService(nil)
-	router := buildHandlerRouter(svc, &failVerifier{})
+	router := buildHandlerRouter(nil, svc, &failVerifier{})
 
 	req := httptest.NewRequest(http.MethodPatch, "/eventos/ev-1/fundo-caixa", nil)
 	rec := httptest.NewRecorder()
@@ -32,10 +33,11 @@ func TestHandler_UpdateFundoCaixa_MalformedBody_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-fc-bad", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-fc-bad", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-fc-bad"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-fc-bad"})
 
 	req := httptest.NewRequest(http.MethodPatch, "/eventos/ev-1/fundo-caixa", bytes.NewBufferString(`{bad json`))
 	req.Header.Set("Content-Type", "application/json")
@@ -54,10 +56,11 @@ func TestHandler_UpdateFundoCaixa_NoFields_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-fc-nofields", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-fc-nofields", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-fc-nofields"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-fc-nofields"})
 
 	body, _ := json.Marshal(almoco.FundoCaixaPayload{})
 	req := httptest.NewRequest(http.MethodPatch, "/eventos/ev-1/fundo-caixa", bytes.NewReader(body))
@@ -77,10 +80,11 @@ func TestHandler_UpdateFundoCaixa_HappyPath_Returns200(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-fc-happy", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-fc-happy", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-fc-happy"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-fc-happy"})
 
 	// Cria evento base via handler.
 	eventoBody, _ := json.Marshal(fullCreate(dateOffset(t, 30)))
@@ -98,7 +102,7 @@ func TestHandler_UpdateFundoCaixa_HappyPath_Returns200(t *testing.T) {
 	}
 
 	// PATCH /eventos/{id}/fundo-caixa → 200, contagem gravada.
-	seedUserDoc(t, client, "uid-fc-happy", map[string]string{"almoco": "membro"})
+	seedUserDoc(t, client, "uid-fc-happy", map[string]string{"almoco": "voluntario"})
 	fcBody, _ := json.Marshal(almoco.FundoCaixaPayload{
 		FundoCaixaInicial: &almoco.ContaDenominacoes{C20: 5, C2: 10}, // 5×$20 + 10×$2 = $120
 	})

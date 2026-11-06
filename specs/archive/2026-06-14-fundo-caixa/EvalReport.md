@@ -1,6 +1,6 @@
 # Eval Report: Fundo de Caixa
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco.
 > Data: 2026-06-14. Sensores rodados sob o emulador vivo de dev (localhost:8080/9099, L-004/L-005).
 

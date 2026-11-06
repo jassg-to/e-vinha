@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { seedPessoa } from "./global-setup.ts";
 
 /**
  * Smoke E2E do happy-path de Fundo de Caixa (BR-CXA-012..017 / AD-035).
@@ -38,6 +39,7 @@ import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
 const EVENTOS_BASE = `${EMULATOR_FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/eventos`;
 const SEED_EVENTO_ID = "e2e-fundo-caixa-smoke";
 const SEED_RESERVA_ID = "e2e-fundo-caixa-reserva";
+const SEED_PESSOA_ID = "e2e-pessoa-fundo-caixa";
 
 async function seedEventoFundoCaixa(): Promise<void> {
   const d = new Date();
@@ -80,11 +82,14 @@ async function seedEventoFundoCaixa(): Promise<void> {
     },
   );
 
+  // P11: pessoaId é obrigatório — semeia a Pessoa antes.
+  await seedPessoa(SEED_PESSOA_ID, "FundoCaixa E2E", "");
+
   // Reserva com um pagamento em dinheiro de $25.00 (2500 cents).
   // Necessário para que a Diferença não seja trivialmente a variação pura.
   const reservaUrl =
     `${EVENTOS_BASE}/${SEED_EVENTO_ID}/reservas/${SEED_RESERVA_ID}` +
-    `?updateMask.fieldPaths=name&updateMask.fieldPaths=contact` +
+    `?updateMask.fieldPaths=pessoaId` +
     `&updateMask.fieldPaths=items&updateMask.fieldPaths=productItems` +
     `&updateMask.fieldPaths=extraCharge&updateMask.fieldPaths=payments` +
     `&updateMask.fieldPaths=checkedInAt` +
@@ -97,8 +102,7 @@ async function seedEventoFundoCaixa(): Promise<void> {
     },
     body: JSON.stringify({
       fields: {
-        name: { stringValue: "FundoCaixa E2E" },
-        contact: { stringValue: "" },
+        pessoaId: { stringValue: SEED_PESSOA_ID },
         items: {
           arrayValue: {
             values: [

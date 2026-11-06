@@ -57,7 +57,7 @@ Todas as materiais aplicadas.
 
 - Round 2 não rodou os testes; a interação fixture↔commit do `pools_integration_test.go` e o
   comportamento real do `onSnapshot` do doc no SPA só se confirmam em runtime (blind spot conhecido do
-  harden). Primeiro passo do `sdd-coder` normalmente revela.
+  harden). Primeiro passo do `sdd-codificador` normalmente revela.
 - Colisão do endpoint `PATCH /eventos/{id}/pools` com rotas futuras do ROADMAP não foi verificada (ROADMAP não lido).
 
 ---

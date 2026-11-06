@@ -14,9 +14,9 @@ arquivos_lidos:
   - docs/business-rules/almoco-fraterno/caixa.md
 
 resumo_persona: >-
-  Membro do centro que faz reservas antecipadas de pratos da Feijoada para si ou
+  Voluntário do centro que faz reservas antecipadas de pratos da Feijoada para si ou
   para a sua família. Opera via celular (mobile-first) entre a criação do evento e
-  o fechamento das reservas. Papel técnico roles.almoco = "membro". Não pode registrar
+  o fechamento das reservas. Papel técnico roles.almoco = "voluntario". Não pode registrar
   pagamentos, gerenciar produtos ou forçar reservas além da capacidade.
 
 resumo_regras:
@@ -29,7 +29,7 @@ resumo_regras:
   - "Tipo de prato (tradicional, simples, vegana) não influencia o preço (BR-ALM-EVT-022)"
   - "Cancelamento restaura remaining do evento em transação; exige diálogo de confirmação (BR-ALM-RSV-017, BR-ALM-RSV-018)"
   - "Meses de junho, julho e dezembro nunca têm feijoada; agosto pode ou não ter — evento só aparece na lista se criado explicitamente pelo Admin"
-  - "Não há conceito de propriedade de reserva por reservador — qualquer membro com roles.almoco pode visualizar, editar ou cancelar qualquer reserva aberta; o nome na reserva representa a pessoa externa ao JASSG"
+  - "Não há conceito de propriedade de reserva por reservador — qualquer voluntário com roles.almoco pode visualizar, editar ou cancelar qualquer reserva aberta; o nome na reserva representa a pessoa externa ao JASSG"
 
 houve_lacunas_bloqueantes: false
 total_jornadas: 16
@@ -42,7 +42,7 @@ jornadas:
     pre_condicoes:
       - Existe ao menos um evento com reservations_open = true disponível na lista (mês com feijoada confirmada)
       - meat_remaining > 0 (para pratos de carne) ou vegan_remaining > 0 (para vegana)
-      - Usuário autenticado com roles.almoco = membro
+      - Usuário autenticado com roles.almoco = voluntario
     pos_condicoes:
       - Reserva criada com 1 item presencial adulto; meat_remaining ou vegan_remaining decrementado
     regras_de_negocio_aplicadas:
@@ -60,9 +60,9 @@ jornadas:
         expectativa: Formulário de reserva abre com data do evento, capacidade disponível por tipo (carne e vegana) e preços
         feature_necessaria: Formulário público de reserva com dados do evento selecionado e indicadores de capacidade
       - passo: 3
-        acao_do_usuario: Preenche o nome do convidado e número de contato (opcional)
-        expectativa: Campos de nome e contato disponíveis; contato não obrigatório
-        feature_necessaria: Campos de nome e contato no formulário de reserva
+        acao_do_usuario: Digita o nome do convidado e número de contato (opcional); pode selecionar sugestão do catálogo ou criar pessoa nova
+        expectativa: Dropdown de autocomplete aparece com pessoas do catálogo que casam o prefixo do nome; contato não obrigatório
+        feature_necessaria: PessoaPicker (autocomplete do catálogo de pessoas via GET /pessoas?nome=|contato=) embutido no formulário de reserva — catalogo-pessoas-almoco
       - passo: 4
         acao_do_usuario: Seleciona tipo de prato (ex.: tradicional), modo presencial e quantidade de adultos = 1
         expectativa: Item adicionado ao carrinho; preço calculado como evento.preco_presencial × 1
@@ -227,7 +227,7 @@ jornadas:
         arquivo_origem: docs/business-rules/auth.md
       - regra: "BR-AUTH-003 — rota protegida preserva destino em ?redirect= e redireciona para login"
         arquivo_origem: docs/business-rules/auth.md
-      - regra: "BR-ACL-005 — roles.almoco = membro concede acesso ao módulo Almoço"
+      - regra: "BR-ACL-005 — roles.almoco = voluntario concede acesso ao módulo Almoço"
         arquivo_origem: docs/business-rules/controle-de-acesso.md
     etapas:
       - passo: 1
@@ -357,7 +357,7 @@ jornadas:
     job_to_be_done: Verificar se há evento disponível para reserva em mês que pode não ter feijoada
     tipo: edge_case
     pre_condicoes:
-      - Usuário autenticado com roles.almoco = membro
+      - Usuário autenticado com roles.almoco = voluntario
       - Mês atual é junho, julho ou dezembro (sempre sem feijoada) ou agosto sem evento confirmado
     pos_condicoes:
       - Usuário vê lista de eventos vazia; compreende que não há feijoada neste mês
@@ -375,18 +375,18 @@ jornadas:
     job_to_be_done: Encontrar reserva existente para editar ou cancelar, independente de quem a criou
     tipo: happy_path
     pre_condicoes:
-      - Usuário autenticado com roles.almoco = membro
+      - Usuário autenticado com roles.almoco = voluntario
       - Evento existe com ao menos uma reserva
     pos_condicoes:
       - Usuário localizou a reserva desejada e está pronto para editar ou cancelar
     regras_de_negocio_aplicadas:
-      - regra: "Qualquer membro com roles.almoco pode visualizar e editar reservas abertas — sem conceito de propriedade por reservador"
+      - regra: "Qualquer voluntário com roles.almoco pode visualizar e editar reservas abertas — sem conceito de propriedade por reservador"
         arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
     etapas:
       - passo: 1
         acao_do_usuario: Na tela do evento, acessa a lista de reservas existentes
         expectativa: Lista de reservas exibida com nome do convidado, tipo, modo, quantidade e status; sem restrição de quem criou
-        feature_necessaria: Lista de reservas do evento acessível a qualquer membro com roles.almoco
+        feature_necessaria: Lista de reservas do evento acessível a qualquer voluntário com roles.almoco
       - passo: 2
         acao_do_usuario: Busca a reserva pelo nome do convidado
         expectativa: Reserva localizada; opções de editar e cancelar disponíveis se não há check-in e evento está dentro da janela de edição
@@ -402,10 +402,10 @@ features_necessarias_consolidadas:
     criticidade: alta
     justificativa: Gate de toda a persona; sem esta tela o reservador não consegue iniciar nenhuma reserva
 
-  - nome: Lista de reservas do evento acessível por qualquer membro
+  - nome: Lista de reservas do evento acessível por qualquer voluntário
     descricao_funcional: >-
       Visão das reservas do evento selecionado, com nome do convidado, tipo, modo e status;
-      busca por nome; qualquer membro com roles.almoco pode visualizar, editar ou cancelar;
+      busca por nome; qualquer voluntário com roles.almoco pode visualizar, editar ou cancelar;
       sem filtragem por "minha reserva".
     jornadas_afetadas: [J07, J16]
     criticidade: alta
@@ -414,10 +414,22 @@ features_necessarias_consolidadas:
   - nome: Formulário público de reserva mobile-first
     descricao_funcional: >-
       Formulário otimizado para celular com seleção de tipo de prato, modo de consumo,
-      quantidades (adultos e crianças), nota opcional e campo de nome e contato.
+      quantidades (adultos e crianças), nota opcional e campo de nome e contato via
+      PessoaPicker (autocomplete do catálogo de pessoas — catalogo-pessoas-almoco).
     jornadas_afetadas: [J01, J02, J03, J04, J05, J06, J07, J08]
     criticidade: alta
     justificativa: Core absoluto da persona; toda a operação de reserva acontece aqui
+
+  - nome: Autocomplete de pessoas via catálogo (GET /pessoas)
+    descricao_funcional: >-
+      Campo de busca incremental (PessoaPicker) que consulta o catálogo central de
+      pessoas por prefixo de nome ou telefone canonizado; permite vincular a uma
+      Pessoa existente ou criar uma nova sem sair do formulário de reserva.
+    jornadas_afetadas: [J01, J02, J03, J04, J05, J06, J07, J08]
+    criticidade: media
+    justificativa: >-
+      Reduz duplicidade de identidade entre reservas do mesmo convidado; prepara
+      terreno para merge (P4) e autorização (P5) do catálogo enxergarem o Almoço.
 
   - nome: Indicadores de capacidade disponível por tipo no formulário
     descricao_funcional: >-
@@ -465,7 +477,7 @@ features_necessarias_consolidadas:
       retorna ao formulário após autenticação.
     jornadas_afetadas: [J08]
     criticidade: alta
-    justificativa: Requisito BR-AUTH-003; experiência essencial para novos membros via link compartilhado
+    justificativa: Requisito BR-AUTH-003; experiência essencial para novos voluntários via link compartilhado
 
   - nome: Campo de nota opcional por item de prato takeout
     descricao_funcional: >-
@@ -487,7 +499,7 @@ premissas_assumidas:
     impacto: J05
     pergunta_relacionada: V02
   - id: P03
-    descricao: Não há conceito de propriedade de reserva por reservador — qualquer membro com roles.almoco pode visualizar, editar ou cancelar qualquer reserva ainda aberta a edição; o nome na reserva representa a pessoa externa ao JASSG que pediu a reserva ao reservador
+    descricao: Não há conceito de propriedade de reserva por reservador — qualquer voluntário com roles.almoco pode visualizar, editar ou cancelar qualquer reserva ainda aberta a edição; o nome na reserva representa a pessoa externa ao JASSG que pediu a reserva ao reservador
     impacto: J07, J16
     pergunta_relacionada: V03
   - id: P04

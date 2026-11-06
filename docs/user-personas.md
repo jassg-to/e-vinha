@@ -1,6 +1,6 @@
 # User Personas — JASSG Activity Management
 
-Este documento descreve as sete personas do sistema. Personas são perfis de uso — refletem como e onde as pessoas interagem com o sistema, não necessariamente papéis técnicos distintos no modelo de dados.
+Este documento descreve as nove personas do sistema. Personas são perfis de uso — refletem como e onde as pessoas interagem com o sistema, não necessariamente papéis técnicos distintos no modelo de dados.
 
 ---
 
@@ -8,7 +8,7 @@ Este documento descreve as sete personas do sistema. Personas são perfis de uso
 
 ### 1. Reservador do Atendimento Fraterno
 
-**Papel técnico:** `roles.atendimento: "membro"` (ou `"atendente"`)
+**Papel técnico:** `roles.atendimento: "voluntario"` (ou `"atendente"`)
 
 **Contexto:**
 Voluntário ou coordenador que agenda consultas para pessoas que buscam atendimento fraterno. Pode agir por conta própria ou a pedido do atendido (ex.: família ligando para marcar horário). Opera antes da sessão, geralmente de casa ou durante a semana.
@@ -22,7 +22,7 @@ Voluntário ou coordenador que agenda consultas para pessoas que buscam atendime
 - Acompanhar a lista de agendamentos futuros
 
 **O que não pode fazer:**
-- Prescrever passes ou encaminhar para serviços mensais (requer papel `"atendente"` e `actualVolunteerUid` definido)
+- Prescrever passes ou encaminhar para serviços mensais (requer papel `"atendente"` e `actualVolunteerPessoaId` definido)
 - Editar registros travados pós-atendimento de outros atendentes
 
 **Fluxo típico:**
@@ -34,7 +34,7 @@ Voluntário ou coordenador que agenda consultas para pessoas que buscam atendime
 
 ### 2. Recepção do Atendimento Fraterno
 
-**Papel técnico:** `roles.atendimento: "membro"` (ou `"atendente"`)
+**Papel técnico:** `roles.atendimento: "voluntario"` (ou `"atendente"`)
 
 **Contexto:**
 Voluntário presente na sessão de quarta-feira que recebe as pessoas na porta e gerencia a lista de check-in em tempo real. Coordena quem está esperando para atendimento e quem veio receber passes.
@@ -51,7 +51,7 @@ Voluntário presente na sessão de quarta-feira que recebe as pessoas na porta e
 **O que não pode fazer** (sem papel `"atendente"`):
 - Cancelar inscrições em serviços mensais
 - Ajustar capacidade de ServicoMensal
-- Prescrever passes (só com `actualVolunteerUid` definido)
+- Prescrever passes (só com `actualVolunteerPessoaId` definido)
 
 **Fluxo típico:**
 1. Abre a lista de check-in da sessão do dia
@@ -66,7 +66,7 @@ Voluntário presente na sessão de quarta-feira que recebe as pessoas na porta e
 **Papel técnico:** `roles.atendimento: "atendente"`
 
 **Contexto:**
-Voluntário credenciado que conduz as consultas de atendimento fraterno. Tem acesso a funcionalidades que não estão disponíveis para membros comuns, pois suas ações têm implicações de acompanhamento (prescrições de passe, encaminhamentos mensais).
+Voluntário credenciado que conduz as consultas de atendimento fraterno. Tem acesso a funcionalidades que não estão disponíveis para voluntários comuns, pois suas ações têm implicações de acompanhamento (prescrições de passe, encaminhamentos mensais).
 
 **Dispositivo:** celular durante a sessão.
 
@@ -94,10 +94,10 @@ Ao marcar um atendimento como `realizado` e se identificar como `actualVolunteer
 
 ### 4. Reservador da Feijoada
 
-**Papel técnico:** `roles.almoco: "membro"`
+**Papel técnico:** `roles.almoco: "voluntario"`
 
 **Contexto:**
-Membro do centro que faz reservas antecipadas de pratos para si ou para a sua família. Opera no período entre a criação do evento (geralmente início do mês) e o fechamento das reservas (sábado à noite antes da feijoada).
+Voluntário do centro que faz reservas antecipadas de pratos para si ou para a sua família. Opera no período entre a criação do evento (geralmente início do mês) e o fechamento das reservas (sábado à noite antes da feijoada).
 
 **Dispositivo:** celular (mobile-first) ou computador.
 
@@ -121,7 +121,7 @@ Membro do centro que faz reservas antecipadas de pratos para si ou para a sua fa
 
 ### 5. Caixa da Feijoada
 
-**Papel técnico:** `roles.almoco: "membro"`
+**Papel técnico:** `roles.almoco: "voluntario"`
 
 **Contexto:**
 Voluntário responsável pelo controle financeiro durante o evento. Trabalha em um computador de mesa com monitor amplo, processando pagamentos e checando a chegada dos convidados em uma tabela densa de reservas — o equivalente digital da planilha Google Sheets atual.
@@ -130,20 +130,21 @@ Voluntário responsável pelo controle financeiro durante o evento. Trabalha em 
 
 **Principais tarefas:**
 - Visualizar todas as reservas na tabela compacta com filtros e busca por nome
-- Registrar check-in de convidados à medida que chegam
+- Registrar check-in de convidados à medida que chegam para comer no salão, ou retiram encomendas de take-out no balcão
 - Adicionar itens de prato, bebidas, sobremesas e acréscimos avulsos a reservas
 - Registrar pagamentos (dinheiro, Square, e-transfer) com suporte a pagamentos parciais
 - Dividir reservas quando um grupo chega em ondas separadas
 - Criar reservas sem-reserva (walk-ins que chegam sem reserva prévia)
 - Forçar reservas mesmo com `reservations_open = false` ou capacidade esgotada
 - Registrar fundo de caixa inicial e contagem final de cédulas/moedas canadenses
+- Conferir os pagamentos do evento no relatório financeiro impresso (dinheiro no dia; Square e e-transfer na semana) e ver quem ainda deve
 
 **Diferencial:**
 A visão do caixa tem permissão explícita para ignorar limites de capacidade e fechamento de reservas — o sistema avisa mas não bloqueia. Isso reflete a realidade de voluntários coordenando informalmente no dia do evento.
 
 **Fluxo típico:**
 1. Abre a tabela de reservas do evento no computador
-2. Convidado chega → busca pelo nome → marca "Chegou?"
+2. Convidado chega (para comer no salão) ou vem retirar encomenda de take-out no balcão → busca pelo nome → marca "Chegou?"
 3. Adiciona bebida ou sobremesa se necessário
 4. Registra o pagamento pelo método usado
 5. Encerra o dia registrando a contagem do fundo de caixa final
@@ -152,7 +153,7 @@ A visão do caixa tem permissão explícita para ignorar limites de capacidade e
 
 ### 6. Cozinha da Feijoada
 
-**Papel técnico:** `roles.almoco: "membro"`
+**Papel técnico:** `roles.almoco: "voluntario"`
 
 **Contexto:**
 Voluntário na cozinha do centro durante o evento. Usa o celular para monitorar quantos pratos restam, controlar walk-ins e gerenciar o estoque de sobremesas. A interface é otimizada para toque com alvos grandes, dado o ambiente de cozinha.
@@ -182,11 +183,60 @@ As pools de walk-in editadas pela cozinha no celular aparecem em tempo real na t
 
 ---
 
+## Módulo Membros Anuais
+
+### 7. Voluntário do módulo Membros
+
+**Papel técnico:** `roles.membros: "voluntario"`
+
+**Contexto:**
+Voluntário que mantém o registro de associados oficiais da nonprofit em dia. Cadastra membros novos assistido pelo catálogo de pessoas e registra o fato de renovações anuais. Opera fora de eventos específicos — tarefa administrativa contínua, geralmente pelo celular.
+
+**Dispositivo:** celular (mobile-first) ou computador.
+
+**Principais tarefas:**
+- Listar membros e localizar por nome; ver status (em dia/pendente) e preferências
+- Cadastrar membro novo vinculando a uma `Pessoa` existente ou criando uma nova no ato
+- Registrar renovação (ano coberto + data do fato) — inclusive retroativa ou antecipada
+
+**O que não pode fazer:**
+- Ver telefone e endereço de nenhum membro, nem dos que ele próprio cadastrou (BR-MBR-007)
+- Editar (endereço, preferências) ou excluir registros (BR-MBR-008)
+
+**Fluxo típico:**
+1. Recebe o pagamento da anuidade fora do sistema
+2. Abre o módulo Membros, localiza o associado pelo nome
+3. Registra a renovação do ano corrente
+
+---
+
+### 8. Secretário do módulo Membros
+
+**Papel técnico:** `roles.membros: "secretario"`
+
+**Contexto:**
+Responsável pelo registro oficial completo da associação — acesso irrestrito aos dados de contato dos membros, correção de cadastros e desligamentos por erro de entrada. Geralmente a secretaria formal da nonprofit.
+
+**Dispositivo:** celular (mobile-first) ou computador.
+
+**Principais tarefas:**
+- Todas as tarefas do Voluntário do módulo
+- Ver telefone e endereço de qualquer membro
+- Editar endereço e preferência de uso de imagem
+- Excluir registro de membro (com confirmação) para corrigir cadastro errado — a `Pessoa` vinculada permanece no catálogo
+
+**Fluxo típico:**
+1. Recebe correção de endereço ou pedido de correção de cadastro
+2. Abre o detalhe do membro, edita o campo necessário
+3. Se o cadastro estiver duplicado ou errado desde a origem, exclui e orienta recriar
+
+---
+
 ---
 
 ## Geral
 
-### 7. Administrador / Delegador
+### 9. Administrador / Delegador
 
 **Papel técnico:** `roles.gestao: "admin"` (controle total) ou `roles.gestao: "delegador"` (escopo restrito) — é um módulo dentro do mapa `roles` como qualquer outro, não um campo separado.
 
@@ -197,7 +247,7 @@ Responsável pela gestão de acesso ao sistema. Geralmente um coordenador de lid
 
 **Principais tarefas do Admin (`roles.gestao = "admin"`):**
 - Visualizar todos os usuários registrados com busca e filtro por pendentes
-- Atribuir e revogar módulos e papéis (`roles.almoco`, `roles.atendimento: "membro"` ou `"atendente"`, e `roles.gestao`)
+- Atribuir e revogar módulos e papéis (`roles.almoco`, `roles.atendimento: "voluntario"` ou `"atendente"`, e `roles.gestao`)
 - Promover outros usuários a Admin ou Delegador
 - Se auto-rebaixar (desde que não seja o último Admin ativo)
 - Atribuir módulos a si mesmo sem depender de outro Admin
@@ -227,16 +277,20 @@ O primeiro usuário a completar o Google OAuth recebe `roles.gestao = "admin"` a
 
 | Persona | Módulo | Papel técnico | Dispositivo principal | Momento de uso |
 |---|---|---|---|---|
-| Reservador AF | Atendimento | `membro` ou `atendente` | Celular / PC | Semana toda |
-| Recepção AF | Atendimento | `membro` ou `atendente` | Desktop | Durante a sessão (quarta) |
+| Reservador AF | Atendimento | `voluntario` ou `atendente` | Celular / PC | Semana toda |
+| Recepção AF | Atendimento | `voluntario` ou `atendente` | Desktop | Durante a sessão (quarta) |
 | Atendente AF | Atendimento | `atendente` | Celular | Durante a sessão (quarta) |
-| Reservador da Feijoada | Almoço | `membro` | Celular | Pré-evento (semana anterior) |
-| Caixa da Feijoada | Almoço | `membro` | Desktop | Dia do evento |
-| Cozinha da Feijoada | Almoço | `membro` | Celular | Véspera e dia do evento |
+| Reservador da Feijoada | Almoço | `voluntario` | Celular | Pré-evento (semana anterior) |
+| Caixa da Feijoada | Almoço | `voluntario` | Desktop | Dia do evento |
+| Cozinha da Feijoada | Almoço | `voluntario` | Celular | Véspera e dia do evento |
+| Voluntário de Membros | Membros | `roles.membros: "voluntario"` | Celular / PC | Conforme demanda |
+| Secretário de Membros | Membros | `roles.membros: "secretario"` | Celular / PC | Conforme demanda |
 | Administrador / Delegador | Gestão | `roles.gestao: "admin"` / `"delegador"` | Desktop / Celular | Conforme demanda |
 
 > **Nota de acesso:** Reservador, Recepção e Atendente do AF tecnicamente possuem o mesmo campo `roles.atendimento` — a distinção entre as duas primeiras personas é de contexto e hábito de uso, não de controle de acesso. O Atendente se diferencia tecnicamente pelo valor `"atendente"` no campo, que desbloqueia prescrições, encaminhamentos e travamento de registros.
 >
-> O mesmo vale para o Almoço: Reservador, Caixa e Cozinha partilham `roles.almoco: "membro"` — cada um acessa a visão que faz sentido para seu papel no evento.
+> O mesmo vale para o Almoço: Reservador, Caixa e Cozinha partilham `roles.almoco: "voluntario"` — cada um acessa a visão que faz sentido para seu papel no evento.
+>
+> Membros tem dois níveis dentro do mesmo módulo (primeiro caso de visibilidade por campo/papel do sistema): `voluntario` cadastra e renova mas não vê telefone/endereço; `secretario` vê e edita tudo. Diferente de Admin/Delegador, não é uma hierarquia de escopo de atribuição — é visibilidade de campo aplicada na resposta da API (BR-MBR-009).
 >
 > Admin e Delegador são níveis dentro de `roles.gestao` — outro módulo no mapa `roles`, como `almoco` ou `atendimento`. Um usuário com apenas `roles.gestao = "admin"` vê só o painel admin; combinando com `roles.almoco` vira também operador do Almoço. Modelo unificado em 2026-05-27 (spec `unificacao-controle-acesso`).

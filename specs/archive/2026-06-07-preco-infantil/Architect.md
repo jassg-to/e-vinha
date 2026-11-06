@@ -189,7 +189,7 @@ Para o Critic (Fase 3) escrutinar:
 
 7. **Mensagem de erro genérica.** `"preço deve ser maior que zero"` não diz qual preço. Consistente com hoje (os preços já compartilham a mensagem) — mantido; registrado caso o Critic prefira granularidade.
 
-8. **Escopo subiu para Large.** A pipeline completa (Critic, idealmente `sdd-harden`) se justifica pela superfície ampla e pelo risco silencioso da chave Firestore — não pela complexidade conceitual, que é baixa.
+8. **Escopo subiu para Large.** A pipeline completa (Critic, idealmente `sdd-fortalecer`) se justifica pela superfície ampla e pelo risco silencioso da chave Firestore — não pela complexidade conceitual, que é baixa.
 
 ## Checklist do Architect
 

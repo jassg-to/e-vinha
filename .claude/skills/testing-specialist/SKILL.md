@@ -21,14 +21,17 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 
 ### Comandos
 
-```powershell
+```bash
 cd backend
 go test ./...                      # roda tudo
 go test ./internal/atendimento     # um pacote
 go test -run TestCriar ./...       # filtro por nome
 go test -cover ./...               # coverage no resumo
-go test -coverprofile=cov.out ./... ; go tool cover -html=cov.out
+go test -coverprofile=cov.out ./...
+go tool cover -html=cov.out
 ```
+
+> PowerShell: `-coverprofile=cov.out` precisa de aspas (`"-coverprofile=cov.out"`) — o ponto no argumento é interpretado como acesso a propriedade. As duas linhas separadas (em vez de `;`) rodam igual nos dois shells.
 
 CI pipeline roda `go vet ./... && go test ./...` em [.github/workflows/](../../../.github/workflows/) — sem coverage threshold formal hoje, mas tests novos devem manter ou subir o número.
 
@@ -49,18 +52,21 @@ package atendimento
 import (
 	"context"
 	"testing"
+
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
-// callerRole stub: nada de I/O Firestore, retorna o que o teste quiser.
-func roleStub(role string) func(context.Context, string) string {
-	return func(_ context.Context, _ string) string { return role }
+// Principal montado no teste: nada de I/O Firestore. Papéis são por módulo
+// (pessoas/{id}.roles — ver CLAUDE.md §Papéis).
+func principal(roles map[string]string) pessoas.Principal {
+	return pessoas.Principal{PessoaID: "pessoa-teste", Nome: "Pessoa Teste", Roles: roles}
 }
 
 func TestCriar_NegaSeNaoForAtendente(t *testing.T) {
 	// nil client — método retorna 403 ANTES de tocar Firestore
-	svc := NewService(nil, roleStub("trabalhador"))
+	svc := NewService(nil)
 
-	_, err := svc.Criar(context.Background(), "uid-1", Atendimento{Notas: "x"})
+	_, err := svc.Criar(context.Background(), principal(map[string]string{"atendimento": "voluntario"}), Atendimento{Notas: "x"})
 	if err == nil {
 		t.Fatal("esperado erro, obtido nil")
 	}
@@ -70,8 +76,9 @@ func TestCriar_NegaSeNaoForAtendente(t *testing.T) {
 	}
 }
 
-func TestCriar_PermiteAdmin(t *testing.T) {
-	svc := NewService(nil, roleStub("admin"))
+func TestCriar_PermiteAtendente(t *testing.T) {
+	svc := NewService(nil)
+	_ = principal(map[string]string{"atendimento": "atendente"})
 	// para tests de caminho feliz que precisariam de client real,
 	// promover para *_integration_test.go ou injetar fake.
 	_ = svc
@@ -89,18 +96,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jassg-to/e-vinha/backend/internal/middleware"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 func TestHandlerCriar_400SeBodyInvalido(t *testing.T) {
-	h := NewHandler(NewService(nil, roleStub("admin")))
+	router := NewHandler(NewService(nil)).Router()
 
 	req := httptest.NewRequest(http.MethodPost, "/atendimentos", strings.NewReader("{invalid"))
-	ctx := middleware.WithUID(req.Context(), "uid-1")
-	req = req.WithContext(ctx)
+	// O Principal entra no ctx como o InjectPrincipal faria em produção.
+	pr := pessoas.Principal{PessoaID: "pessoa-teste", Nome: "Pessoa Teste", Roles: map[string]string{"atendimento": "atendente"}}
+	req = req.WithContext(pessoas.WithPrincipal(req.Context(), pr))
 	rec := httptest.NewRecorder()
 
-	h.Criar(rec, req)
+	router.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("esperado 400, obtido %d", rec.Code)
@@ -181,7 +189,7 @@ Rodar com `go test -tags=integration ./...`. **Não copiar `requireEmulator` par
 
 ### Comandos
 
-```powershell
+```bash
 cd frontend
 npm run test                       # vitest run, sem coverage
 npm run test:coverage              # com coverage v8 → ver % final
@@ -202,13 +210,13 @@ import { describe, it, expect } from "vitest";
 import { canEditModule } from "./admin";
 
 describe("canEditModule", () => {
-  it("admin retorna true para qualquer módulo", () => {
-    expect(canEditModule("admin", {}, "almoco")).toBe(true);
+  it("gestao admin retorna true para qualquer módulo", () => {
+    expect(canEditModule({ gestao: "admin" }, "almoco")).toBe(true);
   });
 
-  it("delegador retorna true só onde tem roles[modulo]", () => {
+  it("gestao delegador retorna true só onde tem roles[modulo]", () => {
     expect(
-      canEditModule("delegador", { almoco: "delegador" }, "atendimento"),
+      canEditModule({ gestao: "delegador", almoco: "voluntario" }, "atendimento"),
     ).toBe(false);
   });
 });

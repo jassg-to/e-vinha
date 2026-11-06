@@ -1,6 +1,6 @@
 # Eval Report: Cozinha — visão de preparo, pools de walk-in e realtime
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco.
 > Data: 2026-06-10.
 

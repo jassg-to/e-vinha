@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // Integration tests para UpdateFundoCaixa. Exigem emulador Firestore em localhost:8080;
@@ -20,7 +21,7 @@ func TestIntegration_UpdateFundoCaixa_GravaInicialEFinal(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
@@ -32,7 +33,7 @@ func TestIntegration_UpdateFundoCaixa_GravaInicialEFinal(t *testing.T) {
 	// Grava inicial e final em um PATCH.
 	inicial := &almoco.ContaDenominacoes{C20: 5, C2: 10}      // $120
 	final := &almoco.ContaDenominacoes{C50: 2, C10: 1, C1: 3} // $113
-	updated, err := svc.UpdateFundoCaixa(ctx, "uid-1", roles(), ev.ID, almoco.FundoCaixaPayload{
+	updated, err := svc.UpdateFundoCaixa(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.FundoCaixaPayload{
 		FundoCaixaInicial: inicial,
 		FundoCaixaFinal:   final,
 	})
@@ -81,13 +82,13 @@ func TestIntegration_UpdateFundoCaixa_CampoNaoEnviadoPermaneceNil(t *testing.T) 
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
 
 	// Envia só fundoCaixaFinal; inicial deve permanecer nil.
-	updated, err := svc.UpdateFundoCaixa(ctx, "uid-1", roles(), ev.ID, almoco.FundoCaixaPayload{
+	updated, err := svc.UpdateFundoCaixa(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.FundoCaixaPayload{
 		FundoCaixaFinal: &almoco.ContaDenominacoes{C100: 1},
 	})
 	if err != nil {
@@ -112,13 +113,13 @@ func TestIntegration_UpdateFundoCaixa_UpdateEventoNaoApagaContagem(t *testing.T)
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
 
 	// Grava contagens via UpdateFundoCaixa.
-	ev, err = svc.UpdateFundoCaixa(ctx, "uid-1", roles(), ev.ID, almoco.FundoCaixaPayload{
+	ev, err = svc.UpdateFundoCaixa(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.FundoCaixaPayload{
 		FundoCaixaInicial: &almoco.ContaDenominacoes{C50: 3},
 		FundoCaixaFinal:   &almoco.ContaDenominacoes{C100: 1, C20: 2},
 	})
@@ -127,7 +128,7 @@ func TestIntegration_UpdateFundoCaixa_UpdateEventoNaoApagaContagem(t *testing.T)
 	}
 
 	// Edita preço via UpdateEvento — contagens devem permanecer (R2).
-	updated, err := svc.UpdateEvento(ctx, "uid-1", roles(), ev.ID,
+	updated, err := svc.UpdateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID,
 		almoco.UpdateEventoPayload{PrecoAdulto: intPtr(3000)})
 	if err != nil {
 		t.Fatalf("UpdateEvento após fundo: %v", err)
@@ -150,11 +151,11 @@ func TestIntegration_UpdateFundoCaixa_UpdateFundoNaoApagaPool(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
-	ev, err = svc.UpdatePools(ctx, "uid-1", roles(), ev.ID, almoco.UpdatePoolsPayload{
+	ev, err = svc.UpdatePools(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.UpdatePoolsPayload{
 		TradicionalWalkinRemaining: floatPtr(20),
 	})
 	if err != nil {
@@ -162,7 +163,7 @@ func TestIntegration_UpdateFundoCaixa_UpdateFundoNaoApagaPool(t *testing.T) {
 	}
 
 	// PATCH fundo-caixa não deve apagar o pool.
-	updated, err := svc.UpdateFundoCaixa(ctx, "uid-1", roles(), ev.ID, almoco.FundoCaixaPayload{
+	updated, err := svc.UpdateFundoCaixa(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.FundoCaixaPayload{
 		FundoCaixaInicial: &almoco.ContaDenominacoes{C10: 5},
 	})
 	if err != nil {
@@ -182,7 +183,7 @@ func TestIntegration_UpdateFundoCaixa_EventoInexistente_Returns404(t *testing.T)
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	_, err := svc.UpdateFundoCaixa(ctx, "uid-1", roles(), "nao-existe", almoco.FundoCaixaPayload{
+	_, err := svc.UpdateFundoCaixa(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, "nao-existe", almoco.FundoCaixaPayload{
 		FundoCaixaInicial: &almoco.ContaDenominacoes{C100: 1},
 	})
 	expectHTTPError(t, err, 404)
@@ -197,14 +198,14 @@ func TestIntegration_UpdateFundoCaixa_AuditNaMesmaTx(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
 	// Limpa audit criado pelo CreateEvento para contar só o do UpdateFundoCaixa.
 	clearCollection(t, client, "audit")
 
-	_, err = svc.UpdateFundoCaixa(ctx, "uid-1", roles(), ev.ID, almoco.FundoCaixaPayload{
+	_, err = svc.UpdateFundoCaixa(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.FundoCaixaPayload{
 		FundoCaixaFinal: &almoco.ContaDenominacoes{C20: 2},
 	})
 	if err != nil {
@@ -230,7 +231,7 @@ func TestIntegration_UpdateFundoCaixa_FlagRoundTrip(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
@@ -242,7 +243,7 @@ func TestIntegration_UpdateFundoCaixa_FlagRoundTrip(t *testing.T) {
 
 	// PATCH só com a flag true.
 	vTrue := true
-	updated, err := svc.UpdateFundoCaixa(ctx, "uid-1", roles(), ev.ID, almoco.FundoCaixaPayload{
+	updated, err := svc.UpdateFundoCaixa(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.FundoCaixaPayload{
 		FundoFinalIncluiInicial: &vTrue,
 	})
 	if err != nil {
@@ -266,7 +267,7 @@ func TestIntegration_UpdateFundoCaixa_FlagRoundTrip(t *testing.T) {
 
 	// PATCH de volta para false — flag deve ser gravada como false (não "ausente").
 	vFalse := false
-	updated, err = svc.UpdateFundoCaixa(ctx, "uid-1", roles(), ev.ID, almoco.FundoCaixaPayload{
+	updated, err = svc.UpdateFundoCaixa(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.FundoCaixaPayload{
 		FundoFinalIncluiInicial: &vFalse,
 	})
 	if err != nil {
@@ -287,14 +288,14 @@ func TestIntegration_UpdateFundoCaixa_FlagPreservadaPorUpdateEvento(t *testing.T
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
 
 	// Grava flag = true.
 	vTrue := true
-	ev, err = svc.UpdateFundoCaixa(ctx, "uid-1", roles(), ev.ID, almoco.FundoCaixaPayload{
+	ev, err = svc.UpdateFundoCaixa(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.FundoCaixaPayload{
 		FundoFinalIncluiInicial: &vTrue,
 	})
 	if err != nil {
@@ -302,7 +303,7 @@ func TestIntegration_UpdateFundoCaixa_FlagPreservadaPorUpdateEvento(t *testing.T
 	}
 
 	// Edita preço — flag deve ser preservada (R2/R-F).
-	updated, err := svc.UpdateEvento(ctx, "uid-1", roles(), ev.ID,
+	updated, err := svc.UpdateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID,
 		almoco.UpdateEventoPayload{PrecoAdulto: intPtr(3000)})
 	if err != nil {
 		t.Fatalf("UpdateEvento após flag: %v", err)
@@ -322,7 +323,7 @@ func TestIntegration_UpdateFundoCaixa_DefaultFalseQuandoAusente(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
@@ -354,12 +355,12 @@ func TestIntegration_UpdateFundoCaixa_ContagemZeradaValida(t *testing.T) {
 	svc := almoco.NewService(client)
 	ctx := context.Background()
 
-	ev, err := svc.CreateEvento(ctx, "uid-1", roles(), fullCreate(dateOffset(t, 7)))
+	ev, err := svc.CreateEvento(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, fullCreate(dateOffset(t, 7)))
 	if err != nil {
 		t.Fatalf("CreateEvento: %v", err)
 	}
 
-	updated, err := svc.UpdateFundoCaixa(ctx, "uid-1", roles(), ev.ID, almoco.FundoCaixaPayload{
+	updated, err := svc.UpdateFundoCaixa(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: roles()}, ev.ID, almoco.FundoCaixaPayload{
 		FundoCaixaInicial: &almoco.ContaDenominacoes{}, // todos-zero
 	})
 	if err != nil {

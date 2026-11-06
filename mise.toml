@@ -1,7 +1,12 @@
 [tools]
-go = "1.26.0"
+go = "1.26.6"
 node = "24.13.1"
 java = "temurin-21.0.11+10.0.LTS"
 lefthook = "2.1.8"
 gitleaks = "8.18.4"
 "npm:firebase-tools" = "15.10.0"
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.7.0"
+just = "latest"
+
+[env]
+CGO_ENABLED = 0

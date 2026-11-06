@@ -2,6 +2,14 @@ package almoco
 
 import "time"
 
+// EventosCollection e ReservasSubcollection são os nomes das coleções Firestore
+// de eventos e da subcoleção de reservas. Exportadas para pessoasmerge
+// referenciá-las ao re-apontar pessoaId (import uma via, sem ciclo).
+const (
+	EventosCollection     = "eventos"
+	ReservasSubcollection = "reservas"
+)
+
 // ContaDenominacoes registra a contagem física de cédulas e moedas CAD por denominação.
 // Cada campo é a quantidade de unidades (int ≥ 0) da respectiva cédula/moeda.
 // Tabela canônica denominação→centavos (W1, espelhada em frontend/src/lib/fundoCaixa.ts):

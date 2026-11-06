@@ -1,0 +1,146 @@
+package pessoas
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// Testes HTTP (httptest) da camada handler — sem emulator: svc.fs fica nil
+// seguro para os casos de validação/gate. O router aplica RequirePrincipal
+// (D11) no lugar de onde estava InjectCallerRoles — para exercitar a
+// validação DENTRO do handler (corpo malformado, params ausentes) é preciso
+// um Principal não-vazio já no context, porque o gate roda antes do handler.
+// WithPrincipal injeta isso diretamente — evita depender do emulator só para
+// popular o context. O 201 real (com role, via HTTP+Firestore de verdade) é
+// exercitado pelo smoke e2e e pelos integration tests do service.
+
+var testPrincipal = Principal{PessoaID: "pessoa-teste", Nome: "Pessoa Teste", Roles: map[string]string{"atendimento": "voluntario"}}
+
+func TestHandler_CreatePessoa_MalformedBody_Returns400(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(`{bad json`))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(WithPrincipal(req.Context(), testPrincipal))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("esperava 400, veio %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// GET sem nome nem contato → 400 (validação no handler, antes do service/gate).
+func TestHandler_SearchPessoas_NoParams_Returns400(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req = req.WithContext(WithPrincipal(req.Context(), testPrincipal))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("esperava 400, veio %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "informe nome ou contato para buscar") {
+		t.Errorf("mensagem pt-BR esperada, veio: %s", rec.Body.String())
+	}
+}
+
+// GET com nome E contato juntos → 400 (exatamente um).
+func TestHandler_SearchPessoas_BothParams_Returns400(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	req := httptest.NewRequest(http.MethodGet, "/?nome=maria&contato=%2B14165551234", nil)
+	req = req.WithContext(WithPrincipal(req.Context(), testPrincipal))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("esperava 400, veio %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// GET com o parâmetro ANTIGO `?telefone=` (pré-D1) é tratado como ausente —
+// sem alias, o rename é breaking de propósito (Architect §Mudanças de
+// contrato 1: SPA é o único consumidor, deploy junto). Sozinho, sem `nome`
+// nem `contato`, cai no mesmo 400 de "nenhum parâmetro".
+func TestHandler_SearchPessoas_OldTelefoneParam_TreatedAsAbsent_Returns400(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	req := httptest.NewRequest(http.MethodGet, "/?telefone=%2B14165551234", nil)
+	req = req.WithContext(WithPrincipal(req.Context(), testPrincipal))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("esperava 400 (telefone= não é mais reconhecido), veio %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// GET só com nome, sem Principal → 403 (RequirePrincipal barra antes de
+// qualquer validação de handler — D11).
+func TestHandler_SearchPessoas_NoPrincipal_Returns403(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	req := httptest.NewRequest(http.MethodGet, "/?nome=maria", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("esperava 403, veio %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// POST válido sem Principal → 403 (gate antes de qualquer escrita).
+func TestHandler_CreatePessoa_NoPrincipal_Returns403(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	body, _ := json.Marshal(map[string]string{"name": "Maria"})
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("esperava 403, veio %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// GET /{pessoaId} sem Principal → 403. Fecha o EvalReport Finding 2 (Fase 5,
+// P9, 2026-08-15): as rotas de leitura/edição por id (Step 5/D1) têm de ficar
+// DENTRO do r.Group(RequirePrincipal()) — ver comentário em handler.go:41-48.
+// Sem este teste, tirar a rota do Group por engano só quebraria em produção,
+// porque nenhum teste de service exercita a rota MONTADA.
+func TestHandler_GetPessoa_NoPrincipal_Returns403(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	req := httptest.NewRequest(http.MethodGet, "/pessoa-qualquer", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("esperava 403, veio %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// PATCH /{pessoaId} sem Principal → 403. Mesmo D1 do teste acima, para a
+// rota de edição (Step 5).
+func TestHandler_UpdatePessoa_NoPrincipal_Returns403(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	body, _ := json.Marshal(map[string]string{"name": "Maria"})
+	req := httptest.NewRequest(http.MethodPatch, "/pessoa-qualquer", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("esperava 403, veio %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// POST com Principal válido mas sem nenhum dos papéis do gate → 403 vindo do
+// requireCatalogo (dentro do service), não do RequirePrincipal (middleware) —
+// prova que o Principal presente-mas-sem-papel ainda é barrado corretamente
+// na camada certa.
+func TestHandler_CreatePessoa_PrincipalSemPapel_Returns403(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	body, _ := json.Marshal(map[string]string{"name": "Maria"})
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(WithPrincipal(req.Context(), Principal{PessoaID: "pessoa-sem-papel", Roles: map[string]string{}}))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("esperava 403, veio %d: %s", rec.Code, rec.Body.String())
+	}
+}

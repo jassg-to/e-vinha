@@ -1,0 +1,30 @@
+{
+  "feature": "mise-cicd",
+  "status": "complete",
+  "current_step": 14,
+  "total_steps": 15,
+  "completed_steps": [
+    1,
+    2,
+    3,
+    4,
+    "4b",
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+  ],
+  "errors": [],
+  "notes": [
+    "Critic round 1 (2026-10-09): 0B/3W/3N aplicados, 0 decisões abertas, veredito Aprovado. Passo 4b adicionado (verify-path.sh); Passo 14 é pendência pós-eval da dona (push develop→test), fora do Coder e do Avaliador.",
+    "Coder (2026-10-09): passos 1-13 + 4b concluídos. Passo 14 (prova em runner) permanece pendente por desenho: a dona faz push develop→test após o PASS da eval e anota os runs no AD-076.",
+    "Coder rodada de correção 1 (2026-10-09): E1 corrigido — lerGoDoDockerfile junta continuações, ignora N flags e falha fechado em todo FROM golang fora do formato estrito (inclui prefixo de registry); 3 testes E1a/b/c adicionados. E2 aceito. Passo 14 segue da dona.",
+    "Coder rodada de correção 2 (2026-10-09): E3 corrigido — parser fail-closed (escape=, comentário/linha vazia em continuação, imagem com $ falha, gramática estrita de FROM); testes E3a-d (30 verdes; 4 falham contra o guarda anterior). E4 reformatado. E2 aceito. Passo 14 segue da dona.",
+    "Coder rodada de correção 3 (2026-10-09): E5 corrigido (diretiva desconhecida no topo falha fechado; syntax/escape/check aceitas) e E6 (escape seguido de char não ASCII-espaço/tab no fim falha); testes E5, E5b, E6 x3, E6b (36 verdes). E2 aceito. Passo 14 segue da dona."
+  ]
+}

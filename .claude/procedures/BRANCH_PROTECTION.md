@@ -1,10 +1,10 @@
 # Branch Protection — proteção assimétrica (`main` PR-only, `develop`/`test` livres)
 
-> ⚠️ **NÃO APLICÁVEL HOJE.** O repositório `jassg-to/e-vinha` é privado em conta free do GitHub — branch protection rules/rulesets só são enforçadas em repos públicos ou em planos Pro/Team/Enterprise. Aplicar a procedure num tier free fica decorativo: a regra é aceita pela API mas não bloqueia merge nem push.
+> ⚠️ **Só vale com o repo público** (ou em plano Pro/Team/Enterprise). Em repo privado na conta free, branch protection rules/rulesets são aceitas pela API mas não bloqueiam merge nem push. Aplicar logo depois de abrir o repositório.
 >
 > Defesa em profundidade efetiva hoje:
 > 1. **Lefthook** (local) — `pre-commit`: gofmt/prettier/eslint (fix-mode), gitleaks, marcadores de conflito; `pre-push`: archive sem STATE.md, go vet, npm check
-> 2. **GitHub Actions PR gate** (`preview.yaml`) — 3 status checks (`Archive gate`, `Backend`, `Frontend`) ficam visíveis como red/green no PR, mas merge não é bloqueado pelo GitHub
+> 2. **GitHub Actions PR gate** (`preview.yaml`) — 5 status checks (`Archive gate`, `Secrets`, `Backend`, `Frontend`, `E2E`) ficam visíveis como red/green no PR, mas merge não é bloqueado pelo GitHub
 >
 > Ritual humano substitui o gate automático: revisar os checks antes de clicar "Merge". Esta procedure fica pronta para quando o repo virar público OU a conta subir para Pro+ — aí basta executar as seções abaixo.
 >
@@ -15,7 +15,7 @@
 
 ## Filosofia
 
-- **`main`** é PR-only com 3 required checks (`Archive gate`, `Backend`, `Frontend`). Push direto bloqueado, force-push bloqueado, deleção bloqueada. `enforce_admins: false` deixa o hotfix-path aberto via UI ("Merge without waiting for requirements"). Os 3 checks vêm dos jobs inline de `preview.yaml`, que dispara só em PRs com base `main`.
+- **`main`** é PR-only com 5 required checks (`Archive gate`, `Secrets`, `Backend`, `Frontend`, `E2E`). Push direto bloqueado, force-push bloqueado, deleção bloqueada. `enforce_admins: false` deixa o hotfix-path aberto via UI ("Merge without waiting for requirements"). Os 5 checks vêm dos jobs inline de `preview.yaml`, que dispara só em PRs com base `main`.
 - **`develop`** e **`test`** ficam intencionalmente desprotegidos — push direto, force-push, deleção todos permitidos. `develop` é playground puro (nenhum workflow dispara); `test` é o gate de staging (push dispara `test.yaml` → deploy em `test-evinha`). Promoção canônica linear `develop → test → main`, mas é convenção, não trava: `test` aceita push direto sem passar por `develop`. Espaço de experimentação > enforcement nos dois.
 
 Decisão da Liz (sessão de Critic review da Fase C, mantida em AD-025): as atividades do JASSG são semanais e algumas mudanças ficam em teste por períodos prolongados; aprovar/reprovar tudo numa rodada só não faz sentido fora de `main`. Não existe branch `dev` — renomeada para `develop` na migração AD-025.
@@ -43,11 +43,11 @@ O GitHub deriva o nome do check do `name:` do job no workflow. Para garantir que
 1. Criar branch teste: `git switch -c branch-protection-test`
 2. Editar qualquer arquivo trivial (ex.: adicionar linha em branco em README), commitar e push
 3. Abrir PR contra `main` via UI ou `gh pr create --base main`
-4. Aguardar os 3 jobs do `preview.yaml` aparecerem (podem falhar — só queremos os nomes):
+4. Aguardar os 5 jobs de check do `preview.yaml` aparecerem (podem falhar — só queremos os nomes):
    ```bash
    gh pr checks <pr-number>
    ```
-5. Confirmar que aparecem **exatamente**: `Archive gate`, `Backend`, `Frontend`
+5. Confirmar que aparecem **exatamente**: `Archive gate`, `Secrets`, `Backend`, `Frontend`, `E2E`
 6. Fechar o PR (não mergear): `gh pr close <pr-number>`
 
 Se algum nome divergir, atualizar o array `contexts` abaixo para bater.
@@ -65,7 +65,9 @@ gh api /repos/jassg-to/e-vinha/branches/main/protection > main-protection-backup
 
 ```powershell
 # PowerShell
-try { gh api /repos/jassg-to/e-vinha/branches/main/protection > main-protection-backup.json } catch { Write-Host "Sem proteção atual em main" }
+# `try/catch` não pega falha de programa nativo (gh sai com código != 0 sem lançar exceção): testar $LASTEXITCODE
+gh api /repos/jassg-to/e-vinha/branches/main/protection 2>$null > main-protection-backup.json
+if ($LASTEXITCODE -ne 0) { Remove-Item main-protection-backup.json -ErrorAction SilentlyContinue; Write-Host "Sem proteção atual em main" }
 ```
 
 ---
@@ -79,7 +81,7 @@ gh api -X PUT /repos/jassg-to/e-vinha/branches/main/protection --input - << 'EOF
 {
   "required_status_checks": {
     "strict": true,
-    "contexts": ["Archive gate", "Backend", "Frontend"]
+    "contexts": ["Archive gate", "Secrets", "Backend", "Frontend", "E2E"]
   },
   "required_pull_request_reviews": {
     "required_approving_review_count": 0,
@@ -102,7 +104,7 @@ $body = @'
 {
   "required_status_checks": {
     "strict": true,
-    "contexts": ["Archive gate", "Backend", "Frontend"]
+    "contexts": ["Archive gate", "Secrets", "Backend", "Frontend", "E2E"]
   },
   "required_pull_request_reviews": {
     "required_approving_review_count": 0,
@@ -144,7 +146,7 @@ Se nunca houve proteção, o DELETE retorna 404 — comportamento esperado.
 ## 5. Verificação pós-aplicação
 
 ```bash
-# main deve mostrar os 3 contexts + required_pull_request_reviews objeto presente
+# main deve mostrar os 5 contexts + required_pull_request_reviews objeto presente
 gh api /repos/jassg-to/e-vinha/branches/main/protection
 
 # develop e test devem retornar 404 (sem proteção)
@@ -153,7 +155,7 @@ gh api /repos/jassg-to/e-vinha/branches/test/protection
 ```
 
 Checklist visual no console:
-- `required_status_checks.contexts` contém `Archive gate`, `Backend`, `Frontend`
+- `required_status_checks.contexts` contém `Archive gate`, `Secrets`, `Backend`, `Frontend`, `E2E`
 - `required_status_checks.strict` é `true`
 - `required_pull_request_reviews` é um objeto (não `null`)
 - `enforce_admins.enabled` é `false`
@@ -182,5 +184,5 @@ Re-aplicar depois com o comando da seção 3.
 ## Cross-references
 
 - `specs/STATE.md` AD-019 — Fase C do harness
-- `.github/workflows/preview.yaml` — onde os 3 status checks são gerados
+- `.github/workflows/preview.yaml` — onde os 5 status checks são gerados
 - `lefthook.yaml` — espelho local dos mesmos gates

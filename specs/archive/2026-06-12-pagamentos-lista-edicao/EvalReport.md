@@ -1,6 +1,6 @@
 # Eval Report: Lista de pagamentos com revogação e edição
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco.
 > Backend rodado contra o emulador vivo da dona (8080/9099, `just all` ativo) com aprovação dela;
 > Playwright globalSetup re-semeou os 4 users (incl. `adm@in`) idempotente — re-seed L-005 satisfeito.

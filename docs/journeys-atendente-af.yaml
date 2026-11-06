@@ -16,8 +16,8 @@ resumo_persona: >-
   as ações exclusivas derivadas de ser identificado como actualVolunteer em um atendimento.
 
 resumo_regras:
-  - "O travamento do registro entra em vigor 24h após a data do atendimento — durante o mesmo dia qualquer membro com acesso AF pode editar; após 24h somente o actualVolunteer (BR-AF-AGD-013)"
-  - "Prescrições de passe e encaminhamentos só ficam disponíveis em agendamentos com status = realizado e actualVolunteerUid definido (BR-AF-AGD-015)"
+  - "O travamento do registro entra em vigor às 00:00 (fuso America/Toronto) do dia date + 2 — editável durante todo date e date + 1; depois da fronteira, somente o actualVolunteer edita (emergencial trava imediatamente, sem janela) (BR-AF-AGD-013)"
+  - "Prescrições de passe e encaminhamentos só ficam disponíveis em agendamentos com status = realizado e actualVolunteerPessoaId definido (BR-AF-AGD-015)"
   - "PrescricaoPasse só pode ser criada pelo próprio actualVolunteer do agendamento de origem (BR-AF-PSS-004)"
   - "Nova prescrição sobre prescrição ativa encerra a anterior como concluida na mesma transação (BR-AF-PSS-007)"
   - "Inscrições em ServicoMensal só podem ser criadas pelo próprio actualVolunteer, a partir de agendamento realizado (BR-AF-SVC-009)"
@@ -38,14 +38,14 @@ jornadas:
       - Agendamento do atendido existe na lista do dia com status = agendado, confirmado ou walk-in
       - Usuário autenticado com roles.atendimento = atendente
     pos_condicoes:
-      - Agendamento com status = realizado e actualVolunteerUid = UID do atendente
+      - Agendamento com status = realizado e actualVolunteerPessoaId = pessoaId do atendente
       - Registro travado para outros usuários; prescrições e encaminhamentos desbloqueados
     regras_de_negocio_aplicadas:
-      - regra: "BR-AF-AGD-012 — actualVolunteerUid deve referenciar usuário com roles.atendimento = atendente"
+      - regra: "BR-AF-AGD-012 — actualVolunteerPessoaId deve referenciar Pessoa com roles.atendimento = atendente (AD-041)"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
-      - regra: "BR-AF-AGD-013 — travamento entra em vigor 24h após a data do atendimento; durante o mesmo dia qualquer membro AF pode editar"
+      - regra: "BR-AF-AGD-013 — travamento entra em vigor às 00:00 (fuso America/Toronto) do dia date + 2; até lá, qualquer voluntário AF pode editar"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
-      - regra: "BR-AF-AGD-015 — prescrições e encaminhamentos só disponíveis com status = realizado e actualVolunteerUid"
+      - regra: "BR-AF-AGD-015 — prescrições e encaminhamentos só disponíveis com status = realizado e actualVolunteerPessoaId"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
     etapas:
       - passo: 1
@@ -58,7 +58,7 @@ jornadas:
         feature_necessaria: Formulário de desfecho de agendamento com seletor de actualVolunteer
       - passo: 3
         acao_do_usuario: Seleciona o próprio nome como actualVolunteer e confirma
-        expectativa: Agendamento salvo com status = realizado; travamento entrará em vigor 24h após a data do atendimento; botões de prescrever passe e encaminhar para serviço mensal habilitados imediatamente
+        expectativa: Agendamento salvo com status = realizado; travamento entrará em vigor às 00:00 (fuso America/Toronto) do dia date + 2; botões de prescrever passe e encaminhar para serviço mensal habilitados imediatamente
         feature_necessaria: API de atualização de agendamento com travamento e desbloqueio de ações exclusivas
 
   - id: J02
@@ -66,14 +66,14 @@ jornadas:
     job_to_be_done: Iniciar acompanhamento espiritual de atendido com série de passes semanais
     tipo: happy_path
     pre_condicoes:
-      - Agendamento com status = realizado e actualVolunteerUid = UID do atendente logado
+      - Agendamento com status = realizado e actualVolunteerPessoaId = pessoaId do atendente logado
       - Atendido não tem PrescricaoPasse ativa anterior (happy path sem substituição)
     pos_condicoes:
       - PrescricaoPasse criada com status = ativo, passesRecebidos = 0, totalPrescrito ≥ 1
     regras_de_negocio_aplicadas:
-      - regra: "BR-AF-PSS-004 — prescrição só criada a partir de agendamento realizado com actualVolunteerUid, pelo próprio actualVolunteer"
+      - regra: "BR-AF-PSS-004 — prescrição só criada a partir de agendamento realizado com actualVolunteerPessoaId, pelo próprio actualVolunteer"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
-      - regra: "BR-AF-PSS-005 — attendeeName e phone copiados do agendamento; passesRecebidos = 0"
+      - regra: "BR-AF-PSS-005 — attendeeName e contact copiados do agendamento; passesRecebidos = 0"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
       - regra: "BR-AF-PSS-006 — totalPrescrito deve ser ≥ 1"
         arquivo_origem: docs/business-rules/atendimento-fraterno/passes-e-prescricoes.md
@@ -92,7 +92,7 @@ jornadas:
     job_to_be_done: Iniciar nova série de passes para atendido que ainda tem prescrição aberta
     tipo: edge_case
     pre_condicoes:
-      - Agendamento realizado com actualVolunteerUid do atendente logado
+      - Agendamento realizado com actualVolunteerPessoaId do atendente logado
       - Atendido tem PrescricaoPasse com status = ativo de prescrição anterior
     pos_condicoes:
       - Prescrição anterior marcada como concluida; nova prescrição criada com status = ativo
@@ -140,7 +140,7 @@ jornadas:
     job_to_be_done: Inscrever atendido na Irradiação mensal após consulta
     tipo: happy_path
     pre_condicoes:
-      - Agendamento com status = realizado e actualVolunteerUid = UID do atendente
+      - Agendamento com status = realizado e actualVolunteerPessoaId = pessoaId do atendente
       - ServicoMensal de Irradiação existe para o período desejado (ou será criado automaticamente)
     pos_condicoes:
       - InscricaoServicoMensal criada; vagasRestantes da Irradiação decrementado (pode ir negativo)
@@ -172,7 +172,7 @@ jornadas:
     job_to_be_done: Inscrever atendido no Atendimento Espiritual à Distância após consulta
     tipo: happy_path
     pre_condicoes:
-      - Agendamento com status = realizado e actualVolunteerUid = UID do atendente
+      - Agendamento com status = realizado e actualVolunteerPessoaId = pessoaId do atendente
       - AED para o período tem vagasRestantes > 0
     pos_condicoes:
       - InscricaoServicoMensal criada; vagasRestantes do AED decrementado
@@ -336,12 +336,12 @@ jornadas:
     job_to_be_done: Corrigir dados de atendimento que ele mesmo registrou
     tipo: manutencao
     pre_condicoes:
-      - Agendamento com status = realizado e actualVolunteerUid = UID do atendente logado
-      - Já se passaram mais de 24h desde a data do agendamento (travamento em vigor)
+      - Agendamento com status = realizado e actualVolunteerPessoaId = pessoaId do atendente logado
+      - Já passou a fronteira de travamento — 00:00 (fuso America/Toronto) do dia date + 2 desde a data do agendamento (travamento em vigor)
     pos_condicoes:
       - Agendamento atualizado; travamento mantido para outros
     regras_de_negocio_aplicadas:
-      - regra: "BR-AF-AGD-013 — após 24h da data do atendimento, somente o próprio actualVolunteer pode editar registro travado"
+      - regra: "BR-AF-AGD-013 — após a fronteira (00:00, fuso America/Toronto, do dia date + 2), somente o próprio actualVolunteer pode editar registro travado"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
     etapas:
       - passo: 1
@@ -361,15 +361,15 @@ jornadas:
       - Agendamento com status ≠ realizado
       - Usuário tem roles.atendimento definido (não necessariamente atendente)
     pos_condicoes:
-      - Agendamento com status = realizado e actualVolunteerUid = null
-      - Registro editável por qualquer membro (sem travamento)
+      - Agendamento com status = realizado e actualVolunteerPessoaId = null
+      - Registro editável por qualquer voluntário (sem travamento)
       - Ações de prescrição e encaminhamento NÃO desbloqueadas
     regras_de_negocio_aplicadas:
-      - regra: "BR-AF-AGD-012 — actualVolunteerUid é opcional ao marcar realizado"
+      - regra: "BR-AF-AGD-012 — actualVolunteerPessoaId é opcional ao marcar realizado"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
-      - regra: "BR-AF-AGD-014 — sem actualVolunteerUid, qualquer membro pode editar mesmo após realizado"
+      - regra: "BR-AF-AGD-014 — sem actualVolunteerPessoaId, qualquer voluntário pode editar mesmo após realizado"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
-      - regra: "BR-AF-AGD-015 — prescrições e encaminhamentos SOMENTE disponíveis se actualVolunteerUid definido"
+      - regra: "BR-AF-AGD-015 — prescrições e encaminhamentos SOMENTE disponíveis se actualVolunteerPessoaId definido"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
     etapas:
       - passo: 1
@@ -384,11 +384,11 @@ jornadas:
     pre_condicoes:
       - Usuário tem roles.atendimento = atendente
     pos_condicoes:
-      - Agendamento emergencial criado com status = realizado e actualVolunteerUid; prescrição disponível
+      - Agendamento emergencial criado com status = realizado e actualVolunteerPessoaId; prescrição disponível
     regras_de_negocio_aplicadas:
       - regra: "BR-AF-AGD-005 — emergencial aceita qualquer data; criado como realizado"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
-      - regra: "BR-AF-AGD-006 — actualVolunteerUid opcional no emergencial; se informado aplica travamento"
+      - regra: "BR-AF-AGD-006 — actualVolunteerPessoaId opcional no emergencial; se informado aplica travamento"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
     etapas:
       - passo: 1
@@ -436,13 +436,13 @@ jornadas:
     pos_condicoes:
       - Atendente completou ciclo: realizado → prescrição → encaminhamento
     regras_de_negocio_aplicadas:
-      - regra: "BR-ACL-008 — papel atendente concede ações exclusivas adicionais ao papel membro"
+      - regra: "BR-ACL-008 — papel atendente concede ações exclusivas adicionais ao papel voluntario"
         arquivo_origem: docs/business-rules/controle-de-acesso.md
     etapas:
       - passo: 1
-        acao_do_usuario: Conduz a primeira consulta e marca como realizado informando o próprio UID
+        acao_do_usuario: Conduz a primeira consulta e marca como realizado informando o próprio pessoaId
         expectativa: Botões Prescrever passes e Encaminhar para serviço mensal aparecem no detalhe do agendamento
-        feature_necessaria: Desbloqueio visual de ações exclusivas após definir actualVolunteerUid
+        feature_necessaria: Desbloqueio visual de ações exclusivas após definir actualVolunteerPessoaId
       - passo: 2
         acao_do_usuario: Prescreve passes para o atendido
         expectativa: PrescricaoPasse criada; sistema informa sobre eventual passe avulso do dia para vincular
@@ -497,11 +497,15 @@ features_necessarias_consolidadas:
 
   - nome: Formulário de criação de PrescricaoPasse
     descricao_funcional: >-
-      Formulário acessível no detalhe de agendamento realizado com actualVolunteerUid,
+      Formulário acessível no detalhe de agendamento realizado com actualVolunteerPessoaId,
       com nome/telefone pré-preenchidos, campo de totalPrescrito (≥ 1) e detecção de prescrição ativa anterior.
     jornadas_afetadas: [J02, J03, J04]
     criticidade: alta
     justificativa: Core do acompanhamento espiritual do atendente; fluxo mais importante após a consulta
+    status: >-
+      atendida (af-passes-prescricoes, 2026-08-19) — PrescreverPassesForm.svelte, embutido no
+      detalhe do agendamento em /atendimento/agendamentos. J02/J03/J04 não mudaram de
+      comportamento no harden desta mordida — descrição funcional confere com o entregue.
 
   - nome: Detecção de passe avulso do dia com prompt de vinculação
     descricao_funcional: >-
@@ -510,6 +514,7 @@ features_necessarias_consolidadas:
     jornadas_afetadas: [J04]
     criticidade: media
     justificativa: Requisito explícito BR-AF-PSS-015 e BR-AF-PSS-016; evita duplicidade de contagem
+    status: "atendida (af-passes-prescricoes, 2026-08-19) — GET /prescricoes/contexto traz o passe avulso do dia; o form oferece a confirmação explícita (PSS-015/016)"
 
   - nome: Picker de ServicoMensal com Irradiação e AED por período
     descricao_funcional: >-
@@ -563,12 +568,12 @@ features_necessarias_consolidadas:
 
   - nome: Permissão de edição condicional em agendamentos travados
     descricao_funcional: >-
-      Durante as primeiras 24h após a data do atendimento, edição disponível para qualquer
-      membro AF. Após 24h, botão habilitado somente para o próprio actualVolunteer;
+      Durante o dia do atendimento e o dia seguinte (date e date + 1), edição disponível para qualquer
+      voluntário AF. A partir de 00:00 (fuso America/Toronto) do dia date + 2, botão habilitado somente para o próprio actualVolunteer;
       para outros, botão desabilitado com indicador de travamento.
     jornadas_afetadas: [J14]
     criticidade: media
-    justificativa: Janela de graça de 24h permite correções pela recepção; após esse prazo a integridade do histórico é protegida (BR-AF-AGD-013)
+    justificativa: Janela de correção de ao menos 24h (até 00:00, fuso America/Toronto, do dia date + 2) permite correções pela recepção; após esse prazo a integridade do histórico é protegida (BR-AF-AGD-013)
 
   - nome: Mensagem de erro ao tentar alterar status de realizado com inscrições vinculadas
     descricao_funcional: >-

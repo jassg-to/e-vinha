@@ -1,0 +1,10 @@
+{
+  "feature": "papel-voluntario",
+  "status": "ready",
+  "current_step": 14,
+  "total_steps": 14,
+  "completed_steps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+  "errors": [],
+  "status": "complete",
+  "notes": "Todos os 14 steps completos e verificados. Backend: go vet/test limpo. Frontend: npm lint/check/build limpo, vitest 395/395. Guard grep sem '\"membro\"' em backend/internal e frontend/src (+ frontend/e2e/users.ts corrigido, fora da lista original do Architect). Step 14 (zerar users/ de evinha-6fc89) executado 2026-07-19 via firebase CLI (conta gestao@example.com, autorizada pela Liz) — falhou inicialmente com 403 sob conta-pessoal@example.com (sem IAM no projeto), sucedeu após troca de conta; confirmado vazio via runQuery de verificação. audit/ não foi tocado."
+}

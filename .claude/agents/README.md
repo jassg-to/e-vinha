@@ -18,7 +18,7 @@
 ---
 name: code-reviewer
 description: Revisa PRs focando em segurança e convenções do projeto
-model: claude-opus-4-5
+model: opus
 tools: [Read, Glob, Grep]
 ---
 ```

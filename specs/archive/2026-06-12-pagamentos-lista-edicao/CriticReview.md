@@ -32,7 +32,7 @@ perdeu (+ 5 notes de confirmação). Todos os acionáveis aplicados. O agente ve
 - **N5** — Citações de BR (BR-ALM-RSV-009/010/011/012/018/021, BR-ALM-CXA-005/015) batem com `docs/business-rules/almoco-fraterno/{reservas,caixa}.md`; `firestore.rules` cobre leitura de `payments` (subcampo de `reservas/{id}`, AD-030) — "sem mudança de rules" confirmado; chips por método no caixa não colidem com `PaymentList`.
 
 ### Round 2 Riscos residuais (não verificáveis offline)
-- Nenhum material. O agente não rodou os testes; as verificações são estáticas. O atrito runtime esperado (fixture/emulador) é coberto pelos padrões já citados e tipicamente aflora no primeiro passo do `sdd-coder`.
+- Nenhum material. O agente não rodou os testes; as verificações são estáticas. O atrito runtime esperado (fixture/emulador) é coberto pelos padrões já citados e tipicamente aflora no primeiro passo do `sdd-codificador`.
 
 ---
 
@@ -59,4 +59,4 @@ Plano fiel ao molde `RegisterPayment` (RunTransaction + full-doc `tx.Set(reserva
 
 ## Veredito final
 
-Spec **pronto para `sdd-coder`**. Guard de concorrência de dois tokens verificado sólido (R2-N1). Um blocker real (R2-B1, classificação de teste enganosa) e três warnings de frontend (placement, re-render, parsing) resolvidos. Citações de BR/AD confirmadas batendo. Nenhuma finding exigiu redesign — todas dobradas nos passos existentes (15 passos, inalterado).
+Spec **pronto para `sdd-codificador`**. Guard de concorrência de dois tokens verificado sólido (R2-N1). Um blocker real (R2-B1, classificação de teste enganosa) e três warnings de frontend (placement, re-render, parsing) resolvidos. Citações de BR/AD confirmadas batendo. Nenhuma finding exigiu redesign — todas dobradas nos passos existentes (15 passos, inalterado).

@@ -1,6 +1,9 @@
 <script lang="ts">
   import { userDocStore, refreshUserDoc } from "$lib/stores/userDoc";
+  import { refreshPessoaDoc } from "$lib/stores/pessoaDoc";
   import { refreshToken } from "$lib/stores/auth";
+  import { api } from "$lib/api";
+  import { snackbarStore } from "$lib/stores/snackbar";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
 
@@ -26,7 +29,28 @@
     refreshing = true;
     try {
       await refreshToken();
+      // D12: re-resolve o ponteiro ANTES de reler — sem este passo o botão
+      // relê o mesmo ponteiro obsoleto indefinidamente, e é o único caminho
+      // de recuperação que a pessoa presa tem na mão.
+      try {
+        await api.reresolverSessao();
+      } catch (err) {
+        // Falha da re-resolução NÃO aborta os dois refreshes seguintes: o
+        // caso comum é nada estar obsoleto, e a pessoa aperta o botão só
+        // para ver se ganhou papéis. O 409 (login sem Pessoa) vira snackbar
+        // honesto, não silencioso.
+        const message =
+          err instanceof Error
+            ? err.message
+            : "não foi possível re-resolver a identidade deste login";
+        snackbarStore.show({ text: message, severity: "error" });
+      }
+      // Re-resolve a cadeia inteira (BR-AUTH-012): userDoc primeiro (pode ter
+      // ganhado/perdido pessoaId), depois pessoaDoc (papéis vivem lá agora) —
+      // sem o segundo passo, papéis concedidos enquanto o listener de
+      // pessoas/{pessoaId} estava derrubado ficam invisíveis pro botão.
       await refreshUserDoc();
+      await refreshPessoaDoc();
     } finally {
       refreshing = false;
     }
@@ -37,7 +61,7 @@
   <EmptyState
     icon="hourglass_empty"
     title="Aguardando aprovação"
-    description="Aguarde a aprovação de um administrador do JASSG."
+    description="Peça ao líder da sua equipe para liberar seu acesso — geralmente é resolvido na hora."
   >
     <p class="redirect-hint">Você será redirecionado automaticamente.</p>
 
@@ -70,7 +94,7 @@
 
 <style>
   .page {
-    min-height: calc(100dvh - 64px);
+    min-height: calc(100dvh - 64px - var(--ambiente-faixa-altura, 0px));
     display: flex;
     align-items: center;
     justify-content: center;

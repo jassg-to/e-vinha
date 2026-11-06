@@ -8,12 +8,12 @@
 
 ## Stack e identidade
 
-- **Backend:** Go + Chi, módulo `github.com/jassg-to/e-vinha/backend` (slash entre `evinha` e `backend` — falha de import é típica)
+- **Backend:** Go + Chi, módulo `github.com/jassg-to/e-vinha/backend` (slash entre `e-vinha` e `backend` — falha de import é típica)
 - **Frontend:** SvelteKit SPA com `adapter-static`, Vite, TypeScript, Firebase JS SDK
 - **Persistência:** Firestore (Firebase Admin SDK no backend; JS SDK no SPA apenas para `onSnapshot` em `users/{uid}`)
 - **Auth:** Firebase Authentication (Google OAuth). Toda escrita passa pelo backend; o cliente não escreve no Firestore diretamente
 - **Localização:** pt-BR para UI e mensagens de erro da API. Datas ISO-8601, hora 24h, CAD
-- **Toolchain ([`mise`](https://mise.jdx.dev) via `mise.toml`, instalado com `mise install`):** Go 1.26 (backend), Node 24 (frontend), Java Temurin 21 (JDK obrigatório para o Firestore emulator), `lefthook` (git hooks), `gitleaks` (scan de segredos), `firebase-tools` (emulators + deploy). Pinning é a fonte da verdade — preferir `mise` a winget/choco. Detalhe e armadilha de bump multi-arquivo em [.claude/conventions/tooling.md](.claude/conventions/tooling.md) §1
+- **Toolchain ([`mise`](https://mise.jdx.dev) via `mise.toml`, instalado com `mise install`):** Go 1.26 (backend), Node 24 (frontend), Java Temurin 21 (JDK obrigatório para o Firestore emulator), `lefthook` (git hooks), `gitleaks` (scan de segredos), `firebase-tools` (emulators + deploy). Pinning é a fonte da verdade — preferir `mise` a winget/choco. Detalhe e armadilha de bump multi-arquivo em [.claude/conventions/tooling.md](.claude/conventions/tooling.md) §1. Ambiente primário: Linux/NixOS. **Windows nativo** (PowerShell 7, sem WSL) continua suportado, verificado sob demanda: bootstrap e armadilhas em [LOCAL_DEV.md](.claude/procedures/LOCAL_DEV.md) §Windows nativo
 
 ---
 
@@ -89,11 +89,15 @@ Nunca pular para 5 se 1-4 estão disponíveis. **Nunca fabricar API/pattern.** S
 | Tamanho | O que é | Pipeline |
 |---|---|---|
 | Small | ≤3 arquivos, 1 frase | Quick fix; anota em `Quick Tasks Completed` no STATE.md |
-| Medium | <10 steps, sem novo pattern | analyst → harden (light) → coder |
-| Large | Multi-componente (backend+frontend+Firestore+CI) | analyst → harden (full) → coder → eval |
-| Complex | Ambiguidade ou domínio novo | igual Large; Critic round 2 foca nos pontos ambíguos |
+| Medium | <10 steps, sem novo pattern | analyst → architect → critic (mín. 1 rodada) → coder → eval |
+| Large | Multi-componente (backend+frontend+Firestore+CI) | analyst → architect → critic (mín. 2 rodadas) → coder → eval |
+| Complex | Ambiguidade ou domínio novo | igual Large; rodadas do critic a partir da 2 focam nos pontos ambíguos |
 
 Quando em dúvida, **sobe** — nunca desce. As 4 fases do harness foram todas Large.
+
+Cada fase SDD termina com um bloco `SDD HANDOFF` (status, próxima fase e modelo recomendados, commit, perguntas em aberto) — recomendação, não execução automática. Cada rodada do `sdd-critico` roda em contexto fresco. Fases 1–2 não commitam; o critic commita a cada rodada, o coder no fim, o eval o `EvalReport.md` e o arquivamento; só o eval faz push, e só em PASS completo fora de `test`/`main`.
+
+Não usar worktree nas fases 1 a 3 do SDD. Usar worktree quando houver mais de um agente ativo nas fases 4 ou 5, e a worktree deve ser fechada assim que a spec for arquivada.
 
 **Anti-Loop Protocol — parar após 2 falhas**
 
@@ -103,7 +107,7 @@ Falhou 2x na mesma coisa → PARA → lê o erro completo → pergunta "por quê
 
 | Quando | Modelo |
 |---|---|
-| SDD analyst/architect/critic/harden, debug profundo, decisões arquiteturais | **opus** |
+| SDD analyst/architect/critic, debug profundo, decisões arquiteturais | **opus** |
 | Feature work, code review, refactors, implementação na maioria dos casos | **sonnet** (default) |
 | Lint, rename, edits triviais, lookups rápidos | **haiku** |
 
@@ -120,7 +124,7 @@ Ao salvar nova memória: primeiro checar se cabe em `.claude/conventions/X.md`, 
 
 **Self-reflection antes de done**
 
-Checklist binário, evinha-específico. Rodar antes de marcar tarefa concluída (Small/Medium) ou antes de invocar `sdd-eval` (Large/Complex — eval ainda roda depois, isto é gate de auto-controle, não substituto).
+Checklist binário, evinha-específico. Rodar antes de marcar tarefa concluída (Small) ou antes de invocar `sdd-avaliador` (Medium/Large/Complex — eval ainda roda depois, isto é gate de auto-controle, não substituto).
 
 - [ ] **Invariantes que sangraram** aplicáveis ao escopo verificadas: vars de emulator no env do backend, overrides em `.env.development.local` (não `.env.local`), mutação + audit no mesmo batch/transaction, `if (browser)` em guards reativos
 - [ ] **Convenção do domínio tocado** respeitada (`.claude/conventions/<domínio>.md` é canônica — AD-020)
@@ -137,6 +141,7 @@ Falhou em algum item? Conserta antes de declarar done — não atalho via "vou a
 
 - **Pt-BR** em strings de UI e mensagens de erro retornadas ao cliente. Comentários técnicos em código podem ser en-CA ou pt-BR.
 - **Datas:** ISO-8601 no wire, formato pt-BR (`dd/MM/yyyy`) na UI. 24h. CAD para valores monetários.
-- **Papéis:** mapa `roles` em `users/{uid}`, uma chave por módulo. Valores: `roles.gestao: "delegador" | "admin"`, `roles.almoco: "membro"` (sem subdivisão — BR-ACL-005), `roles.atendimento: "membro" | "atendente"`. `roles = {}` = tela de espera/desativado. Caixa/Cozinha/Reservador são *personas* (contexto + dispositivo), não papéis. Modelo unificado em 2026-05-27 (`unificacao-controle-acesso`); canônico em `docs/business-rules/controle-de-acesso.md` + `docs/user-personas.md`.
+- **Links reais de Google Drive e Google Forms nunca entram no git** (o código é aberto, AGPL). Isso vale para planilhas, documentos, pastas e formulários (`docs.google.com`, `drive.google.com`, `forms.gle`, `forms.google.com`) e para IDs de arquivo, inteiros ou truncados, em código, testes, specs, docs, comentários e mensagens de commit. Em exemplos e fixtures, usar placeholder (`<ID>`, `<link do formulário>`) ou ID obviamente falso. Links reais vão em arquivo `*.DNP.*` (gitignorado) ou no apontador de fontes gitignorado.
+- **Papéis:** mapa `roles` em `pessoas/{id}` (portadora dos papéis desde a P5/`catalogo-pessoas-autorizacao`, 2026-08), uma chave por módulo. `users/{uid}` (o login) é ponteiro via `pessoaId` — nunca carrega `roles` diretamente; a resolução é sempre `uid → pessoaId → pessoas/{id}.roles`. Valores: `roles.gestao: "delegador" | "admin"`, `roles.almoco: "voluntario"` (sem subdivisão — BR-ACL-005), `roles.atendimento: "voluntario" | "atendente"`, `roles.membros: "voluntario" | "secretario"`. `roles = {}` = tela de espera/desativado. Caixa/Cozinha/Reservador são *personas* (contexto + dispositivo), não papéis. `"membro"` é termo reservado ao associado oficial da nonprofit (registro ONCA, módulo Membros) — não é valor de papel de acesso (rename `papel-voluntario`, 2026-07-19). Modelo unificado em 2026-05-27 (`unificacao-controle-acesso`); troca do sujeito (login → pessoa) em 2026-08 (AD-041); canônico em `docs/business-rules/controle-de-acesso.md` + `docs/user-personas.md`.
 - **Spec divergence:** se o coder diverge de `Architect.md` por motivo técnico (ex.: `json.RawMessage` em vez de `*string`), o tipo no código vale e fica documentado no comentário do tipo. Não mudar `Architect.md` retroativamente sem aprovação.
 - **Camada canônica:** este `CLAUDE.md` é canônico para stack, índice de descoberta, invariantes que sangraram e convenções gerais cross-domain. `.claude/conventions/X.md` é canônica para o domínio X. `Architect.md` é por-feature. Quando regra de domínio diverge entre lugares, `.claude/conventions/X.md` vence (AD-020).

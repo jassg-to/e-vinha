@@ -8,13 +8,14 @@ import (
 	"testing"
 
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // httptest para os 4 handlers de produto. Espelha handler_test.go.
 
 func TestHandler_ListProdutos_NoToken_Returns401(t *testing.T) {
 	svc := almoco.NewService(nil)
-	router := buildHandlerRouter(svc, &failVerifier{})
+	router := buildHandlerRouter(nil, svc, &failVerifier{})
 
 	req := httptest.NewRequest(http.MethodGet, "/eventos/ev-1/produtos", nil)
 	rec := httptest.NewRecorder()
@@ -31,10 +32,11 @@ func TestHandler_CreateProduto_NoAlmocoRole_Returns403(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
+	clearCollection(t, client, pessoas.Collection)
 	seedUserDoc(t, client, "uid-prod-noperm", map[string]string{"gestao": "admin"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-prod-noperm"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-prod-noperm"})
 
 	body, _ := json.Marshal(almoco.CreateProdutoPayload{Name: "Guaraná", Category: "bebida", Price: intPtr(250), Remaining: intPtr(-1)})
 	req := httptest.NewRequest(http.MethodPost, "/eventos/ev-1/produtos", bytes.NewReader(body))
@@ -54,10 +56,11 @@ func TestHandler_CreateProduto_MalformedBody_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-prod-bad", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-prod-bad", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-prod-bad"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-prod-bad"})
 
 	req := httptest.NewRequest(http.MethodPost, "/eventos/ev-1/produtos", bytes.NewBufferString(`{bad json`))
 	req.Header.Set("Content-Type", "application/json")
@@ -76,10 +79,11 @@ func TestHandler_UpdateProduto_MalformedBody_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-prod-updbad", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-prod-updbad", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-prod-updbad"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-prod-updbad"})
 
 	req := httptest.NewRequest(http.MethodPatch, "/eventos/ev-1/produtos/prod-1", bytes.NewBufferString(`{bad json`))
 	req.Header.Set("Content-Type", "application/json")
@@ -98,12 +102,13 @@ func TestHandler_Produto_Lifecycle_HappyPath(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
+	clearCollection(t, client, pessoas.Collection)
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-prod-happy"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-prod-happy"})
 
 	ensureUser := func() {
-		seedUserDoc(t, client, "uid-prod-happy", map[string]string{"almoco": "membro"})
+		seedUserDoc(t, client, "uid-prod-happy", map[string]string{"almoco": "voluntario"})
 	}
 
 	// Cria o evento base via service (bypass do handler de evento para simplificar).

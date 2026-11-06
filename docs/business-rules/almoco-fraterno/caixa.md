@@ -27,21 +27,31 @@ Prefixo: `BR-ALM-CXA`
 
 _(Antes desta revisão: a véspera exibia só as categorias dine-in — clarificado pela dona do domínio em 2026-06-10: a separação dine-in/takeout pertence ao modo dia.)_
 
-**BR-ALM-CXA-004** — _(revisado 2026-06-10)_ Reservas somente takeout não afetam as contagens do **modo dia** ("não chegaram"). Nos totais da véspera elas contam normalmente (BR-ALM-CXA-003).
+**BR-ALM-CXA-004** — _(revisado 2026-06-10; escopo explicitado 2026-09-04)_ Reservas somente takeout não afetam as contagens **da cozinha** no **modo dia** ("não chegaram"). Nos totais da véspera elas contam normalmente (BR-ALM-CXA-003). Esta regra é sobre o contador da cozinha — **não implica** ausência de check-in na tela de caixa; toda reserva, inclusive só-takeout, tem controle de check-in acionável no caixa (BR-ALM-CXA-005).
+
+_(Antes de 2026-09-04, o escopo "da cozinha" não estava explícito e a regra era lida, incorretamente, como justificativa para o caixa não oferecer check-in ao take-out — erro de planejamento corrigido a pedido da dona do domínio, `caixa-checkin-takeout`/AD-050.)_
 
 ---
 
 ## Tabela de Reservas do Caixa
 
-**BR-ALM-CXA-005** — A visão do caixa exibe uma tabela compacta, uma linha por reserva, otimizada para monitor desktop. Colunas: nome · Chegou? (checkbox refletindo `checked_in_at != null`) · resumo de itens · A pagar · indicadores de método de pagamento.
+**BR-ALM-CXA-005** — _(revisado 2026-09-04)_ A visão do caixa exibe uma tabela compacta, uma linha por reserva, otimizada para monitor desktop. Colunas: nome · Chegou? (checkbox refletindo `checked_in_at != null`) · resumo de itens · A pagar · indicadores de método de pagamento. O controle de check-in é exibido para **toda** reserva, sem exceção por categoria de item — o checkbox reflete chegada presencial **ou** retirada de take-out (BR-ALM-RSV-013 revisada). O rótulo da coluna continua sendo `Chegou?`, sem distinção textual entre os dois gestos.
 
-**BR-ALM-CXA-006** — A tabela suporta três modos de interação mutuamente exclusivos — ativar um desativa os outros:
+_(Antes desta revisão: reservas cujos itens eram todos de categoria takeout (`pote`, `takeout-completo`) exibiam um traço `—` no lugar do checkbox, sem controle algum. Erro de planejamento corrigido a pedido da dona do domínio, `caixa-checkin-takeout`/AD-050 — supersede a decisão registrada em `specs/archive/2026-06-09-caixa-tabela/Architect.md` §Riscos R2.)_
+
+**BR-ALM-CXA-006** — _(revisado 2026-09-04)_ A tabela suporta três modos de interação mutuamente exclusivos — ativar um desativa os outros:
 
 | Modo | Comportamento |
 |---|---|
 | **Busca por nome** | Filtra linhas em tempo real conforme o texto digitado; limpa filtros de status ativos |
 | **Filtros de status** | [Todos] [Não pagos] [Não chegaram] — um clique para trocar de visão; limpa o campo de busca |
 | **Ordenação por coluna** | Ordena as linhas visíveis sem limpar filtro ou busca ativos |
+
+O chip **[Não chegaram]** lista toda reserva sem check-in — dine-in ou take-out — não apenas dine-in. Rótulo do chip inalterado; só o conjunto que ele abrange se ampliou.
+
+_(Antes desta revisão, o filtro excluía reservas só-takeout do conjunto "não chegaram", em consequência de BR-ALM-RSV-016 (versão anterior). Corrigido junto com BR-ALM-CXA-005, mesma data e motivo.)_
+
+> **Nota (vinculo-editavel-almoco-obrigatorio, P11):** a regra não muda, mas a proveniência do nome sim — `name` deixou de vir do documento da reserva e passou a ser a identidade resolvida da `Pessoa` vinculada, buscada por HTTP à parte com cache por `pessoaId` (`$lib/identidadeReservas.ts`), já que a tabela consome `onSnapshot` (`pessoaId` ao vivo, identidade com um refresh de defasagem aceito — BR-ALM-RSV-027). Busca e coluna continuam operando sobre esse `name`, agora derivado.
 
 ---
 
@@ -117,6 +127,34 @@ Quando a opção é "não inclui", o `fundo_caixa_inicial` continua registrável
 - **Explícito `true`:** O fundo final **inclui** o fundo inicial na gaveta. A Diferença é calculada como `(total final − total inicial) − Σ dinheiro` e exige ambas as contagens.
 
 A opção é persistida no evento com audit (via `PATCH /fundo-caixa`) e sincronizada em tempo real. Eventos existentes sem o campo são tratados como "não inclui" — sem migração de dados.
+
+---
+
+## Relatório Financeiro
+
+Folha imprimível de conferência pós-evento (`/almoco/relatorio-financeiro`, grupo `(print)`, mesmo guard de papel da folha de takeout). Carga única (sem tempo real), botão Atualizar. Só leitura: sem audit.
+
+**BR-ALM-CXA-019** — O relatório é a folha de um evento, escolhido num seletor que lista todos os eventos (inclusive antigos e futuros). Sem evento na URL, abre no evento mais recente com data até hoje (fuso de Toronto). Sem nenhum evento nessa condição, abre sem seleção e pede para escolher um no seletor, sem erro. A escolha fica em `?evento=<id>`. Acesso: qualquer valor de `roles.almoco` (BR-ACL-005).
+
+**BR-ALM-CXA-020** — Os pagamentos aparecem em três seções fixas, nesta ordem: Dinheiro, Square, E-transfer. Cada pagamento registrado ocupa uma linha com Nome (identidade da `Pessoa`), Valor (CAD), Forma e uma caixa ✓ em branco para ticar à caneta. As linhas seguem ordem alfabética de nome (pt-BR; nomes iguais desempatam por reserva). Uma reserva com vários pagamentos na mesma forma gera uma linha por pagamento; com formas diferentes, uma linha em cada seção. Cada seção termina com o subtotal (soma e quantidade de pagamentos, "0 pagamentos", "1 pagamento", "N pagamentos"). Seção sem pagamento aparece com "nenhum pagamento" e subtotal $0.00. Depois das três seções vem o total geral recebido (soma dos subtotais, em centavos).
+
+**BR-ALM-CXA-021** — O topo da seção Dinheiro traz o bloco de fundo de caixa: fundo inicial, fundo final, Σ dinheiro e Diferença. Só exibe o que BR-ALM-CXA-015/018 já calculam, com as mesmas funções do Caixa, então o valor é idêntico ao da tela do Caixa. Contagem exigida e ausente aparece como "não contado" (nunca $0.00) e a Diferença fica indisponível. A Diferença usa símbolo e texto ("✓ Confere", "▲ Sobra", "▼ Falta", "⚠ Diferença indisponível"), legíveis em preto e branco. A Σ dinheiro é igual ao subtotal da seção Dinheiro.
+
+**BR-ALM-CXA-022** — A seção Pendências fica no fim da folha, depois do total geral recebido. Lista, numa lista única em ordem alfabética, toda reserva com A pagar > 0 (mesmo critério do filtro "Não pagos", BR-ALM-CXA-006; A pagar vem do backend, BR-ALM-RSV-009), com Nome · Telefone · A pagar · Chegou? (Sim/Não, conforme o check-in) · ✓. Reservas quitadas ou com pagamento a mais (BR-ALM-RSV-010) não entram. O telefone fica em branco quando a `Pessoa` não tem contato. O total pendente é mostrado à parte e não entra no total geral recebido. Sem pendência: "nenhuma pendência" e total $0.00.
+
+**BR-ALM-CXA-023** — O cabeçalho identifica o evento (dd/MM/yyyy) e o momento de geração ("Gerado em dd/MM/yyyy HH:mm", Toronto, 24h), porque a folha reflete o estado no momento em que foi carregada. Na impressão somem a navegação, o seletor e os botões; o texto sai em preto sobre fundo branco. Reserva cuja `Pessoa` não resolve aparece com o placeholder de identidade ausente (BR-ALM-RSV-027) e o valor entra normalmente nos totais; o placeholder ordena antes dos nomes com letra. Reserva cancelada (hard delete) não aparece.
+
+---
+
+## Seleção de evento nas telas do Almoço
+
+Caixa, Cozinha, Folha de takeout, Reservas de um evento e o atalho `/almoco/reservas` seguem a mesma regra de quais eventos oferecer e de qual abrir primeiro (`frontend/src/lib/eventoSelecao.ts`; o seletor é `SeletorEvento.svelte`). Só frontend: nenhuma consulta nova ao backend, e as escritas continuam sujeitas à janela de 90 dias (BR-ACL-014).
+
+**BR-ALM-CXA-024** — Os **eventos oferecidos** no seletor são os de data a partir de hoje − 90 dias (fuso de Toronto), passados recentes e todos os futuros, em ordem cronológica. O **evento padrão** é o mais próximo de hoje entre os oferecidos, passado ou futuro; no empate de distância vence o futuro. Se nenhum evento está na janela, o padrão recua para o mais próximo de todos os cadastrados e entra no seletor como qualquer evento indicado fora da janela. Só não existe padrão quando não há nenhum evento cadastrado; as telas mostram "Nenhum evento cadastrado." e o atalho `/almoco/reservas` vai para a lista de eventos. É a mesma regra nas cinco telas; o relatório financeiro mantém a regra própria da BR-ALM-CXA-019.
+
+**BR-ALM-CXA-025** — A escolha do evento fica em `?evento=<id>` e sobrevive a F5 e a link copiado (com sessão ativa). A abertura no padrão não escreve o parâmetro; só uma escolha explícita escreve. `?evento=` vazio equivale a sem parâmetro. Um id que existe abre mesmo fora da janela de 90 dias. Um id inexistente abre sem seleção, com "Evento não encontrado. Escolha um evento no seletor." e sem mensagem de erro. Recarregar (Caixa e Cozinha) e Atualizar (Folha) mantêm o evento selecionado. Os links do Caixa para a Folha de takeout e para o Relatório financeiro levam o evento selecionado, e a volta do "Dividir reserva" aberto pelo Caixa retorna ao Caixa no mesmo evento. Trocar de evento zera busca, filtro, ordenação e qualquer linha expandida do Caixa; nenhum dado de um evento aparece na tela de outro. No Caixa, a troca é recusada com "Salve ou descarte as alterações não salvas antes de trocar de evento." quando há edição, pagamento, walk-in (aberto ou recolhido) ou contagem do fundo de caixa não salvos (cada seção do fundo tem "Descartar"), e o seletor fica desabilitado durante uma gravação. Na Cozinha e nas Reservas a troca é bloqueada durante uma gravação em andamento.
+
+**BR-ALM-CXA-026** — Quando o evento exibido não é o evento padrão, a tela mostra um aviso persistente: "Você está no evento de dd/MM/yyyy, não no evento mais próximo de hoje (dd/MM/yyyy)." Na Folha de takeout o aviso aparece só na tela e some na impressão, junto com o seletor. Nas Reservas há uma faixa única, com até duas frases e sem data repetida, que também carrega "Há reservas abertas para dd/MM/yyyy" (evento ativo, critério próprio) e "Este evento está muito longe…"; quando o evento ativo é o próprio padrão, a data dele aparece uma vez só, no link.
 
 ---
 

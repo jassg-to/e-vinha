@@ -15,9 +15,16 @@
     type RevokePaymentPayload,
     type EditPaymentPayload,
   } from "$lib/api";
-  import { formatDateBR, isEventoAtivo, isEventoFuturo } from "$lib/format";
+  import { isEventoAtivo, isEventoFuturo, todayTorontoISO } from "$lib/format";
+  import SeletorEvento from "$lib/components/SeletorEvento.svelte";
+  import {
+    MSG_EVENTO_NAO_ENCONTRADO,
+    eventoMaisProximo,
+    opcoesSeletor,
+    textoAvisoReservas,
+  } from "$lib/eventoSelecao";
   import { snackbarStore } from "$lib/stores/snackbar";
-  import { waMeUrl } from "$lib/phone";
+  import { contactLink } from "$lib/contato";
   import PaymentForm from "$lib/components/PaymentForm.svelte";
   import PaymentList from "$lib/components/PaymentList.svelte";
   import VagasRestantes from "$lib/components/VagasRestantes.svelte";
@@ -29,6 +36,27 @@
   let eventoAtual = $state<Evento | null>(null);
   let eventoAtivo = $state<Evento | null>(null);
   let eventoAtualMuitoFuturo = $state(false);
+  // Seleção de evento (almoco-seletor-evento): lista da carga, padrão e o
+  // estado "evento inexistente" (seletor com placeholder + mensagem, sem erro).
+  const hoje = todayTorontoISO();
+  let eventos = $state<Evento[]>([]);
+  let naoEncontrado = $state(false);
+  let opcoes = $derived(opcoesSeletor(eventos, hoje, eventoId));
+  let padrao = $derived(eventoMaisProximo(eventos, hoje));
+  // Faixa única de avisos (até duas frases, sem data repetida).
+  let avisos = $derived(
+    textoAvisoReservas({
+      selecionado: eventoAtual,
+      padrao,
+      eventoAtivo,
+      muitoFuturo: eventoAtualMuitoFuturo,
+    }),
+  );
+  let avisoIcone = $derived(
+    avisos?.frases.some((f) => f.texto.includes("muito longe"))
+      ? "warning"
+      : "info",
+  );
   // ID da reserva cuja área de pagamento está expandida (null = nenhuma)
   let pagandoReservaId = $state<string | null>(null);
   // ID da reserva cuja confirmação de cancelamento está expandida (null = nenhuma)
@@ -38,18 +66,35 @@
 
   onMount(async () => {
     try {
-      const [reservasData, eventos] = await Promise.all([
-        api.listReservas(eventoId),
+      // listReservas com catch local: para um evento inexistente ela dá 404, e
+      // isso não pode derrubar a tela (vira "não encontrado", sem snackbar).
+      let erroReservas: Error | null = null;
+      const [reservasData, lista] = await Promise.all([
+        api.listReservas(eventoId).catch((e: unknown) => {
+          erroReservas = e as Error;
+          return [] as Reserva[];
+        }),
         api.listEventos(),
       ]);
+      eventos = lista;
+
+      eventoAtual = lista.find((e) => e.id === eventoId) ?? null;
+      if (!eventoAtual) {
+        naoEncontrado = true;
+        return;
+      }
+      if (erroReservas) {
+        snackbarStore.show({
+          text: (erroReservas as Error).message,
+          severity: "error",
+        });
+      }
       reservas = reservasData;
 
       const ativo =
-        eventos
+        lista
           .filter((e) => isEventoAtivo(e.date))
           .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
-
-      eventoAtual = eventos.find((e) => e.id === eventoId) ?? null;
 
       if (ativo && ativo.id !== eventoId) {
         eventoAtivo = ativo;
@@ -67,6 +112,16 @@
       loading = false;
     }
   });
+
+  // Troca de evento pelo seletor: navegação (push, o "voltar" retorna). O
+  // +layout.svelte remonta a página quando o id muda. Bloqueada durante ação em
+  // andamento (a resposta cairia na tela do outro evento).
+  function escolherEvento(id: string): boolean {
+    if (emAndamento.size > 0) return false;
+    if (id === eventoId) return true;
+    void goto(`/almoco/eventos/${id}/reservas`);
+    return true;
+  }
 
   function replaceReserva(updated: Reserva): void {
     reservas = reservas.map((r) => (r.id === updated.id ? updated : r));
@@ -183,29 +238,6 @@
 </script>
 
 <section class="page">
-  {#if eventoAtivo}
-    <div class="banner banner-aviso">
-      <span class="material-symbols-outlined" aria-hidden="true">info</span>
-      <span>
-        Há reservas abertas para
-        <button
-          type="button"
-          class="banner-link"
-          onclick={() => goto(`/almoco/eventos/${eventoAtivo!.id}/reservas`)}
-        >
-          {formatDateBR(eventoAtivo.date)}
-        </button>.
-      </span>
-    </div>
-  {:else if eventoAtualMuitoFuturo}
-    <div class="banner banner-aviso">
-      <span class="material-symbols-outlined" aria-hidden="true">warning</span>
-      <span
-        >Este evento está muito longe — provavelmente estamos na data errada.</span
-      >
-    </div>
-  {/if}
-
   <PageHeader
     title="Reservas"
     backHref={`/almoco/eventos/${eventoId}`}
@@ -217,16 +249,51 @@
         veganRemaining={eventoAtual.veganRemaining}
       />
     {/if}
-    <Button
-      variant="filled"
-      onclick={() => goto(`/almoco/eventos/${eventoId}/reservas/novo`)}
-    >
-      Nova reserva
-    </Button>
+    {#if !naoEncontrado}
+      <Button
+        variant="filled"
+        onclick={() => goto(`/almoco/eventos/${eventoId}/reservas/novo`)}
+      >
+        Nova reserva
+      </Button>
+    {/if}
   </PageHeader>
+
+  <!-- Seletor abaixo do header, fora do {#if loading}. O aviso de evento não
+       padrão entra na faixa única abaixo (aviso={null}), junto com os banners. -->
+  <SeletorEvento
+    {opcoes}
+    selecionadoId={naoEncontrado ? null : eventoId}
+    aviso={null}
+    disabled={emAndamento.size > 0}
+    onescolher={escolherEvento}
+  />
+
+  {#if avisos}
+    <div class="banner banner-aviso" role="status">
+      <span class="material-symbols-outlined" aria-hidden="true"
+        >{avisoIcone}</span
+      >
+      <span>
+        {#each avisos.frases as frase, i (i)}
+          <span class="frase"
+            >{frase.texto}{#if frase.link}<button
+                type="button"
+                class="banner-link"
+                onclick={() =>
+                  goto(`/almoco/eventos/${frase.link!.eventoId}/reservas`)}
+                >{frase.link.rotulo}</button
+              >.{/if}</span
+          >
+        {/each}
+      </span>
+    </div>
+  {/if}
 
   {#if loading}
     <LoadingFeedback variant="spinner" label="Carregando reservas…" />
+  {:else if naoEncontrado}
+    <EmptyState icon="event_busy" title={MSG_EVENTO_NAO_ENCONTRADO} />
   {:else if reservas.length === 0}
     <EmptyState
       icon="forum"
@@ -285,21 +352,24 @@
           <!-- Telefone com link de WhatsApp — irmão do botão de navegação (não
                aninhado em <button>); espelha o padrão do Caixa (R1-W2/A11y). -->
           {#if r.contact}
-            {@const wa = waMeUrl(r.contact)}
+            {@const link = contactLink(r.contact)}
             <div class="item-contato">
-              {#if wa}
+              {#if link}
                 <a
                   class="contato-link"
-                  href={wa}
+                  href={link.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="Abrir no WhatsApp"
+                  title={link.kind === "whatsapp"
+                    ? "Abrir no WhatsApp"
+                    : "Abrir no Instagram"}
                 >
                   <span
                     class="material-symbols-outlined contato-icon"
-                    aria-hidden="true">chat</span
+                    aria-hidden="true"
+                    >{link.kind === "whatsapp" ? "chat" : "forum"}</span
                   >
-                  {r.contact}
+                  {link.display}
                 </a>
               {:else}
                 <span class="contato-text">{r.contact}</span>
@@ -378,6 +448,9 @@
   .banner .material-symbols-outlined {
     font-size: 20px;
     flex-shrink: 0;
+  }
+  .frase + .frase {
+    margin-left: 0.3em;
   }
   .banner-link {
     background: none;

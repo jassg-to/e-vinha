@@ -1,0 +1,9 @@
+{
+  "feature": "caixa-checkin-takeout",
+  "status": "archived",
+  "current_step": 11,
+  "total_steps": 11,
+  "completed_steps": [1, 2, 3, 3.5, 4, 5, 6, 6.5, 7, 8, 9],
+  "errors": [],
+  "notes": "Fase 4 concluida em 2026-09-04 apos confirmacao explicita da dona (hold anterior de status.json/CriticReview.md estava desatualizado — prioridade de importacao de dados ja resolvida; dona pediu para disparar a fase 4 do caixa apos o commit a9952ec). Todos os 11 passos de tasks.md completos. Zero mudanca de backend (git diff --stat backend/ vazio, confirmado). Frontend: caixaTable.ts (filtro + JSDoc), +page.svelte (5 sitios funcionais, texto 'Chegou?' intocado por decisao da dona), caixaTable.test.ts (32 testes verdes incl. 2 casos que mudaram de comportamento por desenho + 3 casos novos locais), cozinhaPreparo.test.ts intocado e verde (sensor R1/Q3 ok — vazamento pra cozinha NAO ocorreu), e2e novo caixa-checkin-takeout.test.ts (3 happy-paths) + suite e2e completa (137/137 verdes, 2x, nenhum arquivo pre-existente do caixa quebrou). Documentacao: reservas.md (BR-ALM-RSV-013, 016 revisadas + linha ~16 da estrutura, achado extra fora do escopo literal do Passo 5 mas dentro do Done 'nenhuma linha contradiz'), caixa.md (BR-ALM-CXA-004, 005, 006 revisadas), journeys-caixa-feijoada.yaml (J02, J20 — 3 sitios semanticos), user-personas.md (persona Caixa, 2 sitios), design.md (~238), STATE.md AD-050 + contador AD-051. Sensores de fechamento: grep 'chegada fisica' em docs/ vazio (corrigido tambem o texto da nota 'antes desta revisao' que citava a frase literal, e o job_to_be_done de J02, para o sensor ficar honesto); grep hasDineIn fora de test só em caixaTable.ts/cozinhaPreparo.ts (sem import orfao em +page.svelte). lint+check+build limpos. Coverage src/lib 86.42% (threshold 70). Nenhum arquivo em specs/archive/ foi reescrito. FASE 4 COMPLETA — aguardando sinal da dona para Fase 5 (sdd-avaliador, contexto fresco). NAO arquivar."
+}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/firestore"
 	firebaseauth "firebase.google.com/go/v4/auth"
@@ -16,12 +17,13 @@ import (
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
 	fbclient "github.com/jassg-to/e-vinha/backend/internal/firebase"
 	authmw "github.com/jassg-to/e-vinha/backend/internal/middleware"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // Testes de nível HTTP (httptest) para a camada handler de almoco — espelham
-// admin/handler_test.go. Exercitam Router, InjectCallerRoles, os 4 handlers,
-// decode de body, e o mapeamento HTTPError→status (writeServiceError).
-// Os que precisam de roles do chamador dão Skip sem emulador (via newTestClient);
+// admin/handler_test.go. Exercitam Router, pessoas.RequirePrincipal, os 4
+// handlers, decode de body, e o mapeamento HTTPError→status (writeServiceError).
+// Os que precisam de papéis do chamador dão Skip sem emulador (via newTestClient);
 // o caso 401 roda incondicionalmente porque o auth middleware barra antes do I/O.
 
 // stubVerifier sempre valida e devolve o UID dado.
@@ -41,32 +43,42 @@ func (f *failVerifier) VerifyIDToken(_ context.Context, _ string) (*firebaseauth
 var _ fbclient.TokenVerifier = (*stubVerifier)(nil)
 var _ fbclient.TokenVerifier = (*failVerifier)(nil)
 
-// buildHandlerRouter monta um Chi router com auth middleware + handler de almoco.
-func buildHandlerRouter(svc *almoco.Service, verifier fbclient.TokenVerifier) http.Handler {
+// buildHandlerRouter monta um Chi router com auth middleware + InjectPrincipal
+// (D2) + handler de almoco.
+func buildHandlerRouter(client *firestore.Client, svc *almoco.Service, verifier fbclient.TokenVerifier) http.Handler {
 	r := chi.NewRouter()
 	r.Use(authmw.Authenticator(verifier))
+	r.Use(pessoas.InjectPrincipal(pessoas.NewService(client)))
 	r.Mount("/", almoco.NewHandler(svc).Router())
 	return r
 }
 
-// seedUserDoc escreve users/{uid} com os roles dados, para InjectCallerRoles achar o doc.
+// seedUserDoc cria uma Pessoa com os roles dados e um users/{uid} apontando
+// pra ela — shape novo da P5 (pessoas/{id}.roles + users/{uid}.pessoaId, não
+// mais um único doc users/{uid}.roles), para RequirePrincipal resolver.
 func seedUserDoc(t *testing.T, client *firestore.Client, uid string, roles map[string]string) {
 	t.Helper()
-	rolesIface := make(map[string]interface{}, len(roles))
-	for k, v := range roles {
-		rolesIface[k] = v
-	}
-	if _, err := client.Collection("users").Doc(uid).Set(context.Background(), map[string]interface{}{
-		"roles": rolesIface,
+	ctx := context.Background()
+	now := time.Now().UTC()
+	pessoaRef := client.Collection(pessoas.Collection).NewDoc()
+	if _, err := pessoaRef.Set(ctx, map[string]interface{}{
+		"name": uid, "nameFold": uid, "nicknames": []string{}, "uids": []string{uid},
+		"roles": roles, "createdAt": now, "createdBy": pessoaRef.ID, "updatedAt": now,
+		"mergedInto": "", "contact": "", "phoneKey": "",
 	}); err != nil {
-		t.Fatalf("seedUserDoc(%s): %v", uid, err)
+		t.Fatalf("seedUserDoc pessoa(%s): %v", uid, err)
+	}
+	if _, err := client.Collection("users").Doc(uid).Set(ctx, map[string]interface{}{
+		"uid": uid, "displayName": uid, "pessoaId": pessoaRef.ID, "createdAt": now, "lastLoginAt": now,
+	}); err != nil {
+		t.Fatalf("seedUserDoc user(%s): %v", uid, err)
 	}
 }
 
 func TestHandler_ListEventos_NoToken_Returns401(t *testing.T) {
-	// Sem Firestore: o auth middleware rejeita antes de handler/service rodarem.
+	// Sem Firestore: o auth middleware rejeita antes de handler/service/InjectPrincipal rodarem.
 	svc := almoco.NewService(nil)
-	router := buildHandlerRouter(svc, &failVerifier{})
+	router := buildHandlerRouter(nil, svc, &failVerifier{})
 
 	req := httptest.NewRequest(http.MethodGet, "/eventos", nil)
 	rec := httptest.NewRecorder()
@@ -83,10 +95,11 @@ func TestHandler_CreateEvento_MalformedBody_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-h-create", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-h-create", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-h-create"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-h-create"})
 
 	req := httptest.NewRequest(http.MethodPost, "/eventos", bytes.NewBufferString(`{bad json`))
 	req.Header.Set("Content-Type", "application/json")
@@ -105,10 +118,11 @@ func TestHandler_UpdateEvento_MalformedBody_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-h-update", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-h-update", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-h-update"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-h-update"})
 
 	req := httptest.NewRequest(http.MethodPatch, "/eventos/some-id", bytes.NewBufferString(`{bad json`))
 	req.Header.Set("Content-Type", "application/json")
@@ -127,11 +141,12 @@ func TestHandler_ListEventos_NoAlmocoRole_Returns403(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	// Usuário sem roles.almoco → InjectCallerRoles injeta roles vazio → 403.
+	clearCollection(t, client, pessoas.Collection)
+	// Usuário sem roles.almoco → Principal resolvido mas sem o papel → 403.
 	seedUserDoc(t, client, "uid-h-noperm", map[string]string{"gestao": "admin"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-h-noperm"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-h-noperm"})
 
 	req := httptest.NewRequest(http.MethodGet, "/eventos", nil)
 	req.Header.Set("Authorization", "Bearer valid-token")
@@ -149,15 +164,16 @@ func TestHandler_Lifecycle_HappyPath(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
+	clearCollection(t, client, pessoas.Collection)
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-h-happy"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-h-happy"})
 
 	// ensureUser re-seeds antes de cada request: o pacote admin roda em paralelo
 	// via `go test ./...` e também chama clearCollection("users"), o que pode
 	// deletar o documento entre sub-requests do mesmo teste.
 	ensureUser := func() {
-		seedUserDoc(t, client, "uid-h-happy", map[string]string{"almoco": "membro"})
+		seedUserDoc(t, client, "uid-h-happy", map[string]string{"almoco": "voluntario"})
 	}
 
 	// POST /eventos → 201
@@ -227,17 +243,18 @@ func TestHandler_Lifecycle_HappyPath(t *testing.T) {
 }
 
 // TestHandler_RevokePayment_NonNumericIndex_Returns400 verifica que {index} não-numérico → 400.
-// Emulator-gated: buildHandlerRouter aplica InjectCallerRoles → exige client Firestore real.
+// Emulator-gated: buildHandlerRouter aplica pessoas.InjectPrincipal → exige client Firestore real.
 func TestHandler_RevokePayment_NonNumericIndex_Returns400(t *testing.T) {
 	client := newTestClient(t)
 	defer client.Close()
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-h-revoke", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-h-revoke", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-h-revoke"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-h-revoke"})
 
 	body, _ := json.Marshal(almoco.RevokePaymentPayload{
 		Expected:      almoco.Payment{Method: "dinheiro", Amount: 1000},
@@ -263,10 +280,11 @@ func TestHandler_EditPayment_NonNumericIndex_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-h-edit", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-h-edit", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-h-edit"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-h-edit"})
 
 	body, _ := json.Marshal(almoco.EditPaymentPayload{
 		Expected:      almoco.Payment{Method: "dinheiro", Amount: 1000},
@@ -294,10 +312,11 @@ func TestHandler_RevokePayment_MalformedBody_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-h-revoke-body", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-h-revoke-body", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-h-revoke-body"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-h-revoke-body"})
 
 	req := httptest.NewRequest(http.MethodDelete,
 		"/eventos/ev-1/reservas/rsv-1/pagamentos/0", bytes.NewBufferString(`{bad json`))
@@ -319,10 +338,11 @@ func TestHandler_EditPayment_MalformedBody_Returns400(t *testing.T) {
 	clearCollection(t, client, "eventos")
 	clearCollection(t, client, "audit")
 	clearCollection(t, client, "users")
-	seedUserDoc(t, client, "uid-h-edit-body", map[string]string{"almoco": "membro"})
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-h-edit-body", map[string]string{"almoco": "voluntario"})
 
 	svc := almoco.NewService(client)
-	router := buildHandlerRouter(svc, &stubVerifier{uid: "uid-h-edit-body"})
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-h-edit-body"})
 
 	req := httptest.NewRequest(http.MethodPatch,
 		"/eventos/ev-1/reservas/rsv-1/pagamentos/0", bytes.NewBufferString(`{bad json`))
@@ -333,18 +353,5 @@ func TestHandler_EditPayment_MalformedBody_Returns400(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("esperava 400, veio %d: %s", rec.Code, rec.Body.String())
-	}
-}
-
-// TestCallerRoles_NonexistentUser_ReturnsError cobre o ramo err != nil de
-// CallerRoles (doc users/{uid} ausente → erro propagado).
-func TestCallerRoles_NonexistentUser_ReturnsError(t *testing.T) {
-	client := newTestClient(t)
-	defer client.Close()
-	clearCollection(t, client, "users")
-
-	svc := almoco.NewService(client)
-	if _, err := svc.CallerRoles(context.Background(), "uid-inexistente"); err == nil {
-		t.Error("esperava erro para usuário inexistente, veio nil")
 	}
 }

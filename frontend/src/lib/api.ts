@@ -3,6 +3,8 @@ import { refreshToken } from "$lib/stores/auth";
 import { snackbarStore } from "$lib/stores/snackbar";
 import type {
   UserDoc,
+  PessoaUsuario,
+  SessaoDoc,
   AuditEntry,
   RolesPayload,
   Evento,
@@ -10,10 +12,38 @@ import type {
   Produto,
   Reserva,
   SplitReservaResult,
+  Agendamento,
+  AgendamentoSlot,
+  AgendamentoStatus,
+  Atendente,
+  Pessoa,
+  PessoaDetail,
+  Membro,
+  Renovacao,
+  MergePessoasPayload,
+  MergePreview,
+  MergeResult,
+  Prescricao,
+  Passe,
+  CheckinItem,
+  CheckinItemAgendamento,
+  CheckinItemPrescricao,
+  CheckinItemPasseAvulso,
+  ContextoPrescricao,
+  ResultadoExclusaoPasse,
+  HistoricoPessoa,
+  TipoServicoMensal,
+  ServicoMensal,
+  ServicoMensalCelula,
+  PeriodoJanela,
+  JanelaServicosMensais,
+  InscricaoView,
 } from "$lib/types";
 
 export type {
   UserDoc,
+  PessoaUsuario,
+  SessaoDoc,
   AuditEntry,
   RolesPayload,
   Evento,
@@ -21,6 +51,32 @@ export type {
   Produto,
   Reserva,
   SplitReservaResult,
+  Agendamento,
+  AgendamentoSlot,
+  AgendamentoStatus,
+  Atendente,
+  Pessoa,
+  PessoaDetail,
+  Membro,
+  Renovacao,
+  MergePessoasPayload,
+  MergePreview,
+  MergeResult,
+  Prescricao,
+  Passe,
+  CheckinItem,
+  CheckinItemAgendamento,
+  CheckinItemPrescricao,
+  CheckinItemPasseAvulso,
+  ContextoPrescricao,
+  ResultadoExclusaoPasse,
+  HistoricoPessoa,
+  TipoServicoMensal,
+  ServicoMensal,
+  ServicoMensalCelula,
+  PeriodoJanela,
+  JanelaServicosMensais,
+  InscricaoView,
 };
 
 // Payloads de evento: preços/capacidades em centavos; campos opcionais (ausente
@@ -108,9 +164,8 @@ export interface EditPaymentPayload {
 // Payloads de divisão de reserva.
 // O backend valida conservação (Σ dos dois lados = original).
 // amount ≥ 0 em Payments (zero = método não-alocado, filtrado pelo backend antes de persistir).
+// name/contact SAÍRAM (P11) — identidade é derivada por join com pessoas/{id}.
 export interface SplitSidePayload {
-  name: string;
-  contact: string;
   items: ReservaItemPayload[];
   productItems: ProductItemPayload[];
   extraCharge: number;
@@ -118,6 +173,10 @@ export interface SplitSidePayload {
     method: "dinheiro" | "square" | "etransfer";
     amount: number;
   }>;
+  // pessoaId: vínculo com o catálogo de Pessoas para este lado. Ausente/"" =
+  // HERDA o pessoaId da reserva original (P11, revoga D7-split — nunca mais
+  // desvincula); "<id>" = autoritativo.
+  pessoaId?: string;
 }
 
 export interface SplitReservaPayload {
@@ -138,19 +197,194 @@ export interface ProductItemPayload {
   quantity: number;
 }
 
-export interface ReservaPayload {
-  name: string;
-  contact: string;
+// CreateReservaPayload é o corpo de POST /almoco/eventos/{id}/reservas.
+// name/contact SAÍRAM (P11) — identidade é derivada por join com pessoas/{id}.
+// pessoaId passa a ser OBRIGATÓRIO (o servidor rejeita ausente/null/"" com
+// 400 "pessoa é obrigatória") — espelha CreateAgendamentoPayload.pessoaId.
+export interface CreateReservaPayload {
   items: ReservaItemPayload[];
   productItems: ProductItemPayload[];
   extraCharge: number;
   force: boolean;
   // walkIn: criação pelo Caixa de quem chega sem reserva — nasce presente
-  // (checkedInAt = agora). Só createReserva respeita. Opcional p/ compat.
+  // (checkedInAt = agora). Só createReserva respeita.
   walkIn?: boolean;
+  pessoaId: string;
 }
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
+// UpdateReservaPayload é o corpo de PATCH /almoco/eventos/{id}/reservas/{reservaId}.
+// name/contact SAÍRAM (P11) — identidade é derivada por join com pessoas/{id}.
+export interface UpdateReservaPayload {
+  items: ReservaItemPayload[];
+  productItems: ProductItemPayload[];
+  extraCharge: number;
+  force: boolean;
+  // pessoaId (P10/P11, AD-003): ausente = no-op (preserva o vínculo atual);
+  // "<id>" = vincula/troca (resolve cadeia de mesclagem no servidor). `null`
+  // é uma requisição VÁLIDA no wire, mas o servidor sempre devolve 400
+  // "pessoa é obrigatória" (P11 revoga o desvínculo que a P10 entregava —
+  // mesmo padrão de UpdateAgendamentoPayload.pessoaId). `| null` aqui é
+  // deliberado e espelha o que o wire aceita, não o que o cliente deve
+  // produzir: tipar `?: string` puro contradiz patchPessoaId ($lib/vinculo.ts),
+  // que devolve `string | null | undefined` — `npm run check` derrubaria. O
+  // cliente NUNCA deve mandar null aqui; o guard fica na tela.
+  pessoaId?: string | null;
+}
+
+// CreateAgendamentoPayload é o corpo de POST /atendimento/agendamentos.
+// walkin=true: ignora slot, data em [hoje-15d, hoje], qualquer dia da semana.
+// walkin=false (regular): date deve ser quarta-feira, slot um dos 4 fixos.
+// emergency=true: qualquer data, slot proibido, nasce realizado.
+export interface CreateAgendamentoPayload {
+  date: string;
+  slot?: AgendamentoSlot;
+  walkin: boolean;
+  notes?: string;
+  // pessoaId obrigatório: vínculo com o catálogo (catalogo-pessoas). Todo agendamento nasce vinculado.
+  pessoaId: string;
+  // emergency é mutuamente exclusivo com walkin (400 se ambos). O campo se
+  // chama `emergency` no payload e `isEmergency` na resposta — assimetria
+  // deliberada, para espelhar o par walkin/status.
+  emergency?: boolean;
+  // Voluntário planejado: aceito em qualquer criação.
+  plannedVolunteerPessoaId?: string;
+  // Voluntário efetivo: só aceito com emergency=true (é o único ramo que nasce
+  // realizado); nos outros o backend responde 400.
+  actualVolunteerPessoaId?: string;
+}
+
+// CreatePessoaPayload é o corpo de POST /pessoas (catalogo-pessoas).
+// uids não é aceito nesta fatia (nasce []).
+export interface CreatePessoaPayload {
+  name: string;
+  contact?: string;
+  nicknames?: string[];
+}
+
+// UpdatePessoaPayload é o corpo de PATCH /pessoas/{id} (catalogo-pessoas-crud).
+// Semântica AD-003 por campo: ausente (chave omitida) = no-op; null = limpa;
+// valor = seta. Duas assimetrias que valem lembrar:
+//   - name: null é 400 no servidor — nome é obrigatório, como já é na criação.
+//   - contact: null limpa contact E phoneKey/usernameKey; valor não-canonizável
+//     é preservado cru com as duas chaves vazias, igual à criação.
+// nameFold/phoneKey/usernameKey nunca são entrada — o servidor os recalcula.
+// nicknames, uids e roles não têm caminho de escrita nesta fatia.
+export interface UpdatePessoaPayload {
+  name?: string | null;
+  contact?: string | null;
+}
+
+// CreateMembroPayload é o corpo de POST /membros. dataRegistro ausente =
+// default hoje (America/Toronto); passada é permitida (transcrição do papel).
+export interface CreateMembroPayload {
+  pessoaId: string;
+  endereco?: string;
+  telefone?: string;
+  dataRegistro?: string;
+  autorizaImagem?: boolean;
+}
+
+// RenovacaoPayload é o corpo de POST /membros/{id}/renovacoes. data ausente =
+// default hoje. ano: retroativa livre até o ano de registro, antecipada
+// limitada a ano corrente + 1 (BR-MBR-004).
+export interface RenovacaoPayload {
+  ano: number;
+  data?: string;
+}
+
+// UpdateMembroPayload é o corpo de PATCH /membros/{id}. endereco/telefone:
+// ausente = no-op; null = limpa; string = seta (AD-003). pessoaId/
+// dataRegistro/renovacoes não são editáveis por PATCH.
+export interface UpdateMembroPayload {
+  endereco?: string | null;
+  telefone?: string | null;
+  autorizaImagem?: boolean;
+}
+
+// UpdateAgendamentoPayload é o corpo de PATCH /atendimento/agendamentos/{id}.
+// slot/notes: ausente (chave omitida) = no-op; null = limpa; valor = seta (AD-003).
+// date/status: ausente = no-op; sem caso de null.
+// Os dois campos de voluntário seguem a mesma semântica AD-003 — e a distinção
+// importa: sair de `realizado` com actualVolunteerPessoaId AUSENTE faz o
+// backend auto-limpar o campo, enquanto mandá-lo com valor no mesmo patch é
+// 400. isEmergency não existe aqui: é imutável pós-criação.
+export interface UpdateAgendamentoPayload {
+  slot?: AgendamentoSlot | null;
+  date?: string;
+  status?: AgendamentoStatus;
+  notes?: string | null;
+  plannedVolunteerPessoaId?: string | null;
+  actualVolunteerPessoaId?: string | null;
+  // pessoaId (P10): a EXCEÇÃO entre os campos AD-003 deste payload — ausente =
+  // no-op (troca de Pessoa); null é uma requisição VÁLIDA no wire, mas o
+  // servidor sempre devolve 400 "pessoa é obrigatória" (pessoaId é obrigatório
+  // desde a P7). `| null` aqui é deliberado e espelha o que o wire aceita, não
+  // o que o cliente deve produzir: tipar `?: string` puro contradiz
+  // patchPessoaId ($lib/vinculo.ts), que devolve `string | null | undefined` e
+  // alimenta este campo (rota de agendamentos) — `npm run check` derrubaria.
+  // O cliente NUNCA deve mandar null aqui; o guard fica na tela (rota de
+  // agendamentos), não no tipo.
+  pessoaId?: string | null;
+}
+
+// CreatePrescricaoPayload é o corpo de POST /atendimento/prescricoes.
+// appointmentId é a ÚNICA origem possível de identidade (PSS-004): pessoaId,
+// name/contact e o voluntário efetivo saem dele no backend — não há campo
+// pessoaId aqui de propósito. vincularPasseId ausente/"" = não vincular;
+// presente = confirmação EXPLÍCITA de PSS-016 de que o passe avulso do dia
+// conta como o primeiro da série nova.
+export interface CreatePrescricaoPayload {
+  appointmentId: string;
+  totalPrescrito: number;
+  vincularPasseId?: string;
+}
+
+// CreatePassePayload é o corpo de POST /atendimento/passes — três formas de
+// chamada, distinguidas pelo que vem preenchido (Architect.md §Contrato de
+// API): pessoaId+sessionDate ("Nova pessoa para passe", tombstone REJEITADO);
+// prescricaoId+sessionDate ("Recebeu passe" numa prescrição); appointmentId+
+// sessionDate ("Recebeu passe" num agendamento, tombstone RESOLVIDO). Corpo
+// sem nenhum dos três discriminadores → 400.
+export interface CreatePassePayload {
+  pessoaId?: string;
+  prescricaoId?: string;
+  appointmentId?: string;
+  sessionDate: string;
+}
+
+// --- af-servicos-mensais ---
+
+// CreateServicoMensalPayload é o corpo de POST /atendimento/servicos-mensais
+// (criação manual, SVC-015/016). capacidade deve ser > 0; periodo não pode
+// ser passado (Q8).
+export interface CreateServicoMensalPayload {
+  tipo: TipoServicoMensal;
+  periodo: string; // YYYY-MM
+  capacidade: number;
+}
+
+// PatchServicoMensalPayload é o corpo de PATCH
+// /atendimento/servicos-mensais/{id} — só a capacidade é ajustável
+// (SVC-014); tipo/período de um mês existente não mudam.
+export interface PatchServicoMensalPayload {
+  capacidade: number;
+}
+
+// CreateInscricaoPayload é o corpo de POST /atendimento/inscricoes. A
+// inscrição é criada por (tipo, periodo), NUNCA por servicoMensalId — o
+// servidor deriva o mês sozinho e decide "existe/não existe" dentro da
+// própria transação; é o que torna o mês virtual do picker implementável
+// sem o cliente escolher entre "inscrever" e "criar mês e inscrever".
+export interface CreateInscricaoPayload {
+  appointmentId: string;
+  tipo: TipoServicoMensal;
+  periodo: string;
+}
+
+// API_BASE_URL exportado (Passo 16, realtime-painel-admin): o módulo de
+// stream ($lib/realtime/usuariosStream.ts) monta a URL do SSE com o mesmo
+// valor, sem duplicar a leitura de import.meta.env.
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
 async function apiFetch<T>(
   path: string,
@@ -158,7 +392,7 @@ async function apiFetch<T>(
 ): Promise<T> {
   const token = await refreshToken();
 
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -185,39 +419,67 @@ async function apiFetch<T>(
     });
   }
 
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
   return response.json() as Promise<T>;
 }
 
 export const api = {
-  syncUser(profile: {
-    displayName: string;
-    email: string;
-    photoURL: string;
-  }): Promise<UserDoc> {
-    return apiFetch("/api/v1/auth/sync", {
-      method: "POST",
-      body: JSON.stringify(profile),
-    });
+  // Sem corpo: o backend lê nome/e-mail/foto do ID token verificado — um
+  // perfil mandado pelo cliente seria forjável.
+  syncUser(): Promise<SessaoDoc> {
+    return apiFetch("/api/v1/auth/sync", { method: "POST" });
   },
 
-  listUsers(): Promise<UserDoc[]> {
+  // reresolverSessao cura o ponteiro obsoleto do login sem registrar isso
+  // como um novo login (D6) — usado pela escada de recuperação do
+  // pessoaDoc e pelo botão "Verificar agora" da tela de espera.
+  reresolverSessao(): Promise<SessaoDoc> {
+    return apiFetch("/api/v1/auth/reresolve", { method: "POST" });
+  },
+
+  // listUsers devolve uma linha por Pessoa (não por login) — os logins
+  // vinculados vêm agrupados dentro de cada PessoaUsuario (P5/D1).
+  listUsers(): Promise<PessoaUsuario[]> {
     return apiFetch("/api/v1/users");
   },
 
-  patchRoles(uid: string, payload: RolesPayload): Promise<UserDoc> {
-    return apiFetch(`/api/v1/users/${uid}/roles`, {
+  // patchRoles muta os papéis da Pessoa — a mudança vale, estruturalmente,
+  // para todos os logins vinculados a ela (P5/D1).
+  patchRoles(pessoaId: string, payload: RolesPayload): Promise<PessoaUsuario> {
+    return apiFetch(`/api/v1/pessoas/${pessoaId}/roles`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
   },
 
+  // vincularLogin anexa um login (uid) a uma Pessoa existente do catálogo —
+  // ação privativa de admin (D4). A pessoa resultante ganha a união (D5) dos
+  // papéis dos dois lados.
+  vincularLogin(uid: string, pessoaId: string): Promise<PessoaUsuario> {
+    return apiFetch(`/api/v1/users/${uid}/vinculo`, {
+      method: "POST",
+      body: JSON.stringify({ pessoaId }),
+    });
+  },
+
+  // desvincularLogin devolve o login à condição de identidade separada e sem
+  // acesso — devolve a Pessoa NOVA que o login passa a apontar (D6).
+  desvincularLogin(uid: string): Promise<PessoaUsuario> {
+    return apiFetch(`/api/v1/users/${uid}/vinculo`, {
+      method: "DELETE",
+    });
+  },
+
   getAudit(params?: {
-    actorUid?: string;
-    targetUid?: string;
+    actorPessoaId?: string;
+    targetId?: string;
   }): Promise<AuditEntry[]> {
     const qs = new URLSearchParams();
-    if (params?.actorUid) qs.set("actorUid", params.actorUid);
-    if (params?.targetUid) qs.set("targetUid", params.targetUid);
+    if (params?.actorPessoaId) qs.set("actorPessoaId", params.actorPessoaId);
+    if (params?.targetId) qs.set("targetId", params.targetId);
     const query = qs.toString() ? `?${qs.toString()}` : "";
     return apiFetch(`/api/v1/audit${query}`);
   },
@@ -311,7 +573,10 @@ export const api = {
     return apiFetch(`/api/v1/almoco/eventos/${eventoId}/reservas`);
   },
 
-  createReserva(eventoId: string, payload: ReservaPayload): Promise<Reserva> {
+  createReserva(
+    eventoId: string,
+    payload: CreateReservaPayload,
+  ): Promise<Reserva> {
     return apiFetch(`/api/v1/almoco/eventos/${eventoId}/reservas`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -321,7 +586,7 @@ export const api = {
   updateReserva(
     eventoId: string,
     reservaId: string,
-    payload: ReservaPayload,
+    payload: UpdateReservaPayload,
   ): Promise<Reserva> {
     return apiFetch(
       `/api/v1/almoco/eventos/${eventoId}/reservas/${reservaId}`,
@@ -417,6 +682,275 @@ export const api = {
         method: "POST",
         body: JSON.stringify(payload),
       },
+    );
+  },
+
+  listAgendamentos(date?: string): Promise<Agendamento[]> {
+    const qs = date ? `?date=${date}` : "";
+    return apiFetch(`/api/v1/atendimento/agendamentos${qs}`);
+  },
+
+  createAgendamento(payload: CreateAgendamentoPayload): Promise<Agendamento> {
+    return apiFetch("/api/v1/atendimento/agendamentos", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateAgendamento(
+    id: string,
+    payload: UpdateAgendamentoPayload,
+  ): Promise<Agendamento> {
+    return apiFetch(`/api/v1/atendimento/agendamentos/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Pessoas com roles.atendimento === "atendente", ordenadas por nome —
+  // alimenta os selects de voluntário planejado/efetivo. Lista pode vir vazia
+  // (nenhuma atendente cadastrada): os selects ficam sem opções e a criação
+  // segue possível sem voluntário.
+  listAtendentes(): Promise<Atendente[]> {
+    return apiFetch("/api/v1/atendimento/atendentes");
+  },
+
+  // --- Passes e prescrições (af-passes-prescricoes) ---
+
+  // Lista de check-in unificada: as três fontes (agendamentos do dia,
+  // prescrições ativas dentro da janela de 28 dias + concluídas hoje, passes
+  // avulsos do dia) numa resposta só, já ordenada. date ausente = hoje em
+  // America/Toronto (mesmo default de listAgendamentos).
+  listCheckin(date?: string): Promise<CheckinItem[]> {
+    const qs = date ? `?date=${date}` : "";
+    return apiFetch(`/api/v1/atendimento/checkin${qs}`);
+  },
+
+  // Cria uma prescrição a partir de um agendamento realizado (PSS-004/006).
+  // Conclui a série ativa anterior da mesma pessoa na mesma transação
+  // (PSS-007) — sem aviso extra no cliente; o formulário mostra o aviso
+  // ANTES via contextoPrescricao.
+  criarPrescricao(payload: CreatePrescricaoPayload): Promise<Prescricao> {
+    return apiFetch("/api/v1/atendimento/prescricoes", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Alimenta o formulário de prescrição ANTES do submit — os dois avisos de
+  // BR (série ativa que será concluída, passe avulso do dia vinculável) sem
+  // inventar semântica de 409.
+  contextoPrescricao(appointmentId: string): Promise<ContextoPrescricao> {
+    return apiFetch(
+      `/api/v1/atendimento/prescricoes/contexto?appointmentId=${encodeURIComponent(appointmentId)}`,
+    );
+  },
+
+  // Único patch aceito é {"status":"cancelado"} (PSS-018) — corpo fixo, sem
+  // payload próprio: não há outro campo editável nesta rota.
+  cancelarPrescricao(id: string): Promise<Prescricao> {
+    return apiFetch(`/api/v1/atendimento/prescricoes/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "cancelado" }),
+    });
+  },
+
+  // Registra um passe — três formas de chamada distinguidas pelo que vem
+  // preenchido em CreatePassePayload (ver comentário do tipo).
+  registrarPasse(payload: CreatePassePayload): Promise<Passe> {
+    return apiFetch("/api/v1/atendimento/passes", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Exclui um passe (PSS-013/014) — 200 com corpo, NÃO 204: quando a
+  // reversão de concluida→ativo é suprimida pela precedência de PSS-007
+  // (a pessoa já tem outra série ativa), o motivo explica por quê.
+  excluirPasse(id: string): Promise<ResultadoExclusaoPasse> {
+    return apiFetch(`/api/v1/atendimento/passes/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  // Histórico completo de uma pessoa — SEM janela de 28 dias e SEM filtro de
+  // status/mergedInto: o único lugar onde uma prescrição oculta pela janela
+  // ou uma série absorvida pela consolidação da mesclagem aparecem.
+  historico(pessoaId: string): Promise<HistoricoPessoa> {
+    return apiFetch(
+      `/api/v1/atendimento/historico/${encodeURIComponent(pessoaId)}`,
+    );
+  },
+
+  // --- Catálogo de pessoas (catalogo-pessoas) ---
+
+  // Busca por nome: prefixo sobre nameFold (o backend normaliza a entrada).
+  searchPessoasByNome(nome: string): Promise<Pessoa[]> {
+    return apiFetch(`/api/v1/pessoas?nome=${encodeURIComponent(nome)}`);
+  },
+
+  // Busca por contato: o backend classifica a entrada (telefone ou username
+  // de WhatsApp) e compara por igualdade de phoneKey/usernameKey — os dois
+  // ramos, ampliação sobre a busca só-telefone de antes desta feature.
+  // Entrada que não classifica como nenhum dos dois → [] (sem erro).
+  searchPessoasByContato(contato: string): Promise<Pessoa[]> {
+    return apiFetch(`/api/v1/pessoas?contato=${encodeURIComponent(contato)}`);
+  },
+
+  createPessoa(payload: CreatePessoaPayload): Promise<Pessoa> {
+    return apiFetch("/api/v1/pessoas", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Leitura por id (catalogo-pessoas-crud). Atravessa a cadeia de mesclagem:
+  // pedir um id que virou tombstone devolve a Pessoa canônica com
+  // redirectedFrom preenchido, não um 404 mudo nem um registro morto.
+  // 404 = não existe (ou elo da cadeia sumiu); 500 = cadeia corrompida.
+  getPessoa(id: string): Promise<PessoaDetail> {
+    return apiFetch(`/api/v1/pessoas/${encodeURIComponent(id)}`);
+  },
+
+  // Correção de identidade (catalogo-pessoas-crud). O servidor recanoniza
+  // nameFold/phoneKey na mesma escrita — sem isso a Pessoa editada sumiria da
+  // busca. Corpo vazio devolve o estado atual sem gravar nada (nem audit).
+  // 409 = a Pessoa foi mesclada; buscar de novo.
+  updatePessoa(
+    id: string,
+    payload: UpdatePessoaPayload,
+  ): Promise<PessoaDetail> {
+    return apiFetch(`/api/v1/pessoas/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // --- Mesclagem de duplicatas (catalogo-pessoas-merge) ---
+
+  // Comparação informativa que precede a escolha campo a campo — o gate real
+  // continua no POST (defesa em profundidade).
+  previewMergePessoas(
+    targetId: string,
+    duplicateId: string,
+  ): Promise<MergePreview> {
+    return apiFetch(
+      `/api/v1/pessoas/merge/preview?targetId=${encodeURIComponent(targetId)}&duplicateId=${encodeURIComponent(duplicateId)}`,
+    );
+  },
+
+  mergePessoas(payload: MergePessoasPayload): Promise<MergeResult> {
+    return apiFetch("/api/v1/pessoas/merge", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // --- Membros anuais ---
+
+  listMembros(): Promise<Membro[]> {
+    return apiFetch("/api/v1/membros");
+  },
+
+  getMembro(id: string): Promise<Membro> {
+    return apiFetch(`/api/v1/membros/${id}`);
+  },
+
+  createMembro(payload: CreateMembroPayload): Promise<Membro> {
+    return apiFetch("/api/v1/membros", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  registrarRenovacao(id: string, payload: RenovacaoPayload): Promise<Membro> {
+    return apiFetch(`/api/v1/membros/${id}/renovacoes`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateMembro(id: string, payload: UpdateMembroPayload): Promise<Membro> {
+    return apiFetch(`/api/v1/membros/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteMembro(id: string): Promise<void> {
+    return apiFetch(`/api/v1/membros/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  // --- Serviços mensais (af-servicos-mensais) ---
+
+  // Janela do picker/administração: os dois tipos agrupados por período,
+  // pelo menos o mês atual e os dois seguintes, com um período extra quando
+  // o último já tem alguma inscrição (SVC-007). Meses ainda não criados
+  // vêm como células virtuais (id === "") com a mesma aparência das reais.
+  listarServicosMensais(): Promise<JanelaServicosMensais> {
+    return apiFetch("/api/v1/atendimento/servicos-mensais");
+  },
+
+  // Criação manual de um mês (SVC-015) — privativa de atendente. periodo no
+  // passado é recusado (Q8); (tipo, periodo) duplicado é 409 (SVC-016).
+  criarServicoMensal(
+    payload: CreateServicoMensalPayload,
+  ): Promise<ServicoMensal> {
+    return apiFetch("/api/v1/atendimento/servicos-mensais", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Ajuste de capacidade (SVC-004/014) — privativo de atendente. Reduzir
+  // abaixo do número de inscritos é 409 informando o mínimo aceitável.
+  ajustarCapacidadeServicoMensal(
+    id: string,
+    payload: PatchServicoMensalPayload,
+  ): Promise<ServicoMensal> {
+    return apiFetch(`/api/v1/atendimento/servicos-mensais/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Lista somente-leitura de quem está inscrito num mês (Q2) — nome/telefone
+  // são join vivo com o catálogo no momento da resposta.
+  listarInscritosDoServico(servicoMensalId: string): Promise<InscricaoView[]> {
+    return apiFetch(
+      `/api/v1/atendimento/servicos-mensais/${servicoMensalId}/inscricoes`,
+    );
+  },
+
+  // Encaminha a pessoa do agendamento realizado para um serviço mensal
+  // (SVC-009) — privativo do próprio voluntário efetivo daquele
+  // agendamento. AED sem vaga é 409; Irradiação sem vaga aceita e o
+  // contador fica negativo (soft cap, SVC-002).
+  criarInscricao(payload: CreateInscricaoPayload): Promise<InscricaoView> {
+    return apiFetch("/api/v1/atendimento/inscricoes", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Cancela uma inscrição — remove o registro e devolve a vaga na mesma
+  // operação atômica (Q3). Qualquer atendente pode cancelar (SVC-013,
+  // assimetria deliberada em relação a criarInscricao).
+  cancelarInscricao(id: string): Promise<void> {
+    return apiFetch(`/api/v1/atendimento/inscricoes/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  // Inscrições vinculadas a um agendamento — a lista que o detalhe do
+  // agendamento exibe, alcançável também para cancelar a partir de lá.
+  listarInscricoesDoAgendamento(
+    appointmentId: string,
+  ): Promise<InscricaoView[]> {
+    return apiFetch(
+      `/api/v1/atendimento/agendamentos/${appointmentId}/inscricoes`,
     );
   },
 };

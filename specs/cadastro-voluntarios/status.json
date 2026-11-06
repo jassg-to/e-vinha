@@ -1,0 +1,9 @@
+{
+  "feature": "cadastro-voluntarios",
+  "status": "fase-1-aprovada",
+  "phase": 1,
+  "scope": "Complex",
+  "branch": "spec/cadastro-voluntarios",
+  "errors": [],
+  "notes": "Fase 1 (sdd-analista) aprovada pela Liz em 2026-10-09. Decididas pela Liz: Q1=a (botão no módulo lê a planilha sob demanda), Q2=a (roles.voluntarios: \"secretario\"), Q6=a, Q7=a (Liz aprova; Erika revisa BR-VOL antes da Fase 2), Q8=a (+ ficha manual), Q9=c, Q10=a (test lê cópia fictícia), A1 descartada. Pendentes da Erika antes da Fase 2 (padrão vigente = opção a): Q3, Q4, Q11, A2. Q5 (DocuSign) a decidir pela Liz após confirmar o plano da conta; insumo da pesquisa registrado no Analyst.md. Próximo: sdd-arquiteto (opus) só depois da conversa Liz-Erika."
+}

@@ -16,9 +16,7 @@ test.describe("tela de espera", () => {
     authedPage: page,
   }) => {
     await page.goto("/espera");
-    await expect(
-      page.getByText(/aprovação de um administrador do JASSG/),
-    ).toBeVisible();
+    await expect(page.getByText(/Peça ao líder da sua equipe/)).toBeVisible();
   });
 
   test("botão 'Verificar agora' está visível e habilitado", async ({
@@ -44,5 +42,30 @@ test.describe("tela de espera", () => {
       timeout: 5000,
     });
     await expect(btn).toBeEnabled();
+  });
+
+  // D12: o botão passa a re-resolver o ponteiro ANTES de reler — sem isto o
+  // botão relê o mesmo ponteiro obsoleto indefinidamente. Uma unit não pega
+  // "renderiza mas nunca chama o backend" (mesmo gap que o EvalReport da
+  // auditoria/P5 encontrou) — a asserção que importa é sobre a REQUISIÇÃO
+  // que sai, não sobre o estado visual do botão.
+  test("botão 'Verificar agora' dispara POST /auth/reresolve antes das leituras", async ({
+    authedPage: page,
+  }) => {
+    const reresolveRequests: string[] = [];
+    page.on("request", (req) => {
+      if (
+        req.method() === "POST" &&
+        req.url().includes("/api/v1/auth/reresolve")
+      ) {
+        reresolveRequests.push(req.url());
+      }
+    });
+
+    await page.goto("/espera");
+    const btn = page.getByTestId("refresh-btn");
+    await btn.click();
+
+    await expect.poll(() => reresolveRequests.length).toBeGreaterThan(0);
   });
 });

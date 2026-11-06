@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // Unit tests: permissão (403) e validação (400) de UpdateFundoCaixa.
@@ -15,7 +16,7 @@ import (
 
 func TestUpdateFundoCaixa_NoAlmocoForbidden(t *testing.T) {
 	svc := almoco.NewService(nil)
-	_, err := svc.UpdateFundoCaixa(context.Background(), "actor", map[string]string{}, "ev-1",
+	_, err := svc.UpdateFundoCaixa(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: map[string]string{}}, "ev-1",
 		almoco.FundoCaixaPayload{FundoCaixaInicial: &almoco.ContaDenominacoes{C100: 1}})
 	expectHTTPError(t, err, 403)
 }
@@ -24,7 +25,7 @@ func TestUpdateFundoCaixa_NoAlmocoForbidden(t *testing.T) {
 
 func TestUpdateFundoCaixa_NoFieldsBadRequest(t *testing.T) {
 	svc := almoco.NewService(nil)
-	_, err := svc.UpdateFundoCaixa(context.Background(), "actor", almocoRoles(), "ev-1",
+	_, err := svc.UpdateFundoCaixa(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: almocoRoles()}, "ev-1",
 		almoco.FundoCaixaPayload{})
 	expectHTTPError(t, err, 400)
 }
@@ -40,7 +41,7 @@ func TestUpdateFundoCaixa_SoFlagValida(t *testing.T) {
 	var gotErr error
 	func() {
 		defer func() { recover() }() //nolint:errcheck // pânico de client nil esperado pós-guard
-		_, gotErr = svc.UpdateFundoCaixa(context.Background(), "actor", almocoRoles(), "ev-1",
+		_, gotErr = svc.UpdateFundoCaixa(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: almocoRoles()}, "ev-1",
 			almoco.FundoCaixaPayload{FundoFinalIncluiInicial: &v})
 	}()
 
@@ -54,14 +55,14 @@ func TestUpdateFundoCaixa_SoFlagValida(t *testing.T) {
 
 func TestUpdateFundoCaixa_NegativeDenomInicialBadRequest(t *testing.T) {
 	svc := almoco.NewService(nil)
-	_, err := svc.UpdateFundoCaixa(context.Background(), "actor", almocoRoles(), "ev-1",
+	_, err := svc.UpdateFundoCaixa(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: almocoRoles()}, "ev-1",
 		almoco.FundoCaixaPayload{FundoCaixaInicial: &almoco.ContaDenominacoes{C100: -1}})
 	expectHTTPError(t, err, 400)
 }
 
 func TestUpdateFundoCaixa_NegativeDenomInicialC5BadRequest(t *testing.T) {
 	svc := almoco.NewService(nil)
-	_, err := svc.UpdateFundoCaixa(context.Background(), "actor", almocoRoles(), "ev-1",
+	_, err := svc.UpdateFundoCaixa(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: almocoRoles()}, "ev-1",
 		almoco.FundoCaixaPayload{FundoCaixaInicial: &almoco.ContaDenominacoes{C5: -3}})
 	expectHTTPError(t, err, 400)
 }
@@ -70,7 +71,7 @@ func TestUpdateFundoCaixa_NegativeDenomInicialC5BadRequest(t *testing.T) {
 
 func TestUpdateFundoCaixa_NegativeDenomFinalBadRequest(t *testing.T) {
 	svc := almoco.NewService(nil)
-	_, err := svc.UpdateFundoCaixa(context.Background(), "actor", almocoRoles(), "ev-1",
+	_, err := svc.UpdateFundoCaixa(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: almocoRoles()}, "ev-1",
 		almoco.FundoCaixaPayload{FundoCaixaFinal: &almoco.ContaDenominacoes{C010: -1}})
 	expectHTTPError(t, err, 400)
 }

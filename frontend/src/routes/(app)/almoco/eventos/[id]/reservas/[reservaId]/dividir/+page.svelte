@@ -2,12 +2,12 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/stores";
-  import { Button, TextField } from "m3-svelte";
+  import { Button } from "m3-svelte";
   import { api, type Reserva, type Evento } from "$lib/api";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { formatCAD } from "$lib/format";
   import { snackbarStore } from "$lib/stores/snackbar";
-  import { guessE164 } from "$lib/phone";
+  import PessoaPicker from "$lib/components/pessoas/PessoaPicker.svelte";
   import {
     computeAPagar,
     aggregatePaymentsByMethod,
@@ -20,8 +20,9 @@
   const reservaId = $page.params.reservaId ?? "";
   const deCaixa = $page.url.searchParams.get("de") === "caixa";
   // Destino de voltar/cancelar conforme a origem da navegação (bug G2-7).
+  // Do Caixa, volta no mesmo evento (?evento — almoco-seletor-evento).
   const voltarHref = deCaixa
-    ? "/almoco/caixa"
+    ? `/almoco/caixa?evento=${encodeURIComponent(eventoId)}`
     : `/almoco/eventos/${eventoId}/reservas`;
 
   let reserva = $state<Reserva | null>(null);
@@ -34,6 +35,11 @@
   let leftContact = $state("");
   let rightName = $state("");
   let rightContact = $state("");
+  // Vínculo com o catálogo (catalogo-pessoas-almoco); "" = sem vínculo.
+  // Cada lado inicia igual ao pessoaId da reserva original e desvincula ao
+  // editar (nativo do PessoaPicker) — payload é autoritativo (D7-split).
+  let leftPessoaId = $state("");
+  let rightPessoaId = $state("");
 
   // Para cada item: quanto vai para a direita (esquerda = orig - right)
   // key = type + "|" + categoria
@@ -78,6 +84,8 @@
       leftContact = found.contact;
       rightName = found.name;
       rightContact = found.contact;
+      leftPessoaId = found.pessoaId ?? "";
+      rightPessoaId = found.pessoaId ?? "";
 
       // Tudo começa na esquerda, direita=0
       const iqt: Record<string, number> = {};
@@ -209,20 +217,18 @@
   /** Divisível? */
   const divisivel = $derived(reserva ? isDivisible(reserva) : true);
 
-  /** Botão "Confirmar divisão" habilitado quando ambos os lados são efetivos e não submetendo. */
+  /** Botão "Confirmar divisão" habilitado quando ambos os lados são efetivos,
+   * têm vínculo resolvido (P11 — vínculo obrigatório) e não submetendo. */
   const podeConfirmar = $derived(
-    !submitting && leftEffective && rightEffective && divisivel,
+    !submitting &&
+      leftEffective &&
+      rightEffective &&
+      divisivel &&
+      leftPessoaId !== "" &&
+      rightPessoaId !== "",
   );
 
   // ─── Handlers ───────────────────────────────────────────────────────────────
-
-  function onLeftContactBlur(): void {
-    leftContact = guessE164(leftContact);
-  }
-
-  function onRightContactBlur(): void {
-    rightContact = guessE164(rightContact);
-  }
 
   /** Aplica sugestão de pagamentos baseada no aPagar atual da direita. */
   function aplicarSugestao(): void {
@@ -238,13 +244,25 @@
   async function onConfirmar(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     if (!reserva || !leftSide || !rightSide) return;
+    // Guarda manual (defesa em profundidade — P11, vínculo obrigatório): o
+    // botão já fica disabled sem vínculo nos dois lados, mas o PessoaPicker
+    // zera o pessoaId daquele lado sempre que o operador digita em vez de
+    // selecionar, então o estado inválido é alcançável a qualquer momento.
+    // Sem esta guarda, o backend HERDARIA o pessoaId da original para o lado
+    // que ficou vazio — atribuindo o pedido à pessoa errada, sem erro nenhum
+    // (Architect.md §Abordagem 8).
+    if (leftPessoaId === "" || rightPessoaId === "") {
+      snackbarStore.show({
+        text: "Selecione ou crie uma pessoa nos dois lados antes de dividir.",
+        severity: "error",
+      });
+      return;
+    }
     submitting = true;
     try {
       // Montar payload com items/products/payments filtrados (o backend filtra zeros, mas enviamos o conjunto completo para conservação)
       const payload = {
         left: {
-          name: leftName.trim(),
-          contact: leftContact,
           items: reserva.items.map((item) => ({
             type: item.type,
             categoria: item.categoria,
@@ -262,10 +280,9 @@
             method: m as "dinheiro" | "square" | "etransfer",
             amount: (origPayAgg[m] ?? 0) - Number(rightPayAmt[m] ?? 0),
           })),
+          pessoaId: leftPessoaId,
         },
         right: {
-          name: rightName.trim(),
-          contact: rightContact,
           items: reserva.items.map((item) => ({
             type: item.type,
             categoria: item.categoria,
@@ -283,6 +300,7 @@
             method: m as "dinheiro" | "square" | "etransfer",
             amount: Number(rightPayAmt[m] ?? 0),
           })),
+          pessoaId: rightPessoaId,
         },
         checkInNova: deCaixa, // true = nova recebe checkedInAt=agora (BR-RSV-022, divisão pelo caixa)
       } satisfies Parameters<typeof api.splitReserva>[2];
@@ -292,7 +310,7 @@
         text: "Reserva dividida com sucesso.",
         severity: "info",
       });
-      goto(deCaixa ? "/almoco/caixa" : `/almoco/eventos/${eventoId}/reservas`);
+      goto(voltarHref);
     } catch (e: unknown) {
       snackbarStore.show({ text: (e as Error).message, severity: "error" });
     } finally {
@@ -330,13 +348,17 @@
             <span class="coluna-badge">{reserva.id.slice(0, 6)}…</span>
           </h2>
 
-          <TextField label="Nome" type="text" bind:value={leftName} required />
-          <TextField
-            label="Contato"
-            type="text"
-            inputmode="tel"
-            bind:value={leftContact}
-            onblur={onLeftContactBlur}
+          <!-- name/contact saíram do payload (P11) — o picker vira só
+               coletor de pessoaId; os dois campos seguem existindo aqui
+               como rascunho de criação de Pessoa e alimentam o cálculo
+               local de aPagar via SplitSideState (que não muda, R2-N1). -->
+          <PessoaPicker
+            bind:name={leftName}
+            bind:contact={leftContact}
+            bind:pessoaId={leftPessoaId}
+            contactLabel="Telefone ou usuário do WhatsApp"
+            required
+            requireVinculo
           />
 
           <!-- Itens de prato -->
@@ -459,13 +481,13 @@
             <span class="coluna-badge coluna-badge--nova">nova</span>
           </h2>
 
-          <TextField label="Nome" type="text" bind:value={rightName} required />
-          <TextField
-            label="Contato"
-            type="text"
-            inputmode="tel"
-            bind:value={rightContact}
-            onblur={onRightContactBlur}
+          <PessoaPicker
+            bind:name={rightName}
+            bind:contact={rightContact}
+            bind:pessoaId={rightPessoaId}
+            contactLabel="Telefone ou usuário do WhatsApp"
+            required
+            requireVinculo
           />
 
           <!-- Itens de prato -->

@@ -1,6 +1,6 @@
 # Eval Report: caixa-tabela — Visão do Caixa (modo desktop)
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco (código escrito em sessão anterior, commits "caixa 1/2/3").
 
 ## Sensores computacionais

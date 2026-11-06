@@ -20,6 +20,7 @@ function makeReserva(overrides: Partial<Reserva> = {}): Reserva {
     createdAt: "2026-01-01T00:00:00Z",
     createdBy: "uid1",
     updatedAt: "2026-01-01T00:00:00Z",
+    pessoaId: "",
     ...overrides,
   };
 }

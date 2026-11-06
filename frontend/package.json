@@ -2,6 +2,7 @@
   "name": "e-vinha",
   "version": "0.0.1",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
@@ -14,7 +15,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
-    "@playwright/test": "^1.60.0",
+    "@playwright/test": "^1.64.1",
     "@sveltejs/adapter-static": "^3.0.2",
     "@sveltejs/kit": "^2.5.7",
     "@sveltejs/vite-plugin-svelte": "^5.1.1",
@@ -36,6 +37,7 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
+    "@fontsource/material-symbols-outlined": "^5.3.8",
     "@fontsource/roboto": "^5.2.10",
     "firebase": "^10.12.2",
     "m3-svelte": "^5.15.5"

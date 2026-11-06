@@ -2,29 +2,115 @@ package almoco
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	"cloud.google.com/go/firestore"
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/jassg-to/e-vinha/backend/internal/audit"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 var (
-	e164Re          = regexp.MustCompile(`^\+[1-9]\d{7,14}$`)
 	validTypes      = map[string]bool{"tradicional": true, "simples": true, "vegana": true}
 	validCategorias = map[string]bool{"adulto": true, "infantil": true, "pote": true, "takeout-completo": true}
 )
+
+// parseNullableField interpreta um json.RawMessage com semântica de PATCH (AD-003):
+//   - ausente (chave não enviada) → present=false, no-op
+//   - "null" (JSON null explícito) → present=true, value=nil (limpar)
+//   - `"valor"` → present=true, value=&string (setar)
+//
+// Cópia local do padrão de atendimento/pessoas/membros — quinto clone do helper,
+// duplicação aceita (mesmo precedente de pessoaIdentity/orfaoPlaceholder).
+func parseNullableField(raw json.RawMessage) (present bool, value *string, err error) {
+	if len(raw) == 0 {
+		return false, nil, nil
+	}
+	if string(raw) == "null" {
+		return true, nil, nil
+	}
+	var s string
+	if err = json.Unmarshal(raw, &s); err != nil {
+		return true, nil, err
+	}
+	return true, &s, nil
+}
+
+// resolveVinculoChain delega a pessoas.ResolveChain (D1 — dono único da cadeia
+// de mesclagem) e mapeia os sentinelas para o HTTPError do almoco. Mesmo padrão
+// de pessoasmerge.resolveTombstoneChain — copiado dali em vez de reinventado
+// (CriticReview R1-A1): pessoas.ResolveChain espera get func(id string)
+// (*firestore.DocumentSnapshot, error), não tx.Get(*firestore.DocumentRef) cru.
+func resolveVinculoChain(get func(id string) (*firestore.DocumentSnapshot, error), id string) (canonicalID string, snap *firestore.DocumentSnapshot, err error) {
+	canonicalID, snap, err = pessoas.ResolveChain(get, id)
+	if err != nil {
+		if errors.Is(err, pessoas.ErrPessoaNaoEncontrada) {
+			return "", nil, &HTTPError{Code: http.StatusBadRequest, Message: "pessoa não encontrada"}
+		}
+		if errors.Is(err, pessoas.ErrCadeiaCorrompida) {
+			return "", nil, &HTTPError{Code: http.StatusInternalServerError, Message: "cadeia de mesclagem corrompida"}
+		}
+		return "", nil, err
+	}
+	return canonicalID, snap, nil
+}
+
+// orfaoPlaceholder é exibido quando a Pessoa vinculada não é encontrada
+// (tombstone irrecuperável ou pessoaId vazio) — quarto clone entre módulos
+// (atendimento, membros, pessoas), duplicação aceita com o mesmo precedente
+// que a P10 usou para o quinto clone de parseNullableField (AD-003).
+const orfaoPlaceholder = "(pessoa não encontrada)"
+
+// pessoaIdentity extrai name/contact de um snapshot de pessoas/{id}. Nil-safe:
+// snap == nil devolve o placeholder em vez de propagar erro — é o resultado
+// de ResolveChainSoft/ResolveChainBatch degradando (pessoaId vazio,
+// tombstone irrecuperável, cadeia estourada — F1/F3, A2). !snap.Exists()
+// cobre só o caso em que a Pessoa foi APAGADA de verdade (console, restore,
+// runbook de reset) — NÃO é o mesmo caso que tombstone: um tombstone EXISTE
+// (mergedInto preenchido, name/contact preservados por desenho); "documento
+// inexistente" é outra coisa. Confundir os dois foi exatamente o que a
+// auditoria de origem pegou nos comentários deste módulo (F1). Mesmo idioma
+// de atendimento.pessoaIdentity/membros.pessoaInfoFromSnap.
+func pessoaIdentity(snap *firestore.DocumentSnapshot) (name, contact string) {
+	if snap == nil || !snap.Exists() {
+		return orfaoPlaceholder, ""
+	}
+	data := snap.Data()
+	if v, ok := data["name"].(string); ok {
+		name = v
+	}
+	if v, ok := data["contact"].(string); ok {
+		contact = v
+	}
+	return name, contact
+}
+
+// curarVinculo regrava r.PessoaID para o id canônico de carona (F1, A4) —
+// SÓ quando canonicalID é não-vazio e difere do que já está persistido.
+// Cadeia irrecuperável devolve "" de ResolveChainSoft; curar sem exigir
+// não-vazio gravaria pessoaId: "" num vínculo OBRIGATÓRIO desde a P11
+// (AD-046) — a mordida que existe para consertar a consistência do vínculo
+// passaria a destruí-lo, silenciosamente, no caso degenerado (R1-B1 do
+// Architect.md). Comparar contra o valor atual evita sufixo de audit falso
+// quando o documento já estava canônico. Devolve se curou, para o chamador
+// decidir se anexa pessoas.SufixoCuraVinculo à mensagem de audit — nunca um
+// registro de audit próprio (R7): a cura é carona na mutação que já ia
+// acontecer, nunca uma segunda escrita.
+func curarVinculo(r *Reserva, canonicalID string) (curou bool) {
+	if canonicalID == "" || canonicalID == r.PessoaID {
+		return false
+	}
+	r.PessoaID = canonicalID
+	return true
+}
 
 // categoriaWeight retorna o peso de capacidade de cada categoria de item.
 // adulto=1, pote=1, takeout-completo=1; infantil=0.5 (meia vaga — BR-ALM-EVT-009).
@@ -141,44 +227,11 @@ func aPagar(r *Reserva, ev *Evento) int {
 	return total
 }
 
-// normalizeIdentity canoniza um nome para comparação de unicidade (Q8.3):
-// trim + casefold + remoção de diacríticos via NFD (golang.org/x/text).
-func normalizeIdentity(s string) string {
-	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
-	result, _, _ := transform.String(t, strings.ToLower(strings.TrimSpace(s)))
-	return result
-}
-
-// normalizeContact canoniza um contato para E.164 ou devolve erro 400 (decisão 11).
-// Vazio → "". Preserva + inicial; strip de todo não-dígito (cobre NBSP, zero-width — R2-W4).
-// Valida ^\+[1-9]\d{7,14}$; devolve forma canônica (+dígitos).
-func normalizeContact(s string) (string, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return "", nil
-	}
-	hasPlus := strings.HasPrefix(s, "+")
-	onlyDigits := strings.Map(func(r rune) rune {
-		if unicode.IsDigit(r) {
-			return r
-		}
-		return -1
-	}, s)
-	canonical := onlyDigits
-	if hasPlus {
-		canonical = "+" + onlyDigits
-	}
-	if !e164Re.MatchString(canonical) {
-		return "", &HTTPError{Code: http.StatusBadRequest, Message: "contato inválido: informe o número completo com código do país, ex.: +14165551234"}
-	}
-	return canonical, nil
-}
-
 // validateReservaPayload valida as invariantes estruturais do payload antes de qualquer I/O.
 // Nunca dispensável por force — é integridade do dado, não gate de capacidade.
 func validateReservaPayload(p ReservaPayload) error {
 	if len(p.Items) == 0 && len(p.ProductItems) == 0 {
-		return &HTTPError{Code: http.StatusBadRequest, Message: "a reserva deve ter ao menos um item de prato ou produto"}
+		return &HTTPError{Code: http.StatusBadRequest, Message: MsgReservaSemItem}
 	}
 	if p.ExtraCharge < 0 {
 		return &HTTPError{Code: http.StatusBadRequest, Message: "cobrança extra não pode ser negativa"}
@@ -220,12 +273,11 @@ func validateReservaPayload(p ReservaPayload) error {
 func snapToReserva(snap *firestore.DocumentSnapshot) *Reserva {
 	r := &Reserva{ID: snap.Ref.ID}
 	data := snap.Data()
-	if v, ok := data["name"].(string); ok {
-		r.Name = v
-	}
-	if v, ok := data["contact"].(string); ok {
-		r.Contact = v
-	}
+	// name/contact NÃO são lidos aqui (P11) — deixaram de ser persistidos no
+	// documento. Ausência deliberada: um caminho de resposta que esqueça o
+	// join com pessoas/{id} devolve nome vazio (defeito visível) em vez de um
+	// valor antigo plausível (defeito silencioso). Quem preenche
+	// r.Name/r.Contact é sempre pessoaIdentity, depois desta função.
 	r.ExtraCharge = toInt(data["extraCharge"])
 	if arr, ok := data["items"].([]interface{}); ok {
 		for _, elem := range arr {
@@ -285,6 +337,9 @@ func snapToReserva(snap *firestore.DocumentSnapshot) *Reserva {
 	if v, ok := data["updatedAt"].(time.Time); ok {
 		r.UpdatedAt = v
 	}
+	if v, ok := data["pessoaId"].(string); ok {
+		r.PessoaID = v
+	}
 	// garantir slices não-nulos para JSON ([] em vez de null)
 	if r.Items == nil {
 		r.Items = []ReservaItem{}
@@ -330,8 +385,8 @@ func validatePaymentPayload(p RegisterPaymentPayload) error {
 // RegisterPayment registra um ou mais pagamentos em append-only na reserva.
 // RunTransaction: lê reserva + evento, append em payments[], reescreve via tx.Set(reservaData(r)) +
 // audit. aPagar recomputado na resposta.
-func (s *Service) RegisterPayment(ctx context.Context, actorUID string, callerRoles map[string]string, eventoID, reservaID string, p RegisterPaymentPayload) (*Reserva, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) RegisterPayment(ctx context.Context, pr pessoas.Principal, eventoID, reservaID string, p RegisterPaymentPayload) (*Reserva, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 	if err := validatePaymentPayload(p); err != nil {
@@ -344,7 +399,7 @@ func (s *Service) RegisterPayment(ctx context.Context, actorUID string, callerRo
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 		eventoRef := s.fs.Collection(collection).Doc(eventoID)
@@ -357,17 +412,33 @@ func (s *Service) RegisterPayment(ctx context.Context, actorUID string, callerRo
 			return err
 		}
 		r := snapToReserva(rSnap)
+		// ResolveChainSoft trata PessoaID vazio (sem leitura nenhuma),
+		// tombstone irrecuperável e cadeia estourada com o mesmo par vazio
+		// → placeholder (F1/F3, A2). Erro de infraestrutura ainda propaga.
+		canonID, pessoaSnap, err := pessoas.ResolveChainSoft(func(id string) (*firestore.DocumentSnapshot, error) {
+			return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
+		}, r.PessoaID)
+		if err != nil {
+			return err
+		}
+		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
 
 		// --- ESCRITAS ---
 		r.Payments = append(r.Payments, p.Payments...)
 		now := time.Now().UTC()
 		r.UpdatedAt = now
+		// Cura de carona (F1/A4): tx.Set do documento inteiro já acontece por
+		// outro motivo — zero escrita adicional.
+		curou := curarVinculo(r, canonID)
 		if err := tx.Set(reservaRef, reservaData(r)); err != nil {
 			return err
 		}
+		msg := fmt.Sprintf("pagamento registrado em reserva %s (evento %s)", reservaID, eventoID)
+		if curou {
+			msg += pessoas.SufixoCuraVinculo
+		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "reserva", reservaID,
-				fmt.Sprintf("pagamento registrado em reserva %s (evento %s)", reservaID, eventoID))); err != nil {
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID, msg)); err != nil {
 			return err
 		}
 		r.APagar = aPagar(r, ev)
@@ -384,9 +455,9 @@ func (s *Service) RegisterPayment(ctx context.Context, actorUID string, callerRo
 // RunTransaction: requireAlmoco → getEvento/checkEditWindow → get reserva; guard de concorrência
 // (len==expectedCount, index em range, payments[index]==expected) → 409 se divergir;
 // remove a entrada; tx.Set(reservaData) + audit descritivo; aPagar recomputado na resposta.
-func (s *Service) RevokePayment(ctx context.Context, actorUID string, callerRoles map[string]string,
+func (s *Service) RevokePayment(ctx context.Context, pr pessoas.Principal,
 	eventoID, reservaID string, index int, p RevokePaymentPayload) (*Reserva, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 	var result *Reserva
@@ -396,7 +467,7 @@ func (s *Service) RevokePayment(ctx context.Context, actorUID string, callerRole
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 		eventoRef := s.fs.Collection(collection).Doc(eventoID)
@@ -409,6 +480,16 @@ func (s *Service) RevokePayment(ctx context.Context, actorUID string, callerRole
 			return err
 		}
 		r := snapToReserva(rSnap)
+		// ResolveChainSoft trata PessoaID vazio, tombstone irrecuperável e
+		// cadeia estourada com o mesmo par vazio → placeholder (F1/F3, A2).
+		// Erro de infraestrutura ainda propaga.
+		canonID, pessoaSnap, err := pessoas.ResolveChainSoft(func(id string) (*firestore.DocumentSnapshot, error) {
+			return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
+		}, r.PessoaID)
+		if err != nil {
+			return err
+		}
+		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
 
 		// --- GUARD DE CONCORRÊNCIA ---
 		if len(r.Payments) != p.ExpectedCount || index < 0 || index >= len(r.Payments) {
@@ -423,12 +504,18 @@ func (s *Service) RevokePayment(ctx context.Context, actorUID string, callerRole
 		r.Payments = append(r.Payments[:index], r.Payments[index+1:]...)
 		now := time.Now().UTC()
 		r.UpdatedAt = now
+		// Cura de carona (F1/A4): tx.Set do documento inteiro já acontece por
+		// outro motivo — zero escrita adicional.
+		curou := curarVinculo(r, canonID)
 		if err := tx.Set(reservaRef, reservaData(r)); err != nil {
 			return err
 		}
+		msg := fmt.Sprintf("pagamento revogado (%s, %d centavos) em reserva %s (evento %s)", exp.Method, exp.Amount, reservaID, eventoID)
+		if curou {
+			msg += pessoas.SufixoCuraVinculo
+		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "reserva", reservaID,
-				fmt.Sprintf("pagamento revogado (%s, %d centavos) em reserva %s (evento %s)", exp.Method, exp.Amount, reservaID, eventoID))); err != nil {
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID, msg)); err != nil {
 			return err
 		}
 		r.APagar = aPagar(r, ev)
@@ -445,9 +532,9 @@ func (s *Service) RevokePayment(ctx context.Context, actorUID string, callerRole
 // requireAlmoco → validateSinglePayment (do novo valor, pré-I/O, 403 antes de 400) →
 // RunTransaction: getEvento/checkEditWindow → get reserva; guard de concorrência idêntico ao
 // RevokePayment; substitui payments[index]; tx.Set + audit antes→depois; aPagar recomputado.
-func (s *Service) EditPayment(ctx context.Context, actorUID string, callerRoles map[string]string,
+func (s *Service) EditPayment(ctx context.Context, pr pessoas.Principal,
 	eventoID, reservaID string, index int, p EditPaymentPayload) (*Reserva, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 	// Validação do novo valor antes de qualquer I/O (permite teste 400 com client nil).
@@ -461,7 +548,7 @@ func (s *Service) EditPayment(ctx context.Context, actorUID string, callerRoles 
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 		eventoRef := s.fs.Collection(collection).Doc(eventoID)
@@ -474,6 +561,16 @@ func (s *Service) EditPayment(ctx context.Context, actorUID string, callerRoles 
 			return err
 		}
 		r := snapToReserva(rSnap)
+		// ResolveChainSoft trata PessoaID vazio, tombstone irrecuperável e
+		// cadeia estourada com o mesmo par vazio → placeholder (F1/F3, A2).
+		// Erro de infraestrutura ainda propaga.
+		canonID, pessoaSnap, err := pessoas.ResolveChainSoft(func(id string) (*firestore.DocumentSnapshot, error) {
+			return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
+		}, r.PessoaID)
+		if err != nil {
+			return err
+		}
+		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
 
 		// --- GUARD DE CONCORRÊNCIA ---
 		if len(r.Payments) != p.ExpectedCount || index < 0 || index >= len(r.Payments) {
@@ -489,12 +586,18 @@ func (s *Service) EditPayment(ctx context.Context, actorUID string, callerRoles 
 		r.Payments[index] = novo
 		now := time.Now().UTC()
 		r.UpdatedAt = now
+		// Cura de carona (F1/A4): tx.Set do documento inteiro já acontece por
+		// outro motivo — zero escrita adicional.
+		curou := curarVinculo(r, canonID)
 		if err := tx.Set(reservaRef, reservaData(r)); err != nil {
 			return err
 		}
+		msg := fmt.Sprintf("pagamento editado (%s %d → %s %d centavos) em reserva %s (evento %s)", old.Method, old.Amount, novo.Method, novo.Amount, reservaID, eventoID)
+		if curou {
+			msg += pessoas.SufixoCuraVinculo
+		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "reserva", reservaID,
-				fmt.Sprintf("pagamento editado (%s %d → %s %d centavos) em reserva %s (evento %s)", old.Method, old.Amount, novo.Method, novo.Amount, reservaID, eventoID))); err != nil {
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID, msg)); err != nil {
 			return err
 		}
 		r.APagar = aPagar(r, ev)
@@ -509,8 +612,8 @@ func (s *Service) EditPayment(ctx context.Context, actorUID string, callerRoles 
 
 // SetCheckin marca a reserva como presente (checkedInAt = now).
 // RunTransaction: lê reserva + evento, seta checkedInAt, reescreve via tx.Set(reservaData(r)) + audit.
-func (s *Service) SetCheckin(ctx context.Context, actorUID string, callerRoles map[string]string, eventoID, reservaID string) (*Reserva, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) SetCheckin(ctx context.Context, pr pessoas.Principal, eventoID, reservaID string) (*Reserva, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 	var result *Reserva
@@ -520,7 +623,7 @@ func (s *Service) SetCheckin(ctx context.Context, actorUID string, callerRoles m
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 		eventoRef := s.fs.Collection(collection).Doc(eventoID)
@@ -533,17 +636,102 @@ func (s *Service) SetCheckin(ctx context.Context, actorUID string, callerRoles m
 			return err
 		}
 		r := snapToReserva(rSnap)
+		// ResolveChainSoft trata PessoaID vazio, tombstone irrecuperável e
+		// cadeia estourada com o mesmo par vazio → placeholder (F1/F3, A2).
+		// Erro de infraestrutura ainda propaga.
+		canonID, pessoaSnap, err := pessoas.ResolveChainSoft(func(id string) (*firestore.DocumentSnapshot, error) {
+			return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
+		}, r.PessoaID)
+		if err != nil {
+			return err
+		}
+		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
 
 		// --- ESCRITAS ---
 		now := time.Now().UTC()
 		r.CheckedInAt = &now
 		r.UpdatedAt = now
+		// Cura de carona (F1/A4): tx.Set do documento inteiro já acontece por
+		// outro motivo — zero escrita adicional.
+		curou := curarVinculo(r, canonID)
 		if err := tx.Set(reservaRef, reservaData(r)); err != nil {
 			return err
 		}
+		msg := fmt.Sprintf("check-in em reserva %s (evento %s)", reservaID, eventoID)
+		if curou {
+			msg += pessoas.SufixoCuraVinculo
+		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "reserva", reservaID,
-				fmt.Sprintf("check-in em reserva %s (evento %s)", reservaID, eventoID))); err != nil {
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID, msg)); err != nil {
+			return err
+		}
+		r.APagar = aPagar(r, ev)
+		result = r
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// SetCheckinEm é SetCheckin com o instante fornecido, em vez de time.Now().
+// Existe SÓ no caminho de carga histórica (specs/archive/2026-09-05-importacao-dados-reais-2026,
+// Architect.md §D4): a mesma chamada de DefinirPoliticaDeData que instala a
+// política de guardas marca s.cargaAutorizada, provando que um destino já foi
+// verificado (carga.Abrir/AbrirProducao). Fora do caminho de carga, devolve
+// 409 ANTES de qualquer I/O — não depende da política de guardas de data:
+// um check-in retroativo não é regra suspensa, é o único valor honesto
+// quando a planilha só guarda o dia, não a hora.
+func (s *Service) SetCheckinEm(ctx context.Context, pr pessoas.Principal, eventoID, reservaID string, quando time.Time) (*Reserva, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
+		return nil, err
+	}
+	if !s.cargaAutorizada {
+		return nil, &HTTPError{Code: http.StatusConflict, Message: "check-in com instante explícito só é permitido no caminho de carga histórica"}
+	}
+	var result *Reserva
+	err := s.fs.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		// --- LEITURAS ---
+		ev, err := getEventoInTx(tx, s.fs, eventoID)
+		if err != nil {
+			return err
+		}
+		if err := s.checkEditWindow(ev); err != nil {
+			return err
+		}
+		eventoRef := s.fs.Collection(collection).Doc(eventoID)
+		reservaRef := eventoRef.Collection(reservasSub).Doc(reservaID)
+		rSnap, err := tx.Get(reservaRef)
+		if status.Code(err) == codes.NotFound {
+			return &HTTPError{Code: http.StatusNotFound, Message: "reserva não encontrada"}
+		}
+		if err != nil {
+			return err
+		}
+		r := snapToReserva(rSnap)
+		canonID, pessoaSnap, err := pessoas.ResolveChainSoft(func(id string) (*firestore.DocumentSnapshot, error) {
+			return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
+		}, r.PessoaID)
+		if err != nil {
+			return err
+		}
+		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
+
+		// --- ESCRITAS ---
+		checkin := quando
+		r.CheckedInAt = &checkin
+		r.UpdatedAt = time.Now().UTC()
+		curou := curarVinculo(r, canonID)
+		if err := tx.Set(reservaRef, reservaData(r)); err != nil {
+			return err
+		}
+		msg := fmt.Sprintf("check-in (carga histórica) em reserva %s (evento %s)", reservaID, eventoID)
+		if curou {
+			msg += pessoas.SufixoCuraVinculo
+		}
+		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID, msg)); err != nil {
 			return err
 		}
 		r.APagar = aPagar(r, ev)
@@ -558,8 +746,8 @@ func (s *Service) SetCheckin(ctx context.Context, actorUID string, callerRoles m
 
 // UnsetCheckin desfaz o check-in da reserva (checkedInAt = nil).
 // RunTransaction: lê reserva + evento, limpa checkedInAt, reescreve via tx.Set(reservaData(r)) + audit.
-func (s *Service) UnsetCheckin(ctx context.Context, actorUID string, callerRoles map[string]string, eventoID, reservaID string) (*Reserva, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) UnsetCheckin(ctx context.Context, pr pessoas.Principal, eventoID, reservaID string) (*Reserva, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 	var result *Reserva
@@ -569,7 +757,7 @@ func (s *Service) UnsetCheckin(ctx context.Context, actorUID string, callerRoles
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 		eventoRef := s.fs.Collection(collection).Doc(eventoID)
@@ -582,17 +770,33 @@ func (s *Service) UnsetCheckin(ctx context.Context, actorUID string, callerRoles
 			return err
 		}
 		r := snapToReserva(rSnap)
+		// ResolveChainSoft trata PessoaID vazio, tombstone irrecuperável e
+		// cadeia estourada com o mesmo par vazio → placeholder (F1/F3, A2).
+		// Erro de infraestrutura ainda propaga.
+		canonID, pessoaSnap, err := pessoas.ResolveChainSoft(func(id string) (*firestore.DocumentSnapshot, error) {
+			return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
+		}, r.PessoaID)
+		if err != nil {
+			return err
+		}
+		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
 
 		// --- ESCRITAS ---
 		now := time.Now().UTC()
 		r.CheckedInAt = nil
 		r.UpdatedAt = now
+		// Cura de carona (F1/A4): tx.Set do documento inteiro já acontece por
+		// outro motivo — zero escrita adicional.
+		curou := curarVinculo(r, canonID)
 		if err := tx.Set(reservaRef, reservaData(r)); err != nil {
 			return err
 		}
+		msg := fmt.Sprintf("check-in desfeito em reserva %s (evento %s)", reservaID, eventoID)
+		if curou {
+			msg += pessoas.SufixoCuraVinculo
+		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "reserva", reservaID,
-				fmt.Sprintf("check-in desfeito em reserva %s (evento %s)", reservaID, eventoID))); err != nil {
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID, msg)); err != nil {
 			return err
 		}
 		r.APagar = aPagar(r, ev)
@@ -607,8 +811,8 @@ func (s *Service) UnsetCheckin(ctx context.Context, actorUID string, callerRoles
 
 // DeleteReserva cancela uma reserva (hard delete) restaurando capacidade e estoque.
 // RSV-015: rejeita com 409 se a reserva já possui check-in (checkedInAt != nil).
-func (s *Service) DeleteReserva(ctx context.Context, actorUID string, callerRoles map[string]string, eventoID, reservaID string) (*DeleteReservaResult, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) DeleteReserva(ctx context.Context, pr pessoas.Principal, eventoID, reservaID string) (*DeleteReservaResult, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
 	err := s.fs.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
@@ -617,7 +821,7 @@ func (s *Service) DeleteReserva(ctx context.Context, actorUID string, callerRole
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 		eventoRef := s.fs.Collection(collection).Doc(eventoID)
@@ -634,10 +838,21 @@ func (s *Service) DeleteReserva(ctx context.Context, actorUID string, callerRole
 		if reserva.CheckedInAt != nil {
 			return &HTTPError{Code: http.StatusConflict, Message: "não é possível cancelar uma reserva com check-in"}
 		}
+		// P11 (R2-B2): o audit de cancelamento interpola reserva.Name — sem
+		// isto seria degradação silenciosa (compila, vet limpo, nenhum teste
+		// vermelho). ResolveChainSoft trata PessoaID vazio, tombstone irrecuperável e
+		// cadeia estourada com o mesmo par vazio → placeholder (F1/F3, A2).
+		_, pessoaSnap, err := pessoas.ResolveChainSoft(func(id string) (*firestore.DocumentSnapshot, error) {
+			return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
+		}, reserva.PessoaID)
+		if err != nil {
+			return err
+		}
+		reserva.Name, reserva.Contact = pessoaIdentity(pessoaSnap)
 
 		produtoSnaps := make(map[string]*firestore.DocumentSnapshot, len(reserva.ProductItems))
 		for _, pi := range reserva.ProductItems {
-			ref := eventoRef.Collection(produtosSub).Doc(pi.ProdutoID)
+			ref := eventoRef.Collection(ProdutosSubcollection).Doc(pi.ProdutoID)
 			snap, err := tx.Get(ref)
 			if status.Code(err) == codes.NotFound {
 				produtoSnaps[pi.ProdutoID] = nil // produto deletado-depois → pula restauração
@@ -681,7 +896,7 @@ func (s *Service) DeleteReserva(ctx context.Context, actorUID string, callerRole
 			return err
 		}
 		return tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "reserva", reservaID,
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID,
 				fmt.Sprintf("reserva cancelada em evento %s: %s", eventoID, reserva.Name)))
 	})
 	if err != nil {
@@ -715,6 +930,35 @@ func (s *Service) ListReservas(ctx context.Context, callerRoles map[string]strin
 		r.APagar = aPagar(r, ev)
 		reservas = append(reservas, r)
 	}
+	// Join em lote com pessoas ATRAVESSANDO A CADEIA de mesclagem (F1/F5, A3):
+	// ResolveChainBatch resolve por RODADAS — uma leitura em lote por nível de
+	// cadeia presente no conjunto, nunca uma leitura por reserva. Conjunto sem
+	// nenhum tombstone (o caso normal) custa exatamente uma rodada, igual ao
+	// join de hoje. ids distintos e não-vazios; vazio nunca entra no lote e
+	// resolved[""] simplesmente não existe — pessoaIdentity(nil) já cobre.
+	ids := map[string]bool{}
+	for _, r := range reservas {
+		if r.PessoaID != "" {
+			ids[r.PessoaID] = true
+		}
+	}
+	idList := make([]string, 0, len(ids))
+	for id := range ids {
+		idList = append(idList, id)
+	}
+	resolved, err := pessoas.ResolveChainBatch(func(batchIDs []string) ([]*firestore.DocumentSnapshot, error) {
+		refs := make([]*firestore.DocumentRef, len(batchIDs))
+		for i, id := range batchIDs {
+			refs[i] = s.fs.Collection(pessoas.Collection).Doc(id)
+		}
+		return s.fs.GetAll(ctx, refs)
+	}, idList)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range reservas {
+		r.Name, r.Contact = pessoaIdentity(resolved[r.PessoaID].Snap)
+	}
 	sort.Slice(reservas, func(i, j int) bool {
 		return reservas[i].CreatedAt.Before(reservas[j].CreatedAt)
 	})
@@ -738,18 +982,24 @@ func payloadToItems(items []ReservaItemPayload) []ReservaItem {
 // CreateReserva cria uma nova reserva sob o evento.
 // Valida permissão e payload antes do I/O; toda lógica de capacidade/estoque dentro da transação.
 // Sob force: prato vai negativo; produto com piso em 0 (Opção C, não vai negativo — AD-002).
-func (s *Service) CreateReserva(ctx context.Context, actorUID string, callerRoles map[string]string, eventoID string, p ReservaPayload) (*Reserva, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) CreateReserva(ctx context.Context, pr pessoas.Principal, eventoID string, p ReservaPayload) (*Reserva, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
 	}
-	contact, err := normalizeContact(p.Contact)
+	// pessoaId é obrigatório na criação (P11): ausente, null ou "" (após
+	// TrimSpace) → 400 "pessoa é obrigatória", antes de qualquer I/O
+	// (Architect §1). JSON inválido (ex.: número) → 400 explícito em vez de
+	// reserva órfã em silêncio (R1-C3, preservado).
+	_, pessoaIDVal, err := parseNullableField(p.PessoaID)
 	if err != nil {
-		return nil, err
+		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "valor inválido para pessoaId"}
 	}
-	p.Contact = contact
-	p.Name = strings.TrimSpace(p.Name)
-	if p.Name == "" {
-		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "nome não pode ser vazio"}
+	pessoaID := ""
+	if pessoaIDVal != nil {
+		pessoaID = strings.TrimSpace(*pessoaIDVal)
+	}
+	if pessoaID == "" {
+		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "pessoa é obrigatória"}
 	}
 	if err := validateReservaPayload(p); err != nil {
 		return nil, err
@@ -772,7 +1022,7 @@ func (s *Service) CreateReserva(ctx context.Context, actorUID string, callerRole
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 		eventoRef := s.fs.Collection(collection).Doc(eventoID)
@@ -782,7 +1032,7 @@ func (s *Service) CreateReserva(ctx context.Context, actorUID string, callerRole
 		}
 		produtoSnaps := make(map[string]*firestore.DocumentSnapshot, len(produtoIDs))
 		for _, pid := range produtoIDs {
-			ref := eventoRef.Collection(produtosSub).Doc(pid)
+			ref := eventoRef.Collection(ProdutosSubcollection).Doc(pid)
 			snap, err := tx.Get(ref)
 			if status.Code(err) == codes.NotFound {
 				return &HTTPError{Code: http.StatusNotFound, Message: "produto não está mais disponível"}
@@ -792,17 +1042,42 @@ func (s *Service) CreateReserva(ctx context.Context, actorUID string, callerRole
 			}
 			produtoSnaps[pid] = snap
 		}
+		pessoaSnap, err := tx.Get(s.fs.Collection(pessoas.Collection).Doc(pessoaID))
+		if status.Code(err) == codes.NotFound {
+			return &HTTPError{Code: http.StatusBadRequest, Message: "pessoa não encontrada"}
+		}
+		if err != nil {
+			return err
+		}
+		// Assimetria intencional com UpdateReserva (~L1044): aqui na criação o
+		// id vem de um picker que acabou de buscar, então tombstone é sinal de
+		// corrida — rejeitar e pedir nova busca é a resposta certa. Na edição
+		// o id vem de um registro antigo e rejeitar viraria beco sem saída
+		// (CriticReview Fase 3, Risco §1, opção (a) — condição: as duas
+		// metades se citam).
+		if pessoas.MergedIntoFromSnap(pessoaSnap) != "" {
+			return &HTTPError{Code: http.StatusBadRequest, Message: "esta pessoa foi mesclada com outra; busque novamente"}
+		}
 
 		// --- DECISÕES ---
-		normName := normalizeIdentity(p.Name)
+		// Checagem de pessoaId duplicado (P11: passou a ser a única — a
+		// checagem por nome/contato saiu, superada por esta, já que o
+		// documento não carrega mais nome/contato próprios).
+		//
+		// Janela aceita (F6/A8): a comparação é por pessoaId CRU, não pela
+		// identidade canônica — uma reserva existente cujo pessoaId ainda
+		// aponta para um tombstone não é reconhecida como a mesma pessoa que
+		// pessoaID (já canônico, porque CreateReserva rejeita tombstone acima).
+		// Deliberado: o aviso é *soft* e dispensável por force desde a P2, e
+		// pagar uma resolução de cadeia por reserva existente no caminho mais
+		// quente de criação do balcão não se justifica para fechar uma janela
+		// que a cura (A4) já fecha com o uso. Não "consertar" isto pagando as
+		// leituras extras — ver Analyst.md §Regras e restrições.
 		if !p.Force {
 			for _, rs := range reservaSnaps {
 				ex := snapToReserva(rs)
-				if normalizeIdentity(ex.Name) == normName {
-					return &HTTPError{Code: http.StatusConflict, Message: "já existe uma reserva com este nome neste evento"}
-				}
-				if p.Contact != "" && ex.Contact == p.Contact {
-					return &HTTPError{Code: http.StatusConflict, Message: "já existe uma reserva com este contato neste evento"}
+				if ex.PessoaID == pessoaID {
+					return &HTTPError{Code: http.StatusConflict, Message: MsgPessoaDuplicadaNoEvento}
 				}
 			}
 		}
@@ -853,10 +1128,11 @@ func (s *Service) CreateReserva(ctx context.Context, actorUID string, callerRole
 		if p.WalkIn {
 			checkedInAt = &now
 		}
+		identName, identContact := pessoaIdentity(pessoaSnap)
 		reserva := &Reserva{
 			ID:           reservaRef.ID,
-			Name:         p.Name,
-			Contact:      p.Contact,
+			Name:         identName,
+			Contact:      identContact,
 			Items:        payloadToItems(p.Items),
 			ProductItems: productItems,
 			ExtraCharge:  p.ExtraCharge,
@@ -864,7 +1140,8 @@ func (s *Service) CreateReserva(ctx context.Context, actorUID string, callerRole
 			CheckedInAt:  checkedInAt,
 			CreatedAt:    now,
 			UpdatedAt:    now,
-			CreatedBy:    actorUID,
+			CreatedBy:    pr.PessoaID,
+			PessoaID:     pessoaID,
 		}
 		if err := tx.Create(reservaRef, reservaData(reserva)); err != nil {
 			return err
@@ -891,7 +1168,7 @@ func (s *Service) CreateReserva(ctx context.Context, actorUID string, callerRole
 			auditMsg = fmt.Sprintf("reserva walk-in criada (já presente) em evento %s: %s", eventoID, reserva.Name)
 		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "reserva", reservaRef.ID, auditMsg)); err != nil {
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaRef.ID, auditMsg)); err != nil {
 			return err
 		}
 		reserva.APagar = aPagar(reserva, ev)
@@ -909,21 +1186,30 @@ func (s *Service) CreateReserva(ctx context.Context, actorUID string, callerRole
 // Preserva payments/checkedInAt/createdAt/createdBy; updatedAt = now; 1 audit.
 // R3-W1: produtoId NOVO inexistente → 404 (nunca dispensado por force); produtoId
 // só-antigo removido e deletado-depois → pula restauração, edição prossegue (200).
-func (s *Service) UpdateReserva(ctx context.Context, actorUID string, callerRoles map[string]string, eventoID, reservaID string, p ReservaPayload) (*Reserva, error) {
-	if err := requireAlmoco(callerRoles); err != nil {
+func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, eventoID, reservaID string, p ReservaPayload) (*Reserva, error) {
+	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
-	}
-	contact, err := normalizeContact(p.Contact)
-	if err != nil {
-		return nil, err
-	}
-	p.Contact = contact
-	p.Name = strings.TrimSpace(p.Name)
-	if p.Name == "" {
-		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "nome não pode ser vazio"}
 	}
 	if err := validateReservaPayload(p); err != nil {
 		return nil, err
+	}
+	// pessoaId no PATCH (P11, revoga o desvínculo da P10/D7): ausente
+	// preserva old.PessoaID (resolvido dentro da tx), "<id>" resolve a cadeia
+	// e grava a canônica; null/"" passa a ser 400 "pessoa é obrigatória",
+	// pré-transação — não há mais caminho de desvínculo. JSON inválido → 400
+	// antes de qualquer I/O, mesma mensagem do POST.
+	pessoaPresent, pessoaVal, err := parseNullableField(p.PessoaID)
+	if err != nil {
+		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "valor inválido para pessoaId"}
+	}
+	if pessoaPresent {
+		trimmed := ""
+		if pessoaVal != nil {
+			trimmed = strings.TrimSpace(*pessoaVal)
+		}
+		if trimmed == "" {
+			return nil, &HTTPError{Code: http.StatusBadRequest, Message: "pessoa é obrigatória"}
+		}
 	}
 
 	// coletar todos os produtoIds distintos da união (antigos ∪ novos) — lidos na tx
@@ -939,7 +1225,7 @@ func (s *Service) UpdateReserva(ctx context.Context, actorUID string, callerRole
 		if err != nil {
 			return err
 		}
-		if err := checkEditWindow(ev); err != nil {
+		if err := s.checkEditWindow(ev); err != nil {
 			return err
 		}
 		eventoRef := s.fs.Collection(collection).Doc(eventoID)
@@ -952,6 +1238,71 @@ func (s *Service) UpdateReserva(ctx context.Context, actorUID string, callerRole
 			return err
 		}
 		old := snapToReserva(rSnap)
+
+		// resolução do vínculo (P10, revoga D7): ausente preserva old.PessoaID;
+		// null/"" desvincula; "<id>" resolve a cadeia de mesclagem e grava a canônica,
+		// nunca o tombstone. tx.Get explícito dentro do bloco de leituras — nunca fora
+		// da tx (R2-W3): sem isso a leitura sai do read-set e a corrida "mesclagem
+		// concorrente durante a troca → tx falha" (Analyst edge case) para de valer
+		// sem nada ficar vermelho.
+		//
+		// Assimetria intencional com CreateReserva (~L860): lá um pessoaId
+		// mesclado é REJEITADO (400) — aqui é ABSORVIDO (resolve pra canônica).
+		// CriticReview Fase 3, Risco §1, opção (a): na criação o id vem de um
+		// picker que acabou de buscar, tombstone é corrida; na edição o id vem
+		// de um registro antigo, e rejeitar transformaria "consertar o vínculo"
+		// em beco sem saída — o objetivo declarado desta mordida.
+		newPessoaID := old.PessoaID
+		// identSnap alimenta a identidade da resposta (Architect §Abordagem 4):
+		// quando o campo veio com valor, é o snap devolvido por
+		// resolveVinculoChain (HARD — rejeita cadeia irrecuperável, D16); quando
+		// ausente (no-op de vínculo), é ResolveChainSoft sobre old.PessoaID —
+		// vazio, tombstone irrecuperável e cadeia estourada degradam para o
+		// placeholder em vez de mostrar o nome congelado do tombstone ou 500ar
+		// (F1/F3, A2).
+		var identSnap *firestore.DocumentSnapshot
+		// pessoaCurada é setada só dentro do ramo else (no-op) abaixo — cura
+		// nunca acontece no ramo pessoaPresent, que já é a troca explícita
+		// pedida pela operadora (A4).
+		pessoaCurada := false
+		if pessoaPresent {
+			// trimmed vazio já foi rejeitado pré-transação (400 "pessoa é
+			// obrigatória") — chegar aqui com pessoaPresent implica valor
+			// não-vazio.
+			trimmedPessoaID := strings.TrimSpace(*pessoaVal)
+			canonicalID, snap, err := resolveVinculoChain(func(id string) (*firestore.DocumentSnapshot, error) {
+				return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
+			}, trimmedPessoaID)
+			if err != nil {
+				return err
+			}
+			newPessoaID = canonicalID
+			identSnap = snap
+		} else {
+			canonID, snap, err := pessoas.ResolveChainSoft(func(id string) (*firestore.DocumentSnapshot, error) {
+				return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
+			}, old.PessoaID)
+			if err != nil {
+				return err
+			}
+			identSnap = snap
+			// Cura de carona (F1/A4): o ramo sem pessoaId no corpo (no-op de
+			// vínculo) grava o documento de qualquer forma via tx.Set abaixo —
+			// regrava o canônico só quando resolveu para algo diferente do
+			// persistido. curarVinculo já garante não-vazio (R1-B1); aqui é
+			// inline porque `reserva` ainda não existe neste ponto da função.
+			if canonID != "" && canonID != old.PessoaID {
+				newPessoaID = canonID
+				pessoaCurada = true
+			}
+		}
+		// pessoaTrocada governa só a menção no audit — calculado antes da atribuição
+		// a reserva.PessoaID, mesmo predicado do Passo 7 (atendimento): "editei itens de
+		// uma reserva vinculada" não é "troquei a pessoa" em módulo nenhum (CriticReview R2).
+		// pessoaCurada é DISTINTA (R7): true só quando o ramo no-op regravou o
+		// vínculo de carona, nunca quando a operadora pediu a troca (pessoaTrocada)
+		// — os dois viram frases separadas no mesmo audit, nunca uma no lugar da outra.
+		pessoaTrocada := pessoaPresent && newPessoaID != old.PessoaID
 
 		// ler todas as outras reservas para unicidade
 		allReservaSnaps, err := tx.Documents(eventoRef.Collection(reservasSub)).GetAll()
@@ -980,7 +1331,7 @@ func (s *Service) UpdateReserva(ctx context.Context, actorUID string, callerRole
 		}
 		produtoSnaps := make(map[string]*firestore.DocumentSnapshot, len(unionPIDs))
 		for _, pid := range unionPIDs {
-			ref := eventoRef.Collection(produtosSub).Doc(pid)
+			ref := eventoRef.Collection(ProdutosSubcollection).Doc(pid)
 			snap, err := tx.Get(ref)
 			if status.Code(err) == codes.NotFound {
 				// R3-W1: classificar existência
@@ -999,18 +1350,28 @@ func (s *Service) UpdateReserva(ctx context.Context, actorUID string, callerRole
 		}
 
 		// --- DECISÕES ---
-		normName := normalizeIdentity(p.Name)
 		if !p.Force {
-			for _, rs := range allReservaSnaps {
-				if rs.Ref.ID == reservaID {
-					continue // excluir a própria reserva da checagem
-				}
-				ex := snapToReserva(rs)
-				if normalizeIdentity(ex.Name) == normName {
-					return &HTTPError{Code: http.StatusConflict, Message: "já existe uma reserva com este nome neste evento"}
-				}
-				if p.Contact != "" && ex.Contact == p.Contact {
-					return &HTTPError{Code: http.StatusConflict, Message: "já existe uma reserva com este contato neste evento"}
+			// 409 soft de pessoa duplicada no evento: só dispara quando o vínculo de
+			// fato MUDA (Q3) — reeditar itens de uma reserva já vinculada não pode
+			// pedir confirmação. P11: passou a ser a única checagem de duplicidade —
+			// a de nome/contato saiu, superada, já que o documento não carrega mais
+			// nome/contato próprios.
+			//
+			// Janela aceita (F6/A8), mesma dos dois pontos de checagem: a
+			// comparação é por pessoaId CRU (newPessoaID já é canônico aqui —
+			// resolveVinculoChain HARD acima —, mas ex.PessoaID de uma reserva
+			// já existente pode ainda ser um tombstone não curado). Aceito e
+			// documentado: o aviso é soft/dispensável por force, e a cura (A4)
+			// fecha a janela com o uso — não pagar leituras extras aqui.
+			if newPessoaID != "" && newPessoaID != old.PessoaID {
+				for _, rs := range allReservaSnaps {
+					if rs.Ref.ID == reservaID {
+						continue // excluir a própria reserva da checagem
+					}
+					ex := snapToReserva(rs)
+					if ex.PessoaID == newPessoaID {
+						return &HTTPError{Code: http.StatusConflict, Message: MsgPessoaDuplicadaNoEvento}
+					}
 				}
 			}
 		}
@@ -1102,10 +1463,11 @@ func (s *Service) UpdateReserva(ctx context.Context, actorUID string, callerRole
 
 		// --- ESCRITAS ---
 		now := time.Now().UTC()
+		identName, identContact := pessoaIdentity(identSnap)
 		reserva := &Reserva{
 			ID:           reservaID,
-			Name:         p.Name,
-			Contact:      p.Contact,
+			Name:         identName,
+			Contact:      identContact,
 			Items:        newItems,
 			ProductItems: productItems,
 			ExtraCharge:  p.ExtraCharge,
@@ -1114,6 +1476,7 @@ func (s *Service) UpdateReserva(ctx context.Context, actorUID string, callerRole
 			CreatedAt:    old.CreatedAt,
 			CreatedBy:    old.CreatedBy,
 			UpdatedAt:    now,
+			PessoaID:     newPessoaID, // mutável via PATCH (P10, revoga D7) — três estados via parseNullableField acima
 		}
 		if err := tx.Set(reservaRef, reservaData(reserva)); err != nil {
 			return err
@@ -1135,9 +1498,20 @@ func (s *Service) UpdateReserva(ctx context.Context, actorUID string, callerRole
 				return err
 			}
 		}
+		detalhe := fmt.Sprintf("reserva editada em evento %s: %s", eventoID, reserva.Name)
+		if pessoaTrocada {
+			switch {
+			case old.PessoaID == "":
+				detalhe += fmt.Sprintf("; vínculo adicionado para pessoa %s", newPessoaID)
+			default:
+				detalhe += fmt.Sprintf("; vínculo trocado de pessoa %s para %s", old.PessoaID, newPessoaID)
+			}
+		}
+		if pessoaCurada {
+			detalhe += pessoas.SufixoCuraVinculo
+		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
-			audit.Data(actorUID, "reserva", reservaID,
-				fmt.Sprintf("reserva editada em evento %s: %s", eventoID, reserva.Name))); err != nil {
+			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID, detalhe)); err != nil {
 			return err
 		}
 		reserva.APagar = aPagar(reserva, ev)
@@ -1179,8 +1553,6 @@ func reservaData(r *Reserva) map[string]interface{} {
 		}
 	}
 	return map[string]interface{}{
-		"name":         r.Name,
-		"contact":      r.Contact,
 		"items":        items,
 		"productItems": productItems,
 		"extraCharge":  r.ExtraCharge,
@@ -1189,5 +1561,6 @@ func reservaData(r *Reserva) map[string]interface{} {
 		"createdAt":    r.CreatedAt,
 		"createdBy":    r.CreatedBy,
 		"updatedAt":    r.UpdatedAt,
+		"pessoaId":     r.PessoaID,
 	}
 }

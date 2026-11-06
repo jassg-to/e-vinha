@@ -6,6 +6,11 @@ declare global {
 		// interface PageData {}
 		// interface Platform {}
 	}
+
+	interface ImportMetaEnv {
+		/** "prod" | "test" | "local"; ausente ou outro valor = "não identificado" (AD-074). */
+		readonly VITE_AMBIENTE?: string;
+	}
 }
 
 export {};

@@ -1,6 +1,6 @@
 # Eval Report: Excluir evento direto da lista (almoço)
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco (subagente sonnet).
 > Feature frontend-only; sem passo de backend → sensores de Go não se aplicam.
 

@@ -1,6 +1,6 @@
 # Eval Report: Preço infantil configurável
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco (sonnet).
 > Data: 2026-06-07.
 

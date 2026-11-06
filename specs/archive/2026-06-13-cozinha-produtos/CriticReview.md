@@ -84,4 +84,4 @@ Achou **1 blocker + 4 warnings + 3 notes**. Todas aplicadas.
 Aprovado. Frontend-only + 1 regra de `firestore.rules`, reusando endpoints prontos (AD-024) e espelhando
 o padrão de listener AD-030/AD-031. Sem rota/service/type novo no backend. As duas rodadas convergiram:
 1 blocker (B1) e 7 warnings, todos verification/precision, nenhum exigindo redesenho. Pronto para
-`sdd-coder`.
+`sdd-codificador`.

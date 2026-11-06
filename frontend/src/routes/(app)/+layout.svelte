@@ -3,25 +3,29 @@
   import { browser } from "$app/environment";
   import { page } from "$app/stores";
   import { authStore, signOut } from "$lib/stores/auth";
-  import { userDocStore, unsubscribeUserDoc } from "$lib/stores/userDoc";
+  import { unsubscribeUserDoc } from "$lib/stores/userDoc";
+  import { unsubscribePessoaDoc } from "$lib/stores/pessoaDoc";
+  import { sessaoStore } from "$lib/stores/sessao";
   import { buildNavSections } from "$lib/nav";
   import AppBar from "$lib/components/AppBar.svelte";
 
   let { children } = $props();
 
-  let sections = $derived(buildNavSections($userDocStore));
+  let sections = $derived(buildNavSections($sessaoStore));
 
-  // Escape hatch para "Carregando perfil…": se o doc do usuário some (ex.: foi
-  // removido do Firestore com o token ainda válido) o onSnapshot reporta
-  // exists()===false e a store fica null — sem AppBar, sem botão de sair, preso.
-  // Não dá pra deslogar automático: no primeiro login o onSnapshot também
-  // dispara null por um instante até o /auth/sync criar o doc. Então revelamos
-  // um "Sair" manual só após alguns segundos de espera.
+  // Escape hatch para "Carregando perfil…": se a cadeia userDoc→pessoaDoc
+  // nunca resolve (ex.: doc removido do Firestore com o token ainda válido)
+  // o estado fica "carregando" pra sempre — sem AppBar, sem botão de sair,
+  // preso. Não dá pra deslogar automático: no primeiro login o estado também
+  // passa por "carregando" por um instante até o /auth/sync criar os docs.
+  // Então revelamos um "Sair" manual só após alguns segundos de espera.
   let showEscape = $state(false);
   $effect(() => {
     if (!browser) return;
     const stuck =
-      !$authStore.loading && !!$authStore.user && $userDocStore === null;
+      !$authStore.loading &&
+      !!$authStore.user &&
+      $sessaoStore.estado === "carregando";
     if (!stuck) {
       showEscape = false;
       return;
@@ -32,6 +36,7 @@
 
   async function handleLogout(): Promise<void> {
     // Sequência canônica (CLAUDE.md): unsubscribe → signOut → goto.
+    unsubscribePessoaDoc();
     unsubscribeUserDoc();
     await signOut();
     await goto("/login");
@@ -41,7 +46,7 @@
     if (!browser) return;
 
     const auth = $authStore;
-    const userDoc = $userDocStore;
+    const sessao = $sessaoStore;
 
     if (auth.loading) return;
 
@@ -51,8 +56,8 @@
       return;
     }
 
-    if (userDoc !== null) {
-      const waiting = Object.keys(userDoc.roles).length === 0;
+    if (sessao.estado === "pronto" || sessao.estado === "sem-pessoa") {
+      const waiting = Object.keys(sessao.roles).length === 0;
 
       if (waiting && $page.url.pathname !== "/espera") {
         goto("/espera");
@@ -60,6 +65,9 @@
         goto("/");
       }
     }
+    // "irrecuperavel" NÃO cai aqui de propósito (D11): não sabemos os papéis,
+    // então mandar para /espera afirmaria "você não tem acesso" — a mentira
+    // que a P6 existe para acabar. A tela abaixo é honesta e tem saída própria.
   });
 </script>
 
@@ -75,7 +83,7 @@
     />
     <p class="splash-label">Carregando…</p>
   </div>
-{:else if $userDocStore === null}
+{:else if $sessaoStore.estado === "carregando"}
   <div class="splash" role="status" aria-label="Carregando perfil">
     <img
       src="/logo-mandala.svg"
@@ -95,6 +103,28 @@
       </div>
     {/if}
   </div>
+{:else if $sessaoStore.estado === "irrecuperavel"}
+  <div
+    class="splash"
+    role="status"
+    aria-label="Não foi possível carregar o perfil"
+  >
+    <img
+      src="/logo-mandala.svg"
+      alt=""
+      class="splash-logo"
+      aria-hidden="true"
+      width="72"
+      height="72"
+    />
+    <p class="splash-label">Não conseguimos carregar seu perfil.</p>
+    <div class="splash-escape">
+      <p class="hint">Tente sair e entrar novamente.</p>
+      <button type="button" class="escape-btn" onclick={handleLogout}
+        >Sair</button
+      >
+    </div>
+  </div>
 {:else}
   <div
     class="app-shell"
@@ -112,7 +142,7 @@
     }
   }
   .splash {
-    min-height: 100dvh;
+    min-height: calc(100dvh - var(--ambiente-faixa-altura, 0px));
     display: flex;
     flex-direction: column;
     align-items: center;

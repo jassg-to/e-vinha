@@ -6,8 +6,13 @@
  * dependem do `aPagar` já derivado via `computeAPagarReserva` (W3 / CriticReview).
  * Estruturalmente idêntica a `Reserva` (que já inclui aPagar: number).
  *
- * RawReserva = Omit<Reserva, "aPagar"> — definido em realtime/reservas.ts.
- * Linha = RawReserva & { aPagar: number } = Reserva (estruturalmente).
+ * RawReserva = Omit<Reserva, "aPagar" | "name" | "contact"> — definido em
+ * realtime/reservas.ts (P11: name/contact saíram do documento Firestore).
+ * Linha, porém, continua = Reserva (estruturalmente): quem monta `linhas` no
+ * Caixa passa por aplicarIdentidade ($lib/identidadeReservas.ts) ANTES de
+ * acrescentar aPagar — então por aqui (caixaTable.ts) toda `Linha` já chega
+ * com name/contact resolvidos. Este arquivo não muda uma linha de código por
+ * causa disso — só esta nota, que estava desatualizada (R1-W7).
  */
 
 import type { Reserva } from "$lib/types";
@@ -26,7 +31,15 @@ export type StatusFiltro = "todos" | "nao-pagos" | "nao-chegaram";
 /**
  * hasDineIn retorna true se a reserva tem ao menos um item dine-in
  * (categoria adulto ou infantil). Pote e takeout-completo são take-out.
- * Usado por filterByStatus "nao-chegaram" (RSV-016/CXA-004).
+ *
+ * Predicado da COZINHA — único consumidor é `naoChegaramPorTipo`
+ * (`cozinhaPreparo.ts`), que mede demanda de panela (BR-ALM-RSV-016 revisada:
+ * reservas 100% take-out continuam contribuindo 0 para o contador "não
+ * chegaram" da cozinha). NÃO usar como gate de check-in no caixa — essa
+ * ligação existiu e foi revertida em 2026-09-04 (erro de planejamento
+ * corrigido a pedido da dona do domínio; `caixa-checkin-takeout`, AD-050):
+ * o caixa passou a exibir controle de check-in em toda reserva, take-out
+ * inclusive. Não re-ligar este predicado a `filterByStatus`.
  */
 export function hasDineIn(r: Pick<Reserva, "items">): boolean {
   return r.items.some(
@@ -38,8 +51,10 @@ export function hasDineIn(r: Pick<Reserva, "items">): boolean {
  * filterByStatus filtra linhas conforme o estado de pagamento/presença.
  * - "todos"       → todas as linhas
  * - "nao-pagos"   → aPagar > 0 (devendo; exclui quitado e doação)
- * - "nao-chegaram"→ checkedInAt == null E tem ao menos um item dine-in
- *                   (exclui reservas só-takeout — RSV-016/CXA-004)
+ * - "nao-chegaram"→ checkedInAt == null (toda reserva sem check-in, dine-in
+ *                   ou take-out — inclui só-takeout desde 2026-09-04,
+ *                   `caixa-checkin-takeout`/AD-050; antes excluía por
+ *                   RSV-016/CXA-004, revertido)
  */
 export function filterByStatus(rows: Linha[], status: StatusFiltro): Linha[] {
   switch (status) {
@@ -48,7 +63,7 @@ export function filterByStatus(rows: Linha[], status: StatusFiltro): Linha[] {
     case "nao-pagos":
       return rows.filter((r) => r.aPagar > 0);
     case "nao-chegaram":
-      return rows.filter((r) => r.checkedInAt === null && hasDineIn(r));
+      return rows.filter((r) => r.checkedInAt === null);
   }
 }
 

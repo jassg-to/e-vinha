@@ -2,8 +2,11 @@
  * folhaTakeout.ts — lógica de derivação pura da folha de preparo de takeout.
  *
  * Sem dependência de Firestore/Svelte — testável isolado em Vitest (sem emulator).
- * Opera sobre o shape de reserva já normalizado; `RawReserva` (realtime/reservas.ts)
- * é estruturalmente compatível com `FolhaReserva`.
+ * Opera sobre o shape de reserva já normalizado; `Reserva` (types.ts) é
+ * estruturalmente compatível com `FolhaReserva` (P11 — a folha passou a
+ * consumir api.listReservas, não mais o documento cru do Firestore via
+ * `RawReserva`; `RawReserva` DEIXOU de satisfazer esta interface, porque
+ * name/contact saíram do documento).
  *
  * Regras: BR-ALM-RSV-004/005 (item é takeout ⇔ categoria ∈ {pote, takeout-completo};
  * (type, categoria) é único por reserva) e BR-ALM-CXA-007..011.
@@ -13,7 +16,7 @@ import type { ReservaItem } from "$lib/types";
 
 export type TipoPrato = ReservaItem["type"]; // "tradicional" | "simples" | "vegana"
 
-/** Shape mínimo que a folha consome de cada reserva. RawReserva satisfaz isto. */
+/** Shape mínimo que a folha consome de cada reserva. Reserva satisfaz isto (P11). */
 export interface FolhaReserva {
   id: string;
   name: string;

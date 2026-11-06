@@ -1,0 +1,25 @@
+{
+  "feature": "almoco-relatorio-financeiro",
+  "status": "complete",
+  "current_step": 11,
+  "total_steps": 11,
+  "completed_steps": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    "9b",
+    10
+  ],
+  "errors": [],
+  "notes": [
+    "Critic round 1 (2026-10-12): 1B/5W/4N aplicados, 0 decisões abertas, veredito Blockers corrigidos, verificar na próxima rodada.",
+    "Critic round 2 (2026-10-12): 0B/2W/2N aplicados (2N pulados), 0 decisões abertas, veredito Aprovado.",
+    "Coder (2026-10-12): 11 passos concluídos. just web (lint+check+build) limpo; Vitest 750 verdes, coverage src/lib 87%; e2e completo 172 verdes (6 novos). Self-reflection: pt-BR ok, sem mutação/audit, sem goto reativo novo, sem divergência do Architect.md. Stack `just all` deixada de pé para teste manual (login adm@in)."
+  ]
+}

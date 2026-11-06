@@ -8,4 +8,6 @@ package-lock.json
 # Artefatos gerados pelo Playwright (gitignorados) — não checar formatação
 test-results/
 playwright-report/
+test-results-prod/
+playwright-report-prod/
 e2e/.auth/

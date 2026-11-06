@@ -16,7 +16,7 @@
   - **Por quê:** razão técnica — constraint, invariante, ou bug específico que ocorre
 - Referência ao incidente quando disponível (data, commit, ou B-NNN em `specs/STATE.md`)
 
-**Enforcement:** O ritual de registrar antes de arquivar uma spec é manual nesta fase (Fase A). Um hook automático que bloqueia archive sem update em `specs/STATE.md` está planejado para Fase B (AD-014).
+**Enforcement:** arquivar uma spec sem atualizar `specs/STATE.md` é bloqueado por hook (AD-014): `spec-archive-gate.mjs` (PreToolUse do Claude Code), `lefthook-prepush-archive-gate.mjs` (pre-push) e o job `Archive gate` do CI. Registrar o anti-pattern continua sendo ritual manual.
 
 **Cross-references:**
 - [CLAUDE.md](../../CLAUDE.md) — convenções gerais + invariantes que sangraram. Convenções por domínio em [.claude/conventions/](../conventions/)

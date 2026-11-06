@@ -2,7 +2,7 @@
 // ancorados no fuso America/Toronto para casar com a lógica do backend.
 
 const TORONTO_TZ = "America/Toronto";
-const EDIT_WINDOW_DAYS = 90;
+export const EDIT_WINDOW_DAYS = 90;
 const ACTIVE_WINDOW_DAYS = 15;
 
 // formatCAD converte centavos para string monetária: 2500 → "$25.00".
@@ -37,6 +37,18 @@ export function todayTorontoISO(): string {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+}
+
+// todayLocalISO devolve a data de hoje (YYYY-MM-DD) no fuso do navegador —
+// aproximação aceitável para o Atendimento Fraterno (a recepção opera
+// fisicamente em Toronto); o backend revalida contra America/Toronto de
+// qualquer forma.
+export function todayLocalISO(): string {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 // editWindowFloorISO devolve a data-piso da janela de edição (hoje-90d, Toronto).
@@ -88,4 +100,23 @@ export function classificarAPagar(cents: number): EstadoPagamento {
 export function formatCapacity(n: number): string {
   if (n % 1 === 0) return String(Math.round(n));
   return n.toFixed(1);
+}
+
+// formatDateTimeBR formata um instante como "dd/MM/yyyy HH:mm" em America/Toronto,
+// 24h. Monta a string a partir de formatToParts com hourCycle "h23": `hour12: false`
+// pode render a meia-noite como "24:05" em alguns motores ICU, e o format() de
+// pt-BR insere ", " entre data e hora.
+export function formatDateTimeBR(d: Date): string {
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: TORONTO_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(d);
+  const get = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}`;
 }

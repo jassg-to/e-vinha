@@ -1,10 +1,58 @@
+# ==========================================================================
+# DADOS PESSOAIS REAIS — nunca versionar. Regra mais importante deste arquivo.
+# Spec: specs/archive/2026-09-05-importacao-dados-reais-2026/Analyst.md §Riscos de privacidade
+#
+# `gitleaks` NÃO cobre isto e não adianta esperar que cubra: ele caça segredo
+# por assinatura (chave, token) em texto. Nome, telefone e endereço não têm
+# assinatura, e .xlsx é um ZIP binário cujas células o scanner nem lê como
+# texto. Uma planilha com 300 pessoas passa pelo pre-commit VERDE. As três
+# camadas abaixo (mais o gate de commit scripts/no-planilhas.mjs) são a
+# proteção que existe hoje.
+# ==========================================================================
+
+# Camada 1 — a pasta de trabalho dos arquivos reais, inteira, sem exceção.
+# Sem regra de negação (`!`) aqui dentro, deliberadamente: uma exceção mal
+# escrita é como um arquivo de dado pessoal escapa. Nada aqui vai pro git.
+/dados-reais/
+
+# Camada 2 — extensão de planilha em QUALQUER caminho do repositório.
+# Cobre o vetor mais provável de todos: o arquivo salvo fora da pasta certa
+# (Downloads → raiz do repo, "só um segundo") e varrido por um `git add -A`.
+# A camada 1 sozinha só protege quem já acertou a pasta.
+# Nenhum arquivo destes está versionado hoje (verificado em 2026-09-04) — se
+# um dia um CSV legítimo precisar entrar, ele vira exceção NOMEADA aqui, com
+# justificativa, nunca por afrouxamento do padrão.
+*.xlsx
+*.xlsm
+*.xls
+*.xlsb
+*.csv
+*.tsv
+*.ods
+*.numbers
+
+# Camada 3 — o apontador das fontes vivas (specs/archive/2026-09-27-importador-fonte-google-sheets).
+# Não é credencial nem dado pessoal: é o LINK das três planilhas reais (Google
+# Sheets substituiu o .xlsx por completo, AD-058). Fica fora do git pela mesma
+# postura de "nada sobre o dado real entra no git", e porque a camada 2
+# (extensões de planilha) não alcança .json. `fontes.json` no lugar certo
+# (dados-reais/) já está coberto pela camada 1 e pelo gate de commit
+# scripts/no-planilhas.mjs — esta linha cobre o vetor "salvei fora da pasta
+# certa por um segundo", o mesmo vetor da camada 2, para uma extensão que ela
+# não alcança.
+fontes.json
+
 # Claude Code — internal tool files (documentation subdirs tracked separately)
 .claude/settings.local.json
 .claude/*.lock
 
 # Just for convenience (easier to reference and use from IDE or Agent)
 /tmp/
+*.temp.*
 .obsidian/
+
+# DO NOT PUBLISH
+*.DNP.*
 
 # Firebase
 .firebase/
@@ -45,6 +93,8 @@ node_modules/
 # Playwright — artefatos de teste (gerados em cada run, nunca commitar)
 frontend/test-results/
 frontend/playwright-report/
+frontend/test-results-prod/
+frontend/playwright-report-prod/
 frontend/e2e/.auth/
 
 # Editor

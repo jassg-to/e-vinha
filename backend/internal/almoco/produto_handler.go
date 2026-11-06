@@ -5,13 +5,14 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	mw "github.com/jassg-to/e-vinha/backend/internal/middleware"
+	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
 )
 
 // GET /api/v1/almoco/eventos/{id}/produtos
 func (h *Handler) listProdutos(w http.ResponseWriter, r *http.Request) {
 	eventoID := chi.URLParam(r, "id")
-	produtos, err := h.svc.ListProdutos(r.Context(), rolesFromCtx(r.Context()), eventoID)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	produtos, err := h.svc.ListProdutos(r.Context(), pr.Roles, eventoID)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -27,8 +28,8 @@ func (h *Handler) createProduto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	eventoID := chi.URLParam(r, "id")
-	actorUID := mw.UIDFromContext(r.Context())
-	prod, err := h.svc.CreateProduto(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, payload)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	prod, err := h.svc.CreateProduto(r.Context(), pr, eventoID, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -45,8 +46,8 @@ func (h *Handler) updateProduto(w http.ResponseWriter, r *http.Request) {
 	}
 	eventoID := chi.URLParam(r, "id")
 	produtoID := chi.URLParam(r, "produtoId")
-	actorUID := mw.UIDFromContext(r.Context())
-	prod, err := h.svc.UpdateProduto(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, produtoID, payload)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	prod, err := h.svc.UpdateProduto(r.Context(), pr, eventoID, produtoID, payload)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -58,8 +59,8 @@ func (h *Handler) updateProduto(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) deleteProduto(w http.ResponseWriter, r *http.Request) {
 	eventoID := chi.URLParam(r, "id")
 	produtoID := chi.URLParam(r, "produtoId")
-	actorUID := mw.UIDFromContext(r.Context())
-	result, err := h.svc.DeleteProduto(r.Context(), actorUID, rolesFromCtx(r.Context()), eventoID, produtoID)
+	pr := pessoas.PrincipalFromContext(r.Context())
+	result, err := h.svc.DeleteProduto(r.Context(), pr, eventoID, produtoID)
 	if err != nil {
 		writeServiceError(w, err)
 		return

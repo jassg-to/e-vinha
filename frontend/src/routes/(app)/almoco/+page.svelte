@@ -44,6 +44,13 @@
       description: "Imprima a lista de reservas para retirada",
       newTab: true,
     },
+    {
+      href: "/almoco/relatorio-financeiro",
+      label: "Relatório financeiro",
+      icon: "receipt_long",
+      description: "Confira os pagamentos de um evento",
+      newTab: true,
+    },
   ];
 </script>
 

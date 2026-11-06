@@ -1,0 +1,11 @@
+{
+  "feature": "af-agendamentos-atendente",
+  "status": "complete",
+  "current_step": 16,
+  "total_steps": 17,
+  "completed_steps": [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, "16b", 16
+  ],
+  "errors": [],
+  "notes": "Fase 1 + Fase 2 + Fase 3 (two-round critic, 2026-07-19) completas. Round 1 (grounded pós-catalogo-pessoas): 2 blockers + 4 warnings. Round 2 (fresh-eyes, opus): 0 blockers + 4 warnings + 3 notes. Todos aplicados; Passo 16b (docs) adicionado — total 17 passos. Audit trail em CriticReview.md. SUSPENSA em 2026-07-19 (B-001) por decisão da dona; precondição (M1 membros-anuais) satisfeita em 2026-07-23. GROUNDING PASS da retomada feito em 2026-08-16: 10 divergências entre a spec congelada e o código pós-P5/P7/P8/P9, aplicadas em Architect.md e tasks.md — log em Architect.md §Reconciliação 2026-08-16. Duas decisões da dona nesse pass: (1) campos renomeados para plannedVolunteerPessoaId/actualVolunteerPessoaId (AD-041 moveu os papéis para pessoas/{id}); (2) nome do voluntário por join vivo, denormalização dropada (precedente da P7). Analyst.md e Delta.md não foram tocados — escopo inalterado. Fase 4 (sdd-codificador) retomada e concluída em 2026-08-16: passos 12-16b executados (Recepção emergencial, testes de componente, seed e2e, smoke af-atendente.test.ts com trava verificada de ponta a ponta, docs). Fechamento: AD-044 em STATE.md resolve B-001; #8b sai do ROADMAP; spec arquivada. Sensores finais: backend atendimento verde sob emulador; vitest 501/501; e2e 94/94 ao vivo."
+}

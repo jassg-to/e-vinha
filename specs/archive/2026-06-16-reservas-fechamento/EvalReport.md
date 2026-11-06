@@ -1,6 +1,6 @@
 # Eval Report: reservas-fechamento
 
-> Fase 5 — Avaliação pós-implementação. Rodado após sdd-coder.
+> Fase 5 — Avaliação pós-implementação. Rodado após sdd-codificador.
 > Avaliador sem acesso ao raciocínio do Coder — contexto fresco.
 > Data: 2026-06-16. Sensores rodados ao vivo (emulador + stack completo `just all`).
 
