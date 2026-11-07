@@ -255,6 +255,10 @@ de ser livre. Confirmar no console que não há "Required reviewers".
 
 ### Passo 11 — Secrets do environment `test` (7)
 
+> Em `test-evinha` a SA de deploy é `deploy@test-evinha` (ver nota do Passo 8): a chave do
+> `DEPLOY_SA_KEY` sai dela, não de `evinha-deploy@`. Ao recriar o secret num repo novo, rodar
+> `gcloud iam service-accounts keys create <arquivo>.json --iam-account=deploy@test-evinha.iam.gserviceaccount.com --project=test-evinha`.
+
 ```bash
 gh secret set DEPLOY_SA_KEY --env test --repo jassg-to/e-vinha < evinha-deploy-test.json
 # As 6 VITE_FIREBASE_* do test-evinha (Project settings → General → SDK config):
