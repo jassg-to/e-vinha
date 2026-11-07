@@ -141,6 +141,10 @@ jobs:
         working-directory: frontend
 
       - name: Run E2E
+        # TZ: os helpers de data dos testes usam getFullYear/getDate (fuso local do Node); o runner
+        # é UTC e o app é Toronto — ver `timezoneId` em frontend/playwright.config.ts.
+        env:
+          TZ: America/Toronto
         run: firebase emulators:exec --project test-evinha 'node scripts/e2e-ci.mjs'
 
       - name: Upload Playwright report

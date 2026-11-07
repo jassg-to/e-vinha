@@ -19,6 +19,10 @@ export default defineConfig({
   reporter: CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: "http://localhost:5173",
+    // O app é usado em Toronto e o backend calcula "hoje" em America/Toronto. O runner do
+    // GitHub roda em UTC: sem fixar o fuso, entre 19h e 24h de Toronto o browser acha que já
+    // é amanhã e os fluxos "de hoje" (lista do dia, passe avulso, renovação) falham.
+    timezoneId: "America/Toronto",
     // `on-first-retry` nunca captura nada com `retries: 0` — em CI grava o trace do teste
     // que falhou, que é a única janela para o que aconteceu dentro do browser do runner.
     trace: CI ? "retain-on-failure" : "on-first-retry",

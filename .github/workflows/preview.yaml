@@ -196,6 +196,9 @@ jobs:
         working-directory: frontend
 
       - name: Run E2E
+        # TZ: ver deploy.yaml (runner é UTC, app é Toronto; `timezoneId` no playwright.config.ts).
+        env:
+          TZ: America/Toronto
         run: firebase emulators:exec --project test-evinha 'node scripts/e2e-ci.mjs'
 
       # Sem retry o trace só existe se o teste falhar (`retain-on-failure`), e o run não é
