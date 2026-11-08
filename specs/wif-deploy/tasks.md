@@ -1,0 +1,50 @@
+# Tasks: Deploy sem chave — Workload Identity Federation
+
+> Saída da Fase 2 — checklist de implementação.
+> Cada passo é atômico: um arquivo, uma mudança ou um conjunto de comandos de um recurso.
+> Dependências e paralelização em Architect.md. Os passos marcados **⏸ dona** são executados ou
+> autorizados pela Liz: push em `test`/`main`, PR e remoção de credencial. O coder para neles e espera.
+> Comandos de GCP e do GitHub alteram estado real: rodar exatamente os do runbook, um recurso por vez,
+> e conferir o resultado antes do próximo.
+
+### Camada: Runbook
+- [ ] Passo 1: criar `.claude/procedures/WORKLOAD_IDENTITY.md` com: pré-condições (as configurações de fork PR do repo continuam `false` enquanto privado; público, o GitHub já nega `id-token` a fork — Architect Riscos 3 e 9), nota de que provedor errado se corrige com `update`, nunca delete + create (soft-delete de 30 dias, Risco 10), nota de que rerun de run anterior ao corte falha na auth e pede run novo (Analyst, edge case de rerun), habilitar APIs, pool `github`, provedor `e-vinha` com o mapeamento e a condição de D1 (test e prod), binding `workloadIdentityUser` por `attribute.environment`, as variáveis de D2, a ordem de corte de D5, remoção do secret, revogação das chaves com verificação (`keys list --managed-by=user` vazio), a nota de fail-closed em rename/transferência. Done: cada comando do Architect está no runbook, em bash e PowerShell.
+
+### Camada: GCP + GitHub — test
+- [ ] Passo 2: habilitar `iam`, `iamcredentials` e `sts` em `test-evinha`. Done: `gcloud services list --enabled` lista as três.
+- [ ] Passo 3: criar o pool `github` e o provedor `e-vinha` em `test-evinha` com a condição de test. Done: `describe` do provedor mostra a condição e o mapeamento exatos de D1, `state: ACTIVE`.
+- [ ] Passo 4: binding `roles/iam.workloadIdentityUser` em `deploy@test-evinha` para `principalSet://…/966421180512/…/attribute.environment/test`. Done: `get-iam-policy` da SA mostra só esse membro nesse papel.
+- [ ] Passo 5: setar `GCP_WIF_PROVIDER` e `GCP_DEPLOY_SA` no environment `test`. Done: `gh api …/environments/test/variables` lista as duas com os valores de D2. `DEPLOY_SA_KEY` **continua** lá.
+
+### Camada: Workflows
+- [ ] Passo 6: `deploy.yaml`, job `deploy`: auth conforme D3 e Hosting via `firebase deploy --only hosting` (D4). Done: nenhuma ocorrência de `DEPLOY_SA_KEY` nem de `action-hosting-deploy` no arquivo.
+- [ ] Passo 7: `preview.yaml`, job `preview`: permissões (D3: `contents: read`, `pull-requests: write`, `id-token: write`), auth (D3) e `hosting:channel:deploy` com a URL (`jq -r '.result[].url'`, falha se vazia ou `null`) no step summary e no comentário do PR via `gh pr comment --edit-last --create-if-none` com `GH_TOKEN: ${{ github.token }}` (D4). Comentário do teto (linha 13) passa a citar o `gh pr comment` no lugar da action. Done: nenhuma ocorrência de `DEPLOY_SA_KEY`, `action-hosting-deploy` nem `checks: write` no arquivo.
+- [ ] Passo 8: `preview.yaml`, job `cleanup`: bloco `permissions` próprio + auth (D3). Done: `grep DEPLOY_SA_KEY .github/` vazio.
+- [ ] Passo 9: validar a sintaxe dos workflows com `actionlint` (via `nix`, com autorização da dona) ou, se ela negar, com `yq` para conferir o YAML. Done: sem erro.
+
+### Camada: Docs
+- [ ] Passo 10: `.claude/conventions/git-workflow.md` §3 (consumidores + nome da SA de test `deploy@`) e §2 (linha "Não usar `action-hosting-deploy@v0` com `expires: 0d`"), conforme Architect.
+- [ ] Passo 11: `.claude/procedures/GITHUB_ENVIRONMENTS.md`, Passos 8/11/12/16/17, a nota da chave de test e as contagens nos títulos dos Passos 11 e 12, conforme Architect.
+- [ ] Passo 11b: `.claude/skills/sdd-critico/SKILL.md`, lente *Deploy / CI*: trocar o exemplo `DEPLOY_SA_KEY` por `GCP_WIF_PROVIDER`/`GCP_DEPLOY_SA`. Done: `grep -rn -E "DEPLOY_SA_KEY|action-hosting-deploy|firebaseServiceAccount|credentials_json" .claude/conventions .claude/procedures .claude/skills .claude/anti-patterns CLAUDE.md docs .github` só retorna o `WORKLOAD_IDENTITY.md` (que cita o secret ao mandar removê-lo).
+- [ ] Passo 12: commit do coder (workflows + runbook + docs) em `develop`.
+
+### Camada: Prova de test
+- [ ] Passo 13 **⏸ dona**: push `develop`→`test`. Done: run do `Test` verde nos três jobs, o passo de auth mostra impersonação de `deploy@test-evinha`, `testinha.jassg.ca` responde 200. Anotar o link do run.
+
+### Camada: GCP + GitHub — prod (só depois do Passo 13)
+- [ ] Passo 14: habilitar `sts` em `evinha-6fc89` (`iam`/`iamcredentials` já ligadas). Done: `services list` lista as três.
+- [ ] Passo 15: pool `github` + provedor `e-vinha` em `evinha-6fc89` com a condição de prod (com `ref == refs/heads/main`). Done: `describe` confere com D1.
+- [ ] Passo 16: binding em `evinha-deploy@evinha-6fc89` para `principalSet://…/463207212434/…/attribute.environment/prod`. Done: `get-iam-policy` confere.
+- [ ] Passo 17: `GCP_WIF_PROVIDER` e `GCP_DEPLOY_SA` no environment `prod`. Done: variáveis listadas; `DEPLOY_SA_KEY` continua lá.
+
+- [ ] Passo 17b: `specs/STATE.md`: AD-078 novo (D1–D6, link do run do Passo 13 como prova de test, prod/preview/cleanup "pendente — Passos 19–20, dona"); a linha **Pendente** do AD-077 passa a "em andamento, ver AD-078"; cabeçalho "Próxima entrada disponível" passa a AD-079. Commit do coder. Done: `grep -n "AD-078" specs/STATE.md` mostra a entrada e a referência no AD-077.
+
+### Camada: Eval → prova de prod
+- [ ] Passo 18: `sdd-avaliador` (Fase 5) sobre os Passos 1–17b. Os Passos 19–23 são da dona, depois do arquivamento (precedente `mise-cicd`/AD-076), e não contam como gap (Architect, *Dependências*).
+- [ ] Passo 19 **⏸ dona**: abrir PR `develop`→`main`. Done: job `Deploy preview channel` verde, URL do canal no resumo do run responde 200.
+- [ ] Passo 20 **⏸ dona**: merge do PR. Done: run do `Prod` verde, `cleanup` verde (canal `pr-N` some de `firebase hosting:channel:list`), app de prod responde 200. Anotar os links.
+
+### Camada: Remoção da credencial longa (só depois dos Passos 13, 19 e 20)
+- [ ] Passo 21 **⏸ dona**: `gh secret delete DEPLOY_SA_KEY --env test` e `--env prod`. Done: os secrets dos dois environments não listam mais `DEPLOY_SA_KEY`.
+- [ ] Passo 22 **⏸ dona**: revogar `d954d9c6…` e `12a1459b…` (`deploy@test-evinha`), `b863f4cd…` e `23651d8d…` (`evinha-deploy@evinha-6fc89`). Done: `keys list --managed-by=user` vazio nas duas SAs.
+- [ ] Passo 23 **⏸ dona** (ou sessão de quick task): `specs/STATE.md`: links dos runs de preview, prod e cleanup no AD-078; linha Pendente do AD-077 resolvida, apontando para o AD-078; entrada em *Quick Tasks Completed*. Atualizar `.claude/memory/abertura-codigo.DNP.md` (o spec já está em `specs/archive/`).
