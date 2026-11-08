@@ -28,6 +28,7 @@
 - [IMPORTACAO_DADOS_REAIS.md](IMPORTACAO_DADOS_REAIS.md) — carga de dados reais (Almoço/Atendimento Fraterno/Membros) para Firestore, **por fonte, com recarga**, nos três destinos (emulador/nuvem/produção)
 - [LOCAL_DEV.md](LOCAL_DEV.md) — setup completo de ambiente de desenvolvimento local (Linux/NixOS primário; seção secundária de Windows nativo/PowerShell 7)
 - [VERIFICACAO_WINDOWS.md](VERIFICACAO_WINDOWS.md) — checklist de regressão, sob demanda, para manter o suporte a Windows nativo (PowerShell 7)
+- [WORKLOAD_IDENTITY.md](WORKLOAD_IDENTITY.md) — deploy do GitHub Actions sem chave de SA (Workload Identity Federation por projeto, remoção do `DEPLOY_SA_KEY`)
 
 **Cross-references:**
 - [.claude/conventions/git-workflow.md](../conventions/git-workflow.md) — deploy/preview workflows

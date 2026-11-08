@@ -7,7 +7,8 @@
 # passam `secrets: inherit` (sem isso o reusable não recebe secrets do caller).
 #
 # Bootstrap (criar projeto, SA única, GitHub Environments, secrets/variables):
-# ver .claude/procedures/GITHUB_ENVIRONMENTS.md.
+# ver .claude/procedures/GITHUB_ENVIRONMENTS.md. Autenticação sem chave (Workload Identity
+# Federation, variáveis GCP_WIF_PROVIDER/GCP_DEPLOY_SA): .claude/procedures/WORKLOAD_IDENTITY.md.
 
 name: Deploy
 
@@ -183,12 +184,17 @@ jobs:
           tools: node npm:firebase-tools
           npm-cache: 'true'
 
-      # Auth único: a mesma chave (DEPLOY_SA_KEY) alimenta o gcloud auth, o
-      # `firebase deploy` (via ADC) e o `firebaseServiceAccount` do hosting.
+      # Auth único, sem chave (AD-078): o token OIDC do job vira credencial efêmera que age como a
+      # SA de deploy do environment. O arquivo de credencial que a action exporta
+      # (GOOGLE_APPLICATION_CREDENTIALS) alimenta gcloud/Docker e os dois `firebase deploy` (ADC).
+      # `token_format: access_token` força a troca do token AQUI: federação quebrada falha neste
+      # passo, antes de qualquer publicação. O token em si não é usado.
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
-          credentials_json: ${{ secrets.DEPLOY_SA_KEY }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          token_format: access_token
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v3
@@ -240,10 +246,7 @@ jobs:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
           VITE_USE_FIREBASE_EMULATOR: 'false'
 
+      # CLI direta em vez da action de Hosting do Firebase: ela exige o JSON de uma chave de SA e
+      # sobrescreve a credencial ambiente (AD-078). `deploy --only hosting` é o canal `live`.
       - name: Deploy frontend to Firebase Hosting
-        uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.DEPLOY_SA_KEY }}
-          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
-          channelId: live
+        run: firebase deploy --only hosting --project ${{ vars.FIREBASE_PROJECT_ID }} --non-interactive

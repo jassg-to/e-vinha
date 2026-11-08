@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 # Token mínimo por padrão (o default do repo também é read). Só o job `preview`
-# escreve no GitHub: o action-hosting-deploy comenta a URL do canal no PR.
+# escreve no GitHub: comenta a URL do canal no PR com `gh pr comment`.
 permissions:
   contents: read
 
@@ -256,10 +256,11 @@ jobs:
     needs: build
     runs-on: ubuntu-26.04
     environment: test
+    # id-token: credencial federada (AD-078). pull-requests: comentário com a URL do canal.
     permissions:
       contents: read
       pull-requests: write
-      checks: write
+      id-token: write
     steps:
       - uses: actions/checkout@v7
 
@@ -273,27 +274,46 @@ jobs:
           name: frontend-build
           path: frontend/build
 
+      # Sem chave: ver o passo equivalente em deploy.yaml (AD-078).
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
-          credentials_json: ${{ secrets.DEPLOY_SA_KEY }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          token_format: access_token
 
       - name: Deploy Firestore rules and indexes
         run: firebase deploy --only firestore:rules,firestore:indexes --project ${{ vars.FIREBASE_PROJECT_ID }}
 
+      # CLI direta em vez da action de Hosting do Firebase (exige chave JSON, AD-078). O aviso de
+      # domínio autorizado do Auth no log é esperado: a SA de deploy não tem papel de Auth (AD-077).
+      # `--edit-last` reaproveita o comentário a cada push no PR em vez de empilhar outro.
       - name: Deploy to Firebase Hosting preview channel
-        uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.DEPLOY_SA_KEY }}
-          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
-          channelId: pr-${{ github.event.number }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          out=$(firebase hosting:channel:deploy "pr-$PR_NUMBER" --expires 7d --project "$PROJECT_ID" --non-interactive --json)
+          url=$(jq -r '.result[].url' <<<"$out" | head -n1)
+          if [ -z "$url" ] || [ "$url" = "null" ]; then
+            echo "URL do canal não encontrada na saída do firebase:"
+            echo "$out"
+            exit 1
+          fi
+          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none \
+            --body "Preview do PR em \`test-evinha\`: $url (expira em 7 dias)"
 
   cleanup:
     name: Remove preview channel
     if: github.event.action == 'closed'
     runs-on: ubuntu-26.04
     environment: test
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
 
@@ -301,10 +321,13 @@ jobs:
         with:
           tools: node npm:firebase-tools
 
+      # Sem chave: ver o passo equivalente em deploy.yaml (AD-078).
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
-          credentials_json: ${{ secrets.DEPLOY_SA_KEY }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          token_format: access_token
 
       - name: Delete Firebase Hosting preview channel
         run: firebase hosting:channel:delete pr-${{ github.event.number }} --project ${{ vars.FIREBASE_PROJECT_ID }} --force
