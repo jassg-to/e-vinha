@@ -8,5 +8,5 @@
   "total_steps": 25,
   "completed_steps": [],
   "errors": [],
-  "notes": "Fase 2 aprovada pela Liz em 2026-11-08. action-hosting-deploy@v0 exige JSON (sem suporte a federação): Hosting passa a usar a firebase CLI. Q1=manter comentário do preview no PR (gh pr comment). Q2=política contra chave de SA não incluída agora (D6 registra a verificação). Próximo: sdd-critico (min 1 round, opus). Critic round 1 (2026-11-08): 1B/5W/6N aplicados, 0 decisões abertas, veredito Blockers corrigidos, verificar na próxima rodada."
+  "notes": "Fase 2 aprovada pela Liz em 2026-11-08. action-hosting-deploy@v0 exige JSON (sem suporte a federação): Hosting passa a usar a firebase CLI. Q1=manter comentário do preview no PR (gh pr comment). Q2=política contra chave de SA não incluída agora (D6 registra a verificação). Próximo: sdd-critico (min 1 round, opus). Critic round 1 (2026-11-08): 1B/5W/6N aplicados, 0 decisões abertas, veredito Blockers corrigidos, verificar na próxima rodada. Critic round 2 (2026-11-08): 0B/2W/5N aplicados (1 N pulada), 0 decisões abertas, veredito Aprovado."
 }

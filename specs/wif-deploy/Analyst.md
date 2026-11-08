@@ -58,7 +58,7 @@ Não muda comportamento de nenhum papel do app: é infraestrutura de CI/CD.
 
 | Cenário | Comportamento esperado |
 |----------|------------------------|
-| PR vindo de fork dispara `preview.yaml` | Sem aprovação de workflow, não roda; aprovado, o fork não consegue credencial `test` (a identidade só aceita este repositório) |
+| PR vindo de fork dispara `preview.yaml` | Sem aprovação de workflow, não roda; aprovado, o fork não consegue credencial `test`. Quem garante isso é o GitHub (run de fork não recebe `id-token: write`), não a condição do provedor: num `pull_request` de fork o claim `repository` é o do repo base (Architect Riscos 3 e 9; corrigido na Fase 3, R2-N1) |
 | Job `preview`/`cleanup` sem `id-token: write` | Falha na autenticação, não publica |
 | `test.yaml` chamando `deploy.yaml` com `id-token` só no job interno | O teto do caller já declara `id-token: write` (hoje igual); mantém |
 | Rerun de um deploy antigo depois do corte | Rerun de run disparado **depois** do commit dos workflows usa a federação. Rerun de run **anterior** ao commit reexecuta o workflow daquele commit (com `credentials_json`) e falha na autenticação, porque o secret não existe mais: nada é publicado. Para republicar, disparar um run novo (corrigido na Fase 3, R1-W2) |
