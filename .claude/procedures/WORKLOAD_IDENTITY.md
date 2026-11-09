@@ -5,7 +5,7 @@
 Troca o secret `DEPLOY_SA_KEY` (chave JSON de longa duração) por **Workload Identity Federation**: o
 job do GitHub Actions apresenta o token OIDC dele ao GCP, o GCP confere de qual repositório e
 environment ele vem e devolve uma credencial efêmera que age como a SA de deploy do projeto. Desenho e
-porquês: `specs/wif-deploy/Architect.md` (D1–D5) e AD-078 em [specs/STATE.md](../../specs/STATE.md).
+porquês: `specs/archive/2026-11-08-wif-deploy/Architect.md` (D1–D5) e AD-078 em [specs/STATE.md](../../specs/STATE.md).
 
 Um pool e um provedor **por projeto**. A confiança fica restrita ao repositório (nome **e** IDs), ao
 environment e, em prod, à branch `main`:
