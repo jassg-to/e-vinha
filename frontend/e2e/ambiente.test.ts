@@ -221,6 +221,10 @@ test.describe("telas internas", () => {
         // `getComputedStyle(null)` no passe prod do CI (run 38204933358).
         // `.user-meta` ("Cadastrado em …") só existe com userDoc carregado.
         await expect(page.locator("main .page .user-meta")).toBeVisible();
+        // Material Symbols é `font-display: swap`: antes da fonte chegar o ícone
+        // é o nome em texto, e `hourglass_empty` no tamanho do ícone dá 424px num
+        // viewport de 390 (run 42553295393, passe prod).
+        await page.evaluate(() => document.fonts.ready);
         const m = await page.evaluate(() => {
           const main = document.querySelector("main")!;
           const cs = getComputedStyle(main);
