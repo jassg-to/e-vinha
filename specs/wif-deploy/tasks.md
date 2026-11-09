@@ -29,15 +29,16 @@
 - [x] Passo 12: commit do coder (workflows + runbook + docs) em `develop`.
 
 ### Camada: Prova de test
-- [ ] Passo 13 **⏸ dona**: push `develop`→`test`. Done: run do `Test` verde nos três jobs, o passo de auth mostra impersonação de `deploy@test-evinha`, `testinha.jassg.ca` responde 200. Anotar o link do run.
+- [x] Passo 13 **⏸ dona**: push `develop`→`test`. Done: run do `Test` verde nos três jobs, o passo de auth mostra impersonação de `deploy@test-evinha`, `testinha.jassg.ca` responde 200. Anotar o link do run.
+  - *Prova: https://github.com/jassg-to/e-vinha/actions/runs/42556281009 (`c78aea1`, 2026-11-08), auth com `workload_identity_provider` + `service_account: deploy@…`, Docker/rules/Cloud Run/Hosting verdes, `testinha.jassg.ca` 200. O run 42553295393 (`2b835e1`) não chegou ao Deploy: dois E2E dependentes de timing, corrigidos em `c78aea1` (quick task no STATE.md).*
 
 ### Camada: GCP + GitHub — prod (só depois do Passo 13)
-- [ ] Passo 14: habilitar `sts` em `evinha-6fc89` (`iam`/`iamcredentials` já ligadas). Done: `services list` lista as três.
-- [ ] Passo 15: pool `github` + provedor `e-vinha` em `evinha-6fc89` com a condição de prod (com `ref == refs/heads/main`). Done: `describe` confere com D1.
-- [ ] Passo 16: binding em `evinha-deploy@evinha-6fc89` para `principalSet://…/463207212434/…/attribute.environment/prod`. Done: `get-iam-policy` confere.
-- [ ] Passo 17: `GCP_WIF_PROVIDER` e `GCP_DEPLOY_SA` no environment `prod`. Done: variáveis listadas; `DEPLOY_SA_KEY` continua lá.
+- [x] Passo 14: habilitar `sts` em `evinha-6fc89` (`iam`/`iamcredentials` já ligadas). Done: `services list` lista as três.
+- [x] Passo 15: pool `github` + provedor `e-vinha` em `evinha-6fc89` com a condição de prod (com `ref == refs/heads/main`). Done: `describe` confere com D1.
+- [x] Passo 16: binding em `evinha-deploy@evinha-6fc89` para `principalSet://…/463207212434/…/attribute.environment/prod`. Done: `get-iam-policy` confere.
+- [x] Passo 17: `GCP_WIF_PROVIDER` e `GCP_DEPLOY_SA` no environment `prod`. Done: variáveis listadas; `DEPLOY_SA_KEY` continua lá.
 
-- [ ] Passo 17b: `specs/STATE.md`: AD-078 novo (D1–D6, link do run do Passo 13 como prova de test, prod/preview/cleanup "pendente — Passos 19–20, dona"); a linha **Pendente** do AD-077 passa a "em andamento, ver AD-078"; cabeçalho "Próxima entrada disponível" passa a AD-079. Commit do coder. Done: `grep -n "AD-078" specs/STATE.md` mostra a entrada e a referência no AD-077.
+- [x] Passo 17b: `specs/STATE.md`: AD-078 novo (D1–D6, link do run do Passo 13 como prova de test, prod/preview/cleanup "pendente — Passos 19–20, dona"); a linha **Pendente** do AD-077 passa a "em andamento, ver AD-078"; cabeçalho "Próxima entrada disponível" passa a AD-079. Commit do coder. Done: `grep -n "AD-078" specs/STATE.md` mostra a entrada e a referência no AD-077.
 
 ### Camada: Eval → prova de prod
 - [ ] Passo 18: `sdd-avaliador` (Fase 5) sobre os Passos 1–17b. Os Passos 19–23 são da dona, depois do arquivamento (precedente `mise-cicd`/AD-076), e não contam como gap (Architect, *Dependências*).

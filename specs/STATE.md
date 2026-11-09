@@ -5,7 +5,7 @@
 > Quando uma decisão é revisitada, NÃO renumera: adiciona um novo AD-NNN com `(supersedes AD-XXX)` e marca o antigo com `Superseded by AD-NNN em YYYY-MM-DD`.
 > `CLAUDE.md` é canônico para stack, índice, invariantes que sangraram e convenções gerais; `conventions/X.md` é canônica para o domínio X; este ledger registra decisões com data e contexto. Inversão registrada em AD-020 (2026-05-25).
 > Phase B do harness (AD-018) adicionou hooks Node .mjs que bloqueiam arquivamento de spec sem atualização aqui. O ritual agora é enforçado automaticamente. Phase C do harness (AD-019) adicionou enforcement local (lefthook) + CI gates em PR + branch protection assimétrica.
-> Próxima entrada disponível: AD-077, B-002, L-018.
+> Próxima entrada disponível: AD-079, B-002, L-018.
 
 ---
 
@@ -1095,7 +1095,15 @@ testes `cliente_test.go`, `fontes_test.go`, `almoco_test.go`, `executor_almoco_t
 **Razão:** Auditoria pré-abertura do código (AGPL) achou o Cloud Run rodando como a SA default do Compute, com `roles/editor` no projeto (RCE no backend = controle do projeto), e a SA de deploy com `firebase.admin` (dados do Firestore e do Auth), `iam.serviceAccountTokenCreator` e `iam.serviceAccountUser` em nível de projeto (a chave do GitHub assumia qualquer SA, inclusive a do Admin SDK). O `tokenCreator` veio sem justificativa registrada da antiga `evinha-hosting@` (2026-05-23). Decisões: (1) runtime `evinha-api@<project>` só com `roles/datastore.user` — `VerifyIDToken` usa chaves públicas e o log de stdout do Cloud Run não depende da SA; (2) deploy com `run.admin` (o `--allow-unauthenticated` reescreve a IAM policy do serviço), `artifactregistry.writer`, `firebasehosting.admin`, `firebaserules.admin`, `datastore.indexAdmin`, `serviceusage.serviceUsageConsumer`, e `serviceAccountUser` só no recurso `evinha-api@`; (3) `roles/editor` removido da SA default do Compute (nada mais roda com ela); (4) `deploy.yaml` passa `--service-account` explícito em vez de depender do valor retido pelo serviço.
 **Prova:** `test-evinha` primeiro — re-execução do job Deploy do run 38297669238 (commit `3c474c7`) verde em todos os passos com os papéis novos; `gcloud run deploy` reteve a SA. Backup das policies anteriores tirado antes da mudança.
 **Onde:** `.github/workflows/deploy.yaml`; `.claude/procedures/GITHUB_ENVIRONMENTS.md` Passo 8; `.claude/conventions/git-workflow.md` §3
-**Pendente:** substituir a chave JSON `DEPLOY_SA_KEY` por Workload Identity Federation.
+**Pendente:** substituir a chave JSON `DEPLOY_SA_KEY` por Workload Identity Federation — em andamento, ver AD-078.
+
+### AD-078: Deploy sem chave de SA — Workload Identity Federation e Hosting pela CLI (`wif-deploy`)
+
+**Data:** 2026-11-08
+**Razão:** A chave JSON `DEPLOY_SA_KEY` era credencial de longa duração da SA de deploy guardada no GitHub, e o código vai ser aberto (AGPL). Decisões: (1) um pool `github` e um provedor OIDC `e-vinha` por projeto, condição exigindo `repository`, `repository_id` e `repository_owner_id` deste repo e o environment do próprio projeto (`test` em `test-evinha`; `prod` em `evinha-6fc89`, e prod também `ref == refs/heads/main`); o job age como a SA de deploy por `roles/iam.workloadIdentityUser` no principalSet `attribute.environment/<env>`, então os papéis da AD-077 não mudam. (2) Identificadores em variáveis do environment (`GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`), nunca literais. (3) `google-github-actions/auth@v3` com `token_format: access_token` nos três jobs (`deploy`, `preview`, `cleanup`), com `id-token: write` por job; federação quebrada falha no passo de auth, e nunca há fallback para chave. (4) `FirebaseExtended/action-hosting-deploy` exige chave JSON e sobrescreve a credencial ambiente: Hosting passa a `firebase deploy --only hosting` e `hosting:channel:deploy --expires 7d`, com o comentário da URL no PR por `gh pr comment --edit-last --create-if-none`. (5) Corte por etapas, reversível até apagar o secret: test, prova, prod, prova de preview/prod/cleanup, só então remoção do secret e das chaves. (6) Política de org contra criação de chave de SA verificada (`enforce: false`) e adiada (dona, 2026-11-08).
+**Prova:** test — run 42556281009 (`c78aea1`), três jobs verdes, auth pelo provedor federado como `deploy@test-evinha`, `testinha.jassg.ca` 200. Prod, preview e cleanup: pendente — Passos 19–20 do `tasks.md`, dona.
+**Onde:** `.github/workflows/{deploy,preview}.yaml`; `.claude/procedures/WORKLOAD_IDENTITY.md` (novo); `.claude/procedures/GITHUB_ENVIRONMENTS.md` Passos 8, 11, 12, 16, 17; `.claude/conventions/git-workflow.md` §2–§3; spec `specs/wif-deploy/Architect.md` D1–D6
+**Pendente:** apagar `DEPLOY_SA_KEY` dos environments e revogar as chaves user-managed das duas SAs de deploy (Passos 21–22, dona), depois das quatro provas.
 
 ---
 
