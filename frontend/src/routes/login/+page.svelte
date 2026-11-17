@@ -7,6 +7,7 @@
   import { snackbarStore } from "$lib/stores/snackbar";
   import ThemeToggle from "$lib/components/ThemeToggle.svelte";
   import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
+  import { URL_CODIGO_FONTE } from "$lib/codigoFonte";
 
   let loading = $state(false);
 
@@ -75,7 +76,15 @@
     </div>
 
     <!-- rodapé do painel -->
-    <p class="dark-footer">JASSG · Uso interno</p>
+    <p class="dark-footer">
+      JASSG · Uso interno ·
+      <a
+        class="codigo-fonte"
+        href={URL_CODIGO_FONTE}
+        target="_blank"
+        rel="noopener noreferrer">Código-fonte</a
+      >
+    </p>
   </div>
 
   <!-- ── Painel claro: CTA ── -->
@@ -247,6 +256,17 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     position: relative;
+  }
+
+  /* Link do código-fonte (AGPL §13): mais claro que o rodapé, para ser achável. */
+  .codigo-fonte {
+    color: color-mix(in srgb, white 80%, transparent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .codigo-fonte:hover,
+  .codigo-fonte:focus-visible {
+    color: white;
   }
 
   /* ════════════════════════════════

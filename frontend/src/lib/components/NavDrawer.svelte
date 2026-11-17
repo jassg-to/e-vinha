@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import type { NavSection, NavItem } from "$lib/nav";
+  import { URL_CODIGO_FONTE } from "$lib/codigoFonte";
 
   type Props = {
     open: boolean;
@@ -90,6 +91,17 @@
       </ul>
     {/each}
   </nav>
+
+  <!-- AGPL §13: acesso ao código-fonte para quem usa o sistema pela rede -->
+  <a
+    class="nav-item codigo-fonte"
+    href={URL_CODIGO_FONTE}
+    target="_blank"
+    rel="noopener noreferrer"
+  >
+    <span class="material-symbols-outlined" aria-hidden="true">code</span>
+    <span class="label">Código-fonte</span>
+  </a>
 </aside>
 
 <style>
@@ -253,5 +265,14 @@
 
   .children {
     margin-left: 1rem;
+  }
+
+  /* Rodapé do menu: fica no fim da coluna, separado da navegação. */
+  .codigo-fonte {
+    flex-shrink: 0;
+    margin-bottom: 0.5rem;
+    border-top: 1px solid var(--m3c-outline-variant);
+    border-radius: 0;
+    text-decoration: none;
   }
 </style>
