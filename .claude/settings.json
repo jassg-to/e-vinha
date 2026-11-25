@@ -65,11 +65,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node .claude/hooks/spec-archive-gate.mjs"
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/spec-archive-gate.mjs"
           },
           {
             "type": "command",
-            "command": "node .claude/hooks/emulator-guard.mjs"
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/emulator-guard.mjs"
           }
         ]
       },
@@ -78,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node .claude/hooks/spec-archive-gate.mjs"
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/spec-archive-gate.mjs"
           }
         ]
       }
