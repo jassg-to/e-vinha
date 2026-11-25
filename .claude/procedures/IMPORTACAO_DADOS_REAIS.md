@@ -351,7 +351,20 @@ para `test-evinha` é mesmo necessário antes de digitar a frase.
   `env -u` / `Remove-Item Env:FIRESTORE_EMULATOR_HOST` no PowerShell / novo shell) — se estiver setada, a Barreira 1 recusa.
 - Export do Firestore de produção feito, com a URI em mãos (para `--backup`).
   A ferramenta **registra** a URI no doc de `importacoes` mas **não a
-  verifica** — o backup em si é responsabilidade de quem o roda.
+  verifica** — o backup em si é responsabilidade de quem o roda. Bucket
+  dedicado: `gs://evinha-6fc89-backups` (`northamerica-northeast2`, sem
+  acesso público, criado em 2026-11-25):
+  `gcloud firestore export gs://evinha-6fc89-backups/pre-recarga-<fonte>-<data> --project evinha-6fc89`
+  — conferir `SUCCESSFUL` em `gcloud firestore operations describe <op>` antes de seguir.
+- **`--conferido` é resolvido contra `--raiz`** (`resolverContraRaizCLI`,
+  `cmd/importar/main.go`), não contra o diretório atual: com `--raiz ..`,
+  o caminho é `dados-reais/relatorios/...` (sem `../`), ou absoluto.
+- Credencial de produção: o ADC de usuário
+  (`~/.config/gcloud/application_default_credentials.json`, tipo
+  `authorized_user`, depois de `gcloud auth application-default login`)
+  é aceito por `EVINHA_CREDENCIAL_PRODUCAO` — usado na recarga do Almoço de
+  2026-11-25, sem criar chave de service account (as de deploy foram
+  revogadas com o WIF).
 
 ### 7.3 · Passo 1 — conferência
 
@@ -406,8 +419,8 @@ env -u FIRESTORE_EMULATOR_HOST -u FIREBASE_AUTH_EMULATOR_HOST \
 EVINHA_CREDENCIAL_PRODUCAO=/caminho/para/credencial.json \
 EVINHA_CREDENCIAL_GOOGLE_SHEETS=/caminho/para/credencial-leitura.json \
   go run ./cmd/importar --raiz .. --fonte membros --producao \
-  --conferido ../dados-reais/relatorios/conferencia-membros-<ts>.json \
-  --backup gs://<bucket>/<export> \
+  --conferido dados-reais/relatorios/conferencia-membros-<ts>.json \
+  --backup gs://evinha-6fc89-backups/<export> \
   [--guarda-de-data BR-XXX-NNN=suspender ...] \
   [--assumir-trava <execucaoId>]
 ```
@@ -420,8 +433,8 @@ $env:EVINHA_CREDENCIAL_PRODUCAO = 'C:\caminho\para\credencial.json'
 $env:EVINHA_CREDENCIAL_GOOGLE_SHEETS = 'C:\caminho\para\credencial-leitura.json'
 cd backend
 go run ./cmd/importar --raiz .. --fonte membros --producao `
-  --conferido ../dados-reais/relatorios/conferencia-membros-<ts>.json `
-  --backup gs://<bucket>/<export> `
+  --conferido dados-reais/relatorios/conferencia-membros-<ts>.json `
+  --backup gs://evinha-6fc89-backups/<export> `
   [--guarda-de-data BR-XXX-NNN=suspender ...] `
   [--assumir-trava <execucaoId>]
 exit
