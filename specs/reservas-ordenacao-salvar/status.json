@@ -1,9 +1,9 @@
 {
   "feature": "reservas-ordenacao-salvar",
-  "status": "fase-1-aguardando-revisao",
+  "status": "fase-1-aprovada",
   "phase": 1,
   "scope": "Medium",
   "branch": "corkboard/reservas-ordenacao-salvar",
   "errors": [],
-  "notes": "Fase 1 (sdd-analista) escrita em 2026-11-26 a pedido da Liz. updatedAt já existe na reserva e é atualizado por toda escrita (edição, pagamento, check-in, divisão, mesclagem): nenhum campo novo é necessário se a Q2 ficar na opção (a). Pendentes da Liz: Q1–Q6 do Analyst.md. Próximo: sdd-arquiteto (opus) depois das respostas; se Q2=(b), reclassificar para Large."
+  "notes": "Fase 1 aprovada pela Liz em 2026-11-26: Q1=(b) corrigida (padrão Última atualização desc, lembrada no aparelho), Q2=(a), Q3=(b), Q4=(b), Q5=(a), Q6=(a). updatedAt existente basta — sem backend. Próximo: sdd-arquiteto (opus)."
 }
