@@ -257,7 +257,10 @@ test.describe("almoço — troca de vínculo na reserva", () => {
     await expect(
       page.locator(".identidade-nome", { hasText: nomePessoaTrocada }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Salvar" }).click();
+    await page
+      .locator("form")
+      .getByRole("button", { name: "Salvar", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/reservas\/?$/);
 
     // ── Voltar à listagem: card AGORA mostra o nome da Pessoa trocada ──

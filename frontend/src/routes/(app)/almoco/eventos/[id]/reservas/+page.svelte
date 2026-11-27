@@ -28,10 +28,21 @@
   import PaymentForm from "$lib/components/PaymentForm.svelte";
   import PaymentList from "$lib/components/PaymentList.svelte";
   import VagasRestantes from "$lib/components/VagasRestantes.svelte";
+  import {
+    ORDEM_PADRAO,
+    lerOrdemSalva,
+    ordenarReservas,
+    salvarOrdem,
+    type OrdemReservas,
+  } from "$lib/reservasOrdenacao";
 
   const eventoId = $page.params.id ?? "";
 
+  // A lista exibida é o próprio array, ordenado só em pontos de carga (carga
+  // inicial, ressincronização após 409, troca de ordem) — nunca por $derived:
+  // pagar/editar na lista não pode fazer a reserva pular de lugar (Q4).
   let reservas = $state<Reserva[]>([]);
+  let ordem = $state<OrdemReservas>(ORDEM_PADRAO);
   let loading = $state(true);
   let eventoAtual = $state<Evento | null>(null);
   let eventoAtivo = $state<Evento | null>(null);
@@ -65,6 +76,7 @@
   let emAndamento = $state<Set<string>>(new Set());
 
   onMount(async () => {
+    ordem = lerOrdemSalva();
     try {
       // listReservas com catch local: para um evento inexistente ela dá 404, e
       // isso não pode derrubar a tela (vira "não encontrado", sem snackbar).
@@ -89,7 +101,7 @@
           severity: "error",
         });
       }
-      reservas = reservasData;
+      reservas = ordenarReservas(reservasData, ordem);
 
       const ativo =
         lista
@@ -123,6 +135,12 @@
     return true;
   }
 
+  function escolherOrdem(o: OrdemReservas): void {
+    salvarOrdem(o);
+    ordem = o;
+    reservas = ordenarReservas(reservas, o);
+  }
+
   function replaceReserva(updated: Reserva): void {
     reservas = reservas.map((r) => (r.id === updated.id ? updated : r));
   }
@@ -130,7 +148,7 @@
   // Ressincroniza a lista após 409 (concorrência) — página não-realtime.
   async function listReservas(): Promise<void> {
     try {
-      reservas = await api.listReservas(eventoId);
+      reservas = ordenarReservas(await api.listReservas(eventoId), ordem);
     } catch (e: unknown) {
       snackbarStore.show({ text: (e as Error).message, severity: "error" });
     }
@@ -301,6 +319,27 @@
       description="Ainda não há reservas para este evento."
     />
   {:else}
+    <div class="ordem" role="group" aria-label="Ordenar reservas">
+      <span class="ordem-rotulo">Ordenar:</span>
+      <button
+        type="button"
+        class="ordem-btn"
+        class:ordem-btn--ativo={ordem === "atualizacao"}
+        aria-pressed={ordem === "atualizacao"}
+        onclick={() => escolherOrdem("atualizacao")}
+      >
+        Última atualização
+      </button>
+      <button
+        type="button"
+        class="ordem-btn"
+        class:ordem-btn--ativo={ordem === "nome"}
+        aria-pressed={ordem === "nome"}
+        onclick={() => escolherOrdem("nome")}
+      >
+        Nome (A–Z)
+      </button>
+    </div>
     <ul class="lista">
       {#each reservas as r (r.id)}
         <li class="item">
@@ -313,7 +352,10 @@
               onclick={() =>
                 goto(`/almoco/eventos/${eventoId}/reservas/${r.id}`)}
             >
-              <ReservaCard reserva={r} />
+              <ReservaCard
+                reserva={r}
+                mostrarAtualizacao={ordem === "atualizacao"}
+              />
             </button>
 
             <!-- Ações inline (irmãs do botão de navegação, fora dele) -->
@@ -460,6 +502,36 @@
     font: var(--m3-body-medium);
     color: var(--m3c-on-secondary-container);
     text-decoration: underline;
+  }
+  .ordem {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .ordem-rotulo {
+    font: var(--m3-body-small);
+    color: var(--m3c-on-surface-variant);
+  }
+  .ordem-btn {
+    min-height: 44px;
+    padding: 0.35rem 0.85rem;
+    border: 1px solid var(--m3c-outline);
+    border-radius: 2rem;
+    background: transparent;
+    color: var(--m3c-on-surface-variant);
+    font: var(--m3-body-small);
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+  .ordem-btn:hover {
+    background: var(--m3c-surface-variant);
+  }
+  .ordem-btn--ativo {
+    background: var(--m3c-secondary-container);
+    color: var(--m3c-on-secondary-container);
+    border-color: var(--m3c-secondary-container);
+    font-weight: 600;
   }
   .lista {
     list-style: none;

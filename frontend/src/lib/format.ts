@@ -120,3 +120,20 @@ export function formatDateTimeBR(d: Date): string {
     parts.find((p) => p.type === type)?.value ?? "";
   return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}`;
 }
+
+// formatDiaMesHoraBR formata um instante como "dd/MM HH:mm" (sem ano) em
+// America/Toronto, 24h. Mesmo formatToParts/h23 de formatDateTimeBR (evita
+// "24:05" na meia-noite). Usado no carimbo "Atualizada" da lista de reservas.
+export function formatDiaMesHoraBR(d: Date): string {
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: TORONTO_TZ,
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(d);
+  const get = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("day")}/${get("month")} ${get("hour")}:${get("minute")}`;
+}

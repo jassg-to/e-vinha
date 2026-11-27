@@ -17,6 +17,7 @@
 | `AuditFilter` | ✅ Feito | Verde | admin/auditoria |
 | `WalkinControl` | ✅ Feito | Verde | almoco/cozinha |
 | `DatePicker` | ✅ Feito | Verde | atendimento |
+| `ConfirmarDescarteDialog` | ✅ Feito | Verde | almoco/eventos/[id]/reservas/[reservaId] |
 
 ## Padrões estabelecidos
 

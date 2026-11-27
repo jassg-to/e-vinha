@@ -11,6 +11,7 @@ import {
   formatCapacity,
   classificarAPagar,
   formatDateTimeBR,
+  formatDiaMesHoraBR,
 } from "$lib/format";
 
 describe("formatCAD", () => {
@@ -158,6 +159,25 @@ describe("formatDateTimeBR", () => {
   it("respeita horário de inverno (EST, UTC-5)", () => {
     expect(formatDateTimeBR(new Date("2026-12-15T05:07:00Z"))).toBe(
       "15/12/2026 00:07",
+    );
+  });
+});
+
+describe("formatDiaMesHoraBR", () => {
+  it("converte para Toronto (dia anterior) em dd/MM HH:mm", () => {
+    expect(formatDiaMesHoraBR(new Date("2026-11-27T03:30:00Z"))).toBe(
+      "26/11 22:30",
+    );
+  });
+  it("meia-noite de Toronto sai 00:mm, nunca 24:mm", () => {
+    // 2026-11-27T05:05Z = 00:05 EST (UTC−5)
+    expect(formatDiaMesHoraBR(new Date("2026-11-27T05:05:00Z"))).toBe(
+      "27/11 00:05",
+    );
+  });
+  it("horário de verão (EDT, UTC−4)", () => {
+    expect(formatDiaMesHoraBR(new Date("2026-07-15T16:00:00Z"))).toBe(
+      "15/07 12:00",
     );
   });
 });
