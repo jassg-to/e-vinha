@@ -2,6 +2,57 @@
 
 > Fase 3 — Stress-test do plano, em rodadas. Rodada mais recente primeiro.
 
+## Round 2 — 2026-11-26
+
+**Resumo:** Esta é a primeira rodada em contexto fresco. A correção R1-B1 confere com o código. `(app)/almoco/+layout.svelte` faz `goto("/")` com `estado === "pronto" && !roles.almoco`, `(app)/+layout.svelte` manda para `/login?redirect=…` e `/espera`, e o `Sessao` de `stores/sessao.ts` tem `estado`/`roles` com os valores que `saidaSemPerguntar` usa. O critério de sessão cobre todos esses casos. Também conferi o que poderia sujar o rascunho sozinho logo depois da carga, e nada suja. O `$effect` de `extraChargeStr` no `ReservaItemsEditor` regrava o mesmo valor em centavos inteiros. O `VinculoPessoaControl` só escreve `pessoaId` a partir do picker, nunca na resolução nem na mesclagem. Então a Q6 ("Salvar sem mudança não grava") e o "Descartar" limpo funcionam como D6 assume. `ReservaCard` exibe `r.name` (via `deriveReservaCardData`), o mesmo campo que o comparador de nome usa. O `{#key $page.params.id}` em `reservas/+layout.svelte` remonta a lista na troca de evento, então o `onMount` relê a ordem salva. O `Dialog` do m3-svelte 5.15.5 repassa `...extra` (logo, `onclose`) e o `role="alertdialog"`. Só `vinculo-editavel.test.ts:260` clica "Salvar" na edição de reserva; os outros "Salvar" do e2e são de outras telas. Nenhum e2e existente depende da ordem de criação da lista: todos localizam por nome.
+
+Os achados são de robustez. O header perdia a saída quando a carga falhava. O cenário 6 assertava um snackbar transitório. E faltava cobertura e2e do caminho "Descartar" limpo e do pé.
+
+Lentes sem achado: **Integridade de dados**, **Segurança**, **Deploy/CI**, **Escopo**, **Paralelização** e **Contradição com decisões**. Não há AD/B ativo contra o plano. O único `localStorage` em `src/lib` é o `theme.ts`, e o prefixo `evinha:` bate.
+
+### Herdado da Round 1
+| Item | Resposta do user | Onde corrigido |
+|------|------------------|----------------|
+| R1-D1 (logout/401/perda de acesso sem perguntar) | Sem resposta ainda. O plano já segue a recomendação (a) | Continua aberta, não bloqueante (Decisões abaixo) |
+| R1-D2 (`Pessoa` criada no picker fica no catálogo) | Sem resposta ainda. O plano já segue a recomendação (a) | Continua aberta, não bloqueante (Decisões abaixo) |
+| R1-B1 e R1-W1..W5 | n/a: correções aplicadas, conferidas nesta rodada contra o código | Sem mudança |
+
+### Blockers (aplicados)
+Nenhum.
+
+### Warnings
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R2-W1 | Correção (UX/regressão) | D5 renderizava os dois botões do header só com `loaded && reserva`, e a seta some. Se a carga cai no `catch` genérico do `onMount` (rede, 500), a tela fica vazia e o header fica sem nenhuma saída. Hoje a seta sempre existe. | Architect.md D5 ("Descartar" do header sempre renderizado; com `seed === null` sai sem diálogo); tasks.md Passo 9 |
+| R2-W2 | Testes (e2e) | O cenário 6 assertava o snackbar "Reserva atualizada.", e testing.md §7 registra falha de CI por `expect` de 5s contra o auto-close de 5s. | Architect.md §Smoke cenário 6 (assertar a ordem persistida); tasks.md Passo 11 |
+| R2-W3 | Testes (e2e) | Faltavam três coberturas. Nenhum cenário provava "Descartar" sem mudança, que sai sem diálogo. Nenhum usava os botões do pé, que pela Q3 devem ser idênticos aos do topo. E não havia escopo de locator: com "Salvar"/"Descartar" duplicados, o `getByRole` global viola o strict mode do Playwright (o mesmo problema que o Passo 10 corrige no teste antigo). | Architect.md §Smoke (cenário 5 começa com "Descartar" do pé limpo; bullet de locators `header.page-header` / `form` + `exact: true`); tasks.md Passo 11 |
+
+### Notes
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R2-N1 | Testes (e2e) | O cenário 6 só passa se o `updatedAt` gravado pelo PATCH for mais novo que o de Carla no seed. Um seed com instantes no futuro inverteria o resultado. | Architect.md §Smoke (seed no passado); tasks.md Passo 11 |
+| R2-N2 | Correção | Com o `onclose` de R1-W1, "Continuar editando" dispara `oncontinuar` duas vezes: no clique e no `close` que vem depois de `open = false`. É inofensivo hoje, mas um efeito colateral futuro nele duplicaria. | Architect.md D8 (`oncontinuar` idempotente, documentado) |
+| R2-N3 | Correção (navegador) | O `updatedAt` vem com 6–9 casas de fração. O Vitest (Node/V8) prova o parse; o WebKit do iPhone não é testado (o Playwright roda só Chromium). Se falhar, a ordem degrada e o carimbo some, sem perda de dado. | tasks.md Passo 2 (c) com 6 e 9 casas; Architect.md R10 (risco residual) |
+| R2-N4 | Verificação contra o codebase | Conferi símbolos e paths desta rodada: `Sessao`/`SessaoEstado` (`stores/sessao.ts:21,27`), o guard `goto("/")` (`almoco/+layout.svelte`), `{#key}` em `reservas/+layout.svelte`, `PageHeader` (`back-placeholder`, slot `children` com `flex-wrap`), `deriveReservaCardData` (`nome: r.name`), `test:coverage` em `package.json`, as receitas `e2e`/`test-web`/`all` do justfile, a linha 221 de `frontend-svelte.md` §8 (`ReservaCard` / `reserva`) e a linha 15 de `docs/ux/component-inventory.md`. | Nada a corrigir |
+
+### Decisões (para o user)
+| ID | Severidade | Finding | Opções | Recomendação |
+|----|------------|---------|--------|--------------|
+| R1-D1 (herdada) | 🟢 | Logout, sessão expirada, 401 e perda de acesso descartam o rascunho sem perguntar | (a) aceitar; (b) perguntar antes do logout voluntário (mexe no AppBar, amplia o escopo) | **(a)**, que é o que o plano faz. Não bloqueia |
+| R1-D2 (herdada) | 🟢 | A `Pessoa` criada no picker da edição fica no catálogo mesmo depois de "Descartar" | (a) aceitar; (b) feature futura de limpeza de `Pessoa` sem vínculo | **(a)**, que é o que o plano faz. Não bloqueia |
+
+### Sobrescreve rodadas anteriores
+- D5 (escrito na Fase 2 e mantido na Round 1) dizia que os dois botões do header só aparecem com `loaded && reserva`. Pela R2-W1, isso agora vale só para "Salvar"; "Descartar" aparece sempre. Motivo: com a carga falhada, o header não tinha saída nenhuma.
+
+### Riscos residuais (não verificáveis offline)
+- Os da Round 1 continuam valendo: `cancel()` em `popstate` no SvelteKit 2.61.1, o `Dialog` no modo escuro e o aviso nativo em `willUnload`.
+- O parse de `updatedAt` com micro/nanossegundos no Safari/iOS (R10). Conferir num iPhone.
+
+### Veredito
+Aprovado
+
+---
+
 ## Round 1 — 2026-11-26
 
 **Resumo:** O plano é pequeno e bem encaixado: só frontend, reusa `reservaDraftDirty`, o PATCH existente (audit no mesmo batch, AD-002) e o `updatedAt` que toda escrita já grava. O risco real estava na parte nova, a interceptação de saída com `beforeNavigate`. A lista de saídas que passam sem perguntar só olhava URL (`/login`, `/espera`), e o guard do módulo Almoço redireciona para `/` quando a pessoa perde `roles.almoco`. Esse redirect seria cancelado e deixaria um usuário sem acesso preso na tela com o diálogo (R1-B1, corrigido). O resto são ajustes de robustez: sincronização do `<dialog>` por um evento que Safari/iOS mais antigos não disparam, um seed de e2e que apagaria a própria prova de persistência e comandos que não funcionam como escritos na worktree.
