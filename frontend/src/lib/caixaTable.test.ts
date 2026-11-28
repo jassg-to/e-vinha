@@ -15,9 +15,7 @@ function makeLinha(overrides: Partial<Linha> = {}): Linha {
     id: "r1",
     name: "Ana Silva",
     contact: "",
-    items: [
-      { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-    ],
+    items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
     productItems: [],
     extraCharge: 0,
     payments: [],
@@ -27,6 +25,7 @@ function makeLinha(overrides: Partial<Linha> = {}): Linha {
     createdBy: "uid1",
     updatedAt: "2026-06-01T00:00:00Z",
     pessoaId: "",
+    anotacao: "",
     ...overrides,
   };
 }
@@ -36,25 +35,21 @@ function makeLinha(overrides: Partial<Linha> = {}): Linha {
 describe("hasDineIn", () => {
   it("retorna true quando tem item adulto", () => {
     const r = makeLinha({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
     });
     expect(hasDineIn(r)).toBe(true);
   });
 
   it("retorna true quando tem item infantil", () => {
     const r = makeLinha({
-      items: [
-        { type: "simples", categoria: "infantil", quantidade: 2, notes: "" },
-      ],
+      items: [{ type: "simples", categoria: "infantil", quantidade: 2 }],
     });
     expect(hasDineIn(r)).toBe(true);
   });
 
   it("retorna false para só-takeout (pote)", () => {
     const r = makeLinha({
-      items: [{ type: "vegana", categoria: "pote", quantidade: 1, notes: "" }],
+      items: [{ type: "vegana", categoria: "pote", quantidade: 1 }],
     });
     expect(hasDineIn(r)).toBe(false);
   });
@@ -66,7 +61,6 @@ describe("hasDineIn", () => {
           type: "tradicional",
           categoria: "takeout-completo",
           quantidade: 2,
-          notes: "",
         },
       ],
     });
@@ -134,25 +128,19 @@ describe("filterByStatus", () => {
     id: "r1",
     aPagar: 2500,
     checkedInAt: null,
-    items: [
-      { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-    ],
+    items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
   });
   const quitadoComDineIn = makeLinha({
     id: "r2",
     aPagar: 0,
     checkedInAt: "2026-06-08T12:00:00Z",
-    items: [
-      { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-    ],
+    items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
   });
   const doacaoComDineIn = makeLinha({
     id: "r3",
     aPagar: -500,
     checkedInAt: null,
-    items: [
-      { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-    ],
+    items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
   });
   const soTakeout = makeLinha({
     id: "r4",
@@ -163,7 +151,6 @@ describe("filterByStatus", () => {
         type: "tradicional",
         categoria: "takeout-completo",
         quantidade: 1,
-        notes: "",
       },
     ],
   });
@@ -171,7 +158,7 @@ describe("filterByStatus", () => {
     id: "r5",
     aPagar: 0,
     checkedInAt: null,
-    items: [{ type: "simples", categoria: "adulto", quantidade: 1, notes: "" }],
+    items: [{ type: "simples", categoria: "adulto", quantidade: 1 }],
   });
 
   const linhas = [
@@ -225,7 +212,7 @@ describe("filterByStatus", () => {
     const soTakeoutRetirado = makeLinha({
       id: "r6",
       checkedInAt: "2026-06-08T12:30:00Z",
-      items: [{ type: "vegana", categoria: "pote", quantidade: 1, notes: "" }],
+      items: [{ type: "vegana", categoria: "pote", quantidade: 1 }],
     });
     const linhasLocais = [...linhas, soTakeoutRetirado];
     const r = filterByStatus(linhasLocais, "nao-chegaram");
@@ -340,7 +327,7 @@ describe("sortRows", () => {
       id: "r5",
       name: "Elza",
       checkedInAt: "2026-06-08T09:00:00Z",
-      items: [{ type: "vegana", categoria: "pote", quantidade: 1, notes: "" }],
+      items: [{ type: "vegana", categoria: "pote", quantidade: 1 }],
     });
     const linhasLocais = [...linhas, soTakeoutChegou];
     const r = sortRows(linhasLocais, { coluna: "chegou", dir: "asc" });

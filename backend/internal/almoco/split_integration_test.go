@@ -830,3 +830,64 @@ func TestIntegration_SplitReserva_PessoaId_AusenteHerdaOriginal_NaoDesvincula(t 
 		t.Errorf("original.PessoaID = %q, esperava herdar %q da reserva original (P11 nunca desvincula)", result.Original.PessoaID, pessoaID)
 	}
 }
+
+// Anotação por lado é autoritativa (D3): "a" no esquerdo e "" no direito são gravados como
+// enviados, sem herança no servidor — mesmo a original tendo texto.
+func TestIntegration_SplitReserva_AnotacaoAutoritativaPorLado(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+	pr := pessoas.Principal{PessoaID: "uid-s-anot", Roles: roles()}
+
+	ev, err := svc.CreateEvento(ctx, pr, fullCreate(dateOffset(t, 30)))
+	if err != nil {
+		t.Fatalf("CreateEvento: %v", err)
+	}
+	pessoaEsq := seedPessoa(t, client, "Ana Esquerda")
+	pessoaDir := seedPessoa(t, client, "Ana Direita")
+	rsv, err := svc.CreateReserva(ctx, pr, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaEsq),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
+		Anotacao: "texto da original",
+	})
+	if err != nil {
+		t.Fatalf("CreateReserva: %v", err)
+	}
+
+	result, err := svc.SplitReserva(ctx, pr, ev.ID, rsv.ID, almoco.SplitReservaPayload{
+		Left: almoco.SplitSide{
+			Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+			Payments: []almoco.Payment{},
+			PessoaID: pessoaEsq,
+			Anotacao: "a",
+		},
+		Right: almoco.SplitSide{
+			Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+			Payments: []almoco.Payment{},
+			PessoaID: pessoaDir,
+			Anotacao: "",
+		},
+	})
+	if err != nil {
+		t.Fatalf("SplitReserva: %v", err)
+	}
+	if result.Original.Anotacao != "a" || result.Nova.Anotacao != "" {
+		t.Errorf("resposta: original=%q nova=%q", result.Original.Anotacao, result.Nova.Anotacao)
+	}
+	lista, err := svc.ListReservas(ctx, roles(), ev.ID)
+	if err != nil {
+		t.Fatalf("ListReservas: %v", err)
+	}
+	for _, r := range lista {
+		want := ""
+		if r.ID == rsv.ID {
+			want = "a"
+		}
+		if r.Anotacao != want {
+			t.Errorf("reserva %s: anotacao persistida = %q, esperava %q", r.ID, r.Anotacao, want)
+		}
+	}
+}

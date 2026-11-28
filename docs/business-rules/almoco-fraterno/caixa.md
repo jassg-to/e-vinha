@@ -59,23 +59,25 @@ _(Antes desta revisão, o filtro excluía reservas só-takeout do conjunto "não
 
 **BR-ALM-CXA-007** — A folha de preparo de takeout é uma página de impressão listando todos os pedidos takeout do evento. Reservas somente presenciais NÃO aparecem na folha.
 
-**BR-ALM-CXA-008** — O cabeçalho exibe o total de porções de marmita necessárias por tipo em todas as categorias takeout (`takeout-completo` e `pote` consomem marmita):
+**BR-ALM-CXA-008** — O total de porções de marmita necessárias por tipo em todas as categorias takeout (`takeout-completo` e `pote` consomem marmita) aparece **inline no rótulo de cada coluna de tipo** da tabela principal, sem bloco nem linha dedicada de total _(2026-11-28, `reservas-anotacao-vagas`; antes era um bloco acima da tabela)_:
 ```
-Tradicional: X    Simples: Y    Vegana: Z
+Tradicional ×X    Simples ×Y    Vegana ×Z
 ```
+Sem nenhum pedido takeout os cabeçalhos mostram `×0`. Os rótulos continuam sendo cabeçalhos de coluna.
 
-**BR-ALM-CXA-009** — O corpo é uma tabela com uma linha por reserva que contém pelo menos um item takeout, ordenada alfabeticamente por nome. As colunas são: Nome, Tradicional, Simples, Vegana.
+**BR-ALM-CXA-009** — O corpo é uma tabela com uma linha por reserva que contém pelo menos um item takeout, ordenada alfabeticamente por nome. As colunas são: **Nome** (com a anotação da reserva, quando houver, logo abaixo do nome, em texto menor e itálico, com as quebras de linha, como texto puro), **Contato**, **Tradicional**, **Simples**, **Vegana** (os três últimos com o total, BR-ALM-CXA-008). A anotação não faz reserva nenhuma entrar na folha (só entra quem tem item takeout, BR-ALM-CXA-007) e deixa mais alta só a linha dela.
 
 **BR-ALM-CXA-010** — Cada célula na interseção de reserva × tipo de prato resume os itens takeout com o seguinte vocabulário:
 
 | Conteúdo do item | Exibição na célula |
 |---|---|
-| N itens `takeout-completo` sem nota | `N completa` |
-| N itens `takeout-completo` com nota | `N [texto da nota]` |
+| N itens `takeout-completo` | `N completa` |
 | N itens `pote` | `N só pote` |
-| Múltiplas entradas na mesma célula | Unidas com ` + ` (ex.: `1 sem arroz + 2 só pote`) |
+| Múltiplas entradas na mesma célula | Unidas com ` + ` (ex.: `1 completa + 2 só pote`) |
 
-**BR-ALM-CXA-011** — A folha DEVE incluir 5 linhas em branco no final para pedidos takeout aceitos no dia. O estilo de impressão remove a navegação da aplicação da página impressa.
+_(2026-11-28: as linhas "com nota" saíram junto com a observação por prato, BR-ALM-RSV-003; a anotação da reserva aparece à parte, na célula Nome, BR-ALM-CXA-009.)_
+
+**BR-ALM-CXA-011** — A folha DEVE incluir 5 linhas em branco no final para pedidos takeout aceitos no dia, **com a mesma altura de uma linha comum sem anotação**, na tela e na impressão. O estilo de impressão remove a navegação da aplicação da página impressa.
 
 ---
 
@@ -155,6 +157,8 @@ Caixa, Cozinha, Folha de takeout, Reservas de um evento e o atalho `/almoco/rese
 **BR-ALM-CXA-025** — A escolha do evento fica em `?evento=<id>` e sobrevive a F5 e a link copiado (com sessão ativa). A abertura no padrão não escreve o parâmetro; só uma escolha explícita escreve. `?evento=` vazio equivale a sem parâmetro. Um id que existe abre mesmo fora da janela de 90 dias. Um id inexistente abre sem seleção, com "Evento não encontrado. Escolha um evento no seletor." e sem mensagem de erro. Recarregar (Caixa e Cozinha) e Atualizar (Folha) mantêm o evento selecionado. Os links do Caixa para a Folha de takeout e para o Relatório financeiro levam o evento selecionado, e a volta do "Dividir reserva" aberto pelo Caixa retorna ao Caixa no mesmo evento. Trocar de evento zera busca, filtro, ordenação e qualquer linha expandida do Caixa; nenhum dado de um evento aparece na tela de outro. No Caixa, a troca é recusada com "Salve ou descarte as alterações não salvas antes de trocar de evento." quando há edição, pagamento, walk-in (aberto ou recolhido) ou contagem do fundo de caixa não salvos (cada seção do fundo tem "Descartar"), e o seletor fica desabilitado durante uma gravação. Na Cozinha e nas Reservas a troca é bloqueada durante uma gravação em andamento.
 
 **BR-ALM-CXA-026** — Quando o evento exibido não é o evento padrão, a tela mostra um aviso persistente: "Você está no evento de dd/MM/yyyy, não no evento mais próximo de hoje (dd/MM/yyyy)." Na Folha de takeout o aviso aparece só na tela e some na impressão, junto com o seletor. Nas Reservas há uma faixa única, com até duas frases e sem data repetida, que também carrega "Há reservas abertas para dd/MM/yyyy" (evento ativo, critério próprio) e "Este evento está muito longe…"; quando o evento ativo é o próprio padrão, a data dele aparece uma vez só, no link.
+
+**BR-ALM-CXA-027** — Anotação da reserva no Caixa (BR-ALM-RSV-031): a linha da reserva mostra a anotação, quando não vazia, **em uma linha com reticências** na célula Nome, abaixo do nome e do contato; o texto completo, com as quebras, aparece ao passar o mouse (`title`) e na expansão de edição. Ela é **editável** na expansão de edição e no walk-in (campo logo depois da pessoa). Mudar a anotação conta como rascunho sujo: vale a recusa de trocar de evento ou de abrir outra expansão (BR-ALM-CXA-025) e o "Descartar".
 
 ---
 

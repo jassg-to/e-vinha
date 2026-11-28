@@ -10,7 +10,7 @@ function item(
   categoria: ItemLike["categoria"],
   quantidade: number,
 ): ItemLike {
-  return { type, categoria, quantidade, notes: "" };
+  return { type, categoria, quantidade };
 }
 
 function reserva(

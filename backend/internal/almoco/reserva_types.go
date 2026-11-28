@@ -12,7 +12,6 @@ type ReservaItem struct {
 	Type       string `json:"type"`      // tradicional|simples|vegana
 	Categoria  string `json:"categoria"` // adulto|infantil|pote|takeout-completo
 	Quantidade int    `json:"quantidade"`
-	Notes      string `json:"notes"`
 }
 
 // ProductItem representa um produto incluído em uma Reserva.
@@ -86,6 +85,10 @@ type Reserva struct {
 	// via PATCH de edição (P10, revoga D7), e o PATCH passa a rejeitar
 	// null/"" com 400 "pessoa é obrigatória" (P11, revoga o desvínculo).
 	PessoaID string `json:"pessoaId"`
+	// Anotacao: texto livre opcional (até 500 runas depois do trim), mostrado no card,
+	// no Caixa e na Folha de takeout. Reserva antiga sem o campo = "" (D1). Substitui
+	// o antigo items[].notes, que deixou de ser lido e escrito (D5).
+	Anotacao string `json:"anotacao"`
 }
 
 // ReservaItemPayload é o item de prato no corpo do POST/PATCH de reserva.
@@ -93,7 +96,6 @@ type ReservaItemPayload struct {
 	Type       string `json:"type"`
 	Categoria  string `json:"categoria"` // adulto|infantil|pote|takeout-completo
 	Quantidade int    `json:"quantidade"`
-	Notes      string `json:"notes"`
 }
 
 // ProductItemPayload é o item de produto no corpo do POST/PATCH de reserva.
@@ -125,6 +127,9 @@ type ReservaPayload struct {
 	//     "<id>" = valida + resolve cadeia (tombstone → canônica) + grava.
 	// json.RawMessage em vez de string para distinguir ausente de null — ver parseNullableField em reserva_service.go.
 	PessoaID json.RawMessage `json:"pessoaId"`
+	// Anotacao: full replace, como o resto do payload — chave ausente = "" = apaga
+	// a anotação (D3). Quem edita reenvia sempre a anotação atual.
+	Anotacao string `json:"anotacao"`
 }
 
 // DeleteReservaResult é a resposta de DELETE /almoco/eventos/{id}/reservas/{reservaId}.
@@ -150,6 +155,11 @@ type SplitSide struct {
 	// (documento pré-P11), o split responde 400 "pessoa é obrigatória" para
 	// aquele lado — a herança nunca produz reserva órfã.
 	PessoaID string `json:"pessoaId"`
+	// Anotacao: autoritativa por lado, SEM herança no servidor — "" = lado sem
+	// anotação (D3). A herança da anotação original mora na tela (os dois lados
+	// nascem com o texto da original); se o servidor também herdasse, apagar a
+	// anotação de um lado voltaria com o texto.
+	Anotacao string `json:"anotacao"`
 }
 
 // SplitReservaPayload é o corpo de POST .../divisao.

@@ -51,9 +51,7 @@ describe("computeAPagarReserva", () => {
 
   it("calcula corretamente para adulto", () => {
     const r = makeReserva({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 2, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 2 }],
     });
     // 2 × 2500 = 5000
     expect(computeAPagarReserva(r, eventoBase)).toBe(5000);
@@ -61,9 +59,7 @@ describe("computeAPagarReserva", () => {
 
   it("calcula infantil independente (AD-028) — não deriva de adulto", () => {
     const r = makeReserva({
-      items: [
-        { type: "simples", categoria: "infantil", quantidade: 3, notes: "" },
-      ],
+      items: [{ type: "simples", categoria: "infantil", quantidade: 3 }],
     });
     // 3 × 1000 = 3000 (precoInfantil é independente, não metade do adulto)
     expect(computeAPagarReserva(r, eventoBase)).toBe(3000);
@@ -71,7 +67,7 @@ describe("computeAPagarReserva", () => {
 
   it("calcula pote", () => {
     const r = makeReserva({
-      items: [{ type: "vegana", categoria: "pote", quantidade: 1, notes: "" }],
+      items: [{ type: "vegana", categoria: "pote", quantidade: 1 }],
     });
     // 1 × 1500 = 1500
     expect(computeAPagarReserva(r, eventoBase)).toBe(1500);
@@ -84,7 +80,6 @@ describe("computeAPagarReserva", () => {
           type: "tradicional",
           categoria: "takeout-completo",
           quantidade: 2,
-          notes: "",
         },
       ],
     });
@@ -94,9 +89,7 @@ describe("computeAPagarReserva", () => {
 
   it("soma productItems (price×quantity)", () => {
     const r = makeReserva({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
       productItems: [
         { produtoId: "p1", name: "Suco", price: 500, quantity: 2 }, // 1000
         { produtoId: "p2", name: "Café", price: 200, quantity: 1 }, // 200
@@ -108,9 +101,7 @@ describe("computeAPagarReserva", () => {
 
   it("soma extraCharge ao total", () => {
     const r = makeReserva({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
       extraCharge: 300,
     });
     // 2500 + 300 = 2800
@@ -119,9 +110,7 @@ describe("computeAPagarReserva", () => {
 
   it("subtrai payments do total", () => {
     const r = makeReserva({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
       payments: [
         { method: "dinheiro", amount: 1000 },
         { method: "square", amount: 500 },
@@ -133,9 +122,7 @@ describe("computeAPagarReserva", () => {
 
   it("retorna negativo (doação) quando payments excedem o total (RSV-010)", () => {
     const r = makeReserva({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
       payments: [{ method: "dinheiro", amount: 3000 }], // excede 2500
     });
     // 2500 - 3000 = -500 (doação implícita)
@@ -145,8 +132,8 @@ describe("computeAPagarReserva", () => {
   it("combina todos os campos (adulto + infantil + productItems + extraCharge − payments)", () => {
     const r = makeReserva({
       items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" }, // 2500
-        { type: "simples", categoria: "infantil", quantidade: 2, notes: "" }, // 2000
+        { type: "tradicional", categoria: "adulto", quantidade: 1 }, // 2500
+        { type: "simples", categoria: "infantil", quantidade: 2 }, // 2000
       ],
       productItems: [
         { produtoId: "p1", name: "Suco", price: 400, quantity: 1 }, // 400

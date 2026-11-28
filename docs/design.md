@@ -123,9 +123,10 @@ Item
 ├── type: tradicional | simples | vegana
 ├── mode: aqui | takeout-completa | takeout-só-pote
 ├── adults: int                 ≥ 1, salvo se children > 0
-├── children: int               DEVE ser 0 para modos takeout (meia-entrada = somente presencial)
-└── notes: string               opcional; só relevante para takeout-completa ("sem arroz", "só couve")
+└── children: int               DEVE ser 0 para modos takeout (meia-entrada = somente presencial)
 ```
+
+> **Refinamento (`reservas-anotacao-vagas`, 2026-11-28):** a observação por item (`notes`, "sem arroz", "só couve") saiu. No lugar, a **reserva** ganha um campo de topo `anotacao` (texto livre, opcional, até 500 caracteres), que vale para a reserva inteira ("chega às 13h", "paga o da mãe também") — ver `BR-ALM-RSV-031`.
 
 Restrição: (type, mode) é único dentro da lista de itens de uma reserva.
 
@@ -444,7 +445,7 @@ O propósito é resolver na recepção casos em que a pessoa chega para passe ma
 
 ### D5: Reserva como cesta de itens tipados
 
-**Decisão**: Uma reserva é um nome + status de pagamento + uma lista de itens. Cada item é (type, mode, adults, children, notes). Sem documentos separados por item — itens são embutidos no documento da reserva.
+**Decisão**: Uma reserva é um nome + status de pagamento + uma lista de itens. Cada item é (type, mode, adults, children) — a observação por item saiu em 2026-11-28; o texto livre agora é a `anotacao` da reserva (BR-ALM-RSV-031). Sem documentos separados por item — itens são embutidos no documento da reserva.
 
 **Justificativa**: Uma família frequentemente faz pedidos entre tipos e modos em uma única transação. Embutir itens evita leituras de múltiplos documentos no caso comum e mantém as operações de check-in e divisão atômicas por reserva.
 

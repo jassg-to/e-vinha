@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/jassg-to/e-vinha/backend/internal/almoco"
@@ -343,5 +344,69 @@ func TestHandler_Reserva_Lifecycle_HappyPath(t *testing.T) {
 	}
 	if delRes.ReservaID != reserva.ID {
 		t.Errorf("reservaId = %q, esperava %q", delRes.ReservaID, reserva.ID)
+	}
+}
+
+// Anotação com 501 caracteres → 400 com a mensagem pt-BR no corpo (D2). Precisam
+// do emulador: com papel almoco, o InjectPrincipal lê users/pessoas no Firestore.
+
+func TestHandler_CreateReserva_AnotacaoLonga_Returns400(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	clearCollection(t, client, "users")
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-rsv-anotlonga", map[string]string{"almoco": "voluntario"})
+
+	svc := almoco.NewService(client)
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-rsv-anotlonga"})
+
+	body, _ := json.Marshal(almoco.ReservaPayload{
+		PessoaID: json.RawMessage(`"pessoa-1"`),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		Anotacao: strings.Repeat("a", 501),
+	})
+	req := httptest.NewRequest(http.MethodPost, "/eventos/ev-1/reservas", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer valid-token")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400, veio %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), almoco.MsgAnotacaoLonga) {
+		t.Errorf("corpo sem a mensagem pt-BR: %s", rec.Body.String())
+	}
+}
+
+func TestHandler_UpdateReserva_AnotacaoLonga_Returns400(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	clearCollection(t, client, "users")
+	clearCollection(t, client, pessoas.Collection)
+	seedUserDoc(t, client, "uid-rsv-anotlonga-upd", map[string]string{"almoco": "voluntario"})
+
+	svc := almoco.NewService(client)
+	router := buildHandlerRouter(client, svc, &stubVerifier{uid: "uid-rsv-anotlonga-upd"})
+
+	body, _ := json.Marshal(almoco.ReservaPayload{
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		Anotacao: strings.Repeat("a", 501),
+	})
+	req := httptest.NewRequest(http.MethodPatch, "/eventos/ev-1/reservas/rsv-1", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer valid-token")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400, veio %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), almoco.MsgAnotacaoLonga) {
+		t.Errorf("corpo sem a mensagem pt-BR: %s", rec.Body.String())
 	}
 }

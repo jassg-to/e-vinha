@@ -55,6 +55,12 @@ const MsgPessoaDuplicadaNoEvento = "já existe uma reserva vinculada a esta pess
 // erro de CreateReserva, que continua fatal.
 const MsgReservaSemItem = "a reserva deve ter ao menos um item de prato ou produto"
 
+// MsgAnotacaoLonga é a mensagem do 400 de anotação da reserva com mais de 500
+// caracteres (runas) depois do trim. Vale para POST, PATCH e cada lado da
+// divisão; a tela já limita por maxlength, então o 400 só aparece para cliente
+// que fala direto com a API.
+const MsgAnotacaoLonga = "A anotação pode ter no máximo 500 caracteres."
+
 // Service detém o cliente Firestore e implementa a regra de negócio de eventos.
 type Service struct {
 	fs *firestore.Client

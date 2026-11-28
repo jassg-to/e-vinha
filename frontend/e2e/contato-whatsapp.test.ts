@@ -224,7 +224,10 @@ test.describe("fluxo 1 — contato username vira link de WhatsApp (almoco)", () 
       .click();
     await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
 
-    // Form já nasce com 1 item (Simples Adulto) semeado — basta submeter.
+    // O form nasce vazio (reservas-anotacao-vagas): adicionar 1 Simples Adulto antes de submeter.
+    await page
+      .getByRole("button", { name: "Adicionar Simples Adulto" })
+      .click();
     await page.getByRole("button", { name: "Criar reserva" }).click();
     await expect(page).toHaveURL(/\/reservas\/?$/);
 

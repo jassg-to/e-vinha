@@ -1491,3 +1491,224 @@ func TestIntegration_Reserva_PessoaId_PatchPreserva(t *testing.T) {
 		t.Errorf("persisted pessoaId após PATCH = %v, esperava %s", snap.Data()["pessoaId"], pessoaID)
 	}
 }
+
+// --- anotação da reserva (D1–D5) ---
+
+// ultimoAuditDaReserva devolve o `action` do audit mais recente cujo targetId é a reserva.
+func ultimoAuditDaReserva(t *testing.T, client *firestore.Client, reservaID string) string {
+	t.Helper()
+	snaps, err := client.Collection("audit").Where("targetId", "==", reservaID).Documents(context.Background()).GetAll()
+	if err != nil {
+		t.Fatalf("audit query: %v", err)
+	}
+	var (
+		melhor string
+		quando time.Time
+	)
+	for _, s := range snaps {
+		ts, _ := s.Data()["timestamp"].(time.Time)
+		if melhor == "" || ts.After(quando) {
+			melhor = s.Data()["action"].(string)
+			quando = ts
+		}
+	}
+	if melhor == "" {
+		t.Fatalf("nenhum audit para a reserva %s", reservaID)
+	}
+	return melhor
+}
+
+// anotacaoSetup cria evento + pessoa + reserva (1 adulto) com a anotação dada.
+func anotacaoSetup(t *testing.T, client *firestore.Client, svc *almoco.Service, anotacao string) (evID, pessoaID string, rsv *almoco.Reserva) {
+	t.Helper()
+	ctx := context.Background()
+	pr := pessoas.Principal{PessoaID: "uid-anot", Roles: roles()}
+	ev, err := svc.CreateEvento(ctx, pr, fullCreate(dateOffset(t, 30)))
+	if err != nil {
+		t.Fatalf("CreateEvento: %v", err)
+	}
+	pessoaID = seedPessoa(t, client, "Maria Anotada")
+	rsv, err = svc.CreateReserva(ctx, pr, ev.ID, almoco.ReservaPayload{
+		PessoaID: rawID(pessoaID),
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		Anotacao: anotacao,
+	})
+	if err != nil {
+		t.Fatalf("CreateReserva: %v", err)
+	}
+	return ev.ID, pessoaID, rsv
+}
+
+func docAnotacao(t *testing.T, client *firestore.Client, evID, rsvID string) map[string]interface{} {
+	t.Helper()
+	snap, err := client.Collection("eventos").Doc(evID).Collection("reservas").Doc(rsvID).Get(context.Background())
+	if err != nil {
+		t.Fatalf("get reserva: %v", err)
+	}
+	return snap.Data()
+}
+
+// (a) criar com espaços nas pontas grava e devolve cortado.
+func TestIntegration_Reserva_Anotacao_CriaCortada(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	svc := almoco.NewService(client)
+
+	evID, _, rsv := anotacaoSetup(t, client, svc, "  chega às 13h  ")
+	if rsv.Anotacao != "chega às 13h" {
+		t.Errorf("resposta anotacao = %q", rsv.Anotacao)
+	}
+	if got := docAnotacao(t, client, evID, rsv.ID)["anotacao"]; got != "chega às 13h" {
+		t.Errorf("doc anotacao = %v", got)
+	}
+}
+
+// (b) PATCH só da anotação → updatedAt sobe e o audit ganha o sufixo; PATCH só dos
+// itens (mesma anotação, inclusive com espaços nas pontas) não ganha.
+func TestIntegration_Reserva_Anotacao_PatchAuditSufixo(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+	pr := pessoas.Principal{PessoaID: "uid-anot", Roles: roles()}
+
+	evID, _, rsv := anotacaoSetup(t, client, svc, "a")
+	itens := []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}}
+	const textoAnotacao = "paga o da mãe também" // distintivo: não pode aparecer no audit (D4)
+
+	time.Sleep(10 * time.Millisecond)
+	up, err := svc.UpdateReserva(ctx, pr, evID, rsv.ID, almoco.ReservaPayload{Items: itens, Anotacao: textoAnotacao})
+	if err != nil {
+		t.Fatalf("UpdateReserva: %v", err)
+	}
+	if !up.UpdatedAt.After(rsv.UpdatedAt) {
+		t.Errorf("updatedAt não subiu: %v → %v", rsv.UpdatedAt, up.UpdatedAt)
+	}
+	if a := ultimoAuditDaReserva(t, client, rsv.ID); !strings.HasSuffix(a, "; anotação alterada") {
+		t.Errorf("audit = %q, esperava sufixo '; anotação alterada'", a)
+	}
+	if a := ultimoAuditDaReserva(t, client, rsv.ID); strings.Contains(a, "paga o da mãe") {
+		t.Errorf("o texto da anotação não pode ir para o audit: %q", a)
+	}
+
+	// Caso negativo: muda só os itens, mesma anotação (com espaços nas pontas, que o trim corta).
+	time.Sleep(10 * time.Millisecond)
+	if _, err := svc.UpdateReserva(ctx, pr, evID, rsv.ID, almoco.ReservaPayload{
+		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
+		Anotacao: "  " + textoAnotacao + "  ",
+	}); err != nil {
+		t.Fatalf("UpdateReserva itens: %v", err)
+	}
+	if a := ultimoAuditDaReserva(t, client, rsv.ID); strings.Contains(a, "anotação alterada") {
+		t.Errorf("audit = %q, não deveria conter 'anotação alterada'", a)
+	}
+}
+
+// (c) PATCH sem a chave = full replace = "".
+func TestIntegration_Reserva_Anotacao_PatchSemChaveApaga(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	svc := almoco.NewService(client)
+
+	evID, _, rsv := anotacaoSetup(t, client, svc, "algo")
+	up, err := svc.UpdateReserva(context.Background(), pessoas.Principal{PessoaID: "uid-anot", Roles: roles()}, evID, rsv.ID, almoco.ReservaPayload{
+		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	})
+	if err != nil {
+		t.Fatalf("UpdateReserva: %v", err)
+	}
+	if up.Anotacao != "" {
+		t.Errorf("anotacao = %q, esperava vazia", up.Anotacao)
+	}
+	if got := docAnotacao(t, client, evID, rsv.ID)["anotacao"]; got != "" {
+		t.Errorf("doc anotacao = %v, esperava vazia", got)
+	}
+}
+
+// (d) doc legado com items[].notes: lê sem erro e o PATCH remove o campo.
+func TestIntegration_Reserva_Anotacao_DocLegadoNotesIgnorado(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+
+	evID, pessoaID, rsv := anotacaoSetup(t, client, svc, "")
+	ref := client.Collection("eventos").Doc(evID).Collection("reservas").Doc(rsv.ID)
+	now := time.Now().UTC()
+	if _, err := ref.Set(ctx, map[string]interface{}{
+		"items":        []map[string]interface{}{{"type": "tradicional", "categoria": "adulto", "quantidade": 1, "notes": "x"}},
+		"productItems": []map[string]interface{}{},
+		"extraCharge":  0,
+		"payments":     []map[string]interface{}{},
+		"createdAt":    now,
+		"createdBy":    "seed",
+		"updatedAt":    now,
+		"pessoaId":     pessoaID,
+	}); err != nil {
+		t.Fatalf("seed legado: %v", err)
+	}
+	lista, err := svc.ListReservas(ctx, roles(), evID)
+	if err != nil {
+		t.Fatalf("ListReservas com doc legado: %v", err)
+	}
+	if len(lista) != 1 || lista[0].Anotacao != "" {
+		t.Fatalf("lista = %+v", lista)
+	}
+	if _, err := svc.UpdateReserva(ctx, pessoas.Principal{PessoaID: "uid-anot", Roles: roles()}, evID, rsv.ID, almoco.ReservaPayload{
+		Items: []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+	}); err != nil {
+		t.Fatalf("UpdateReserva: %v", err)
+	}
+	itens := docAnotacao(t, client, evID, rsv.ID)["items"].([]interface{})
+	if _, tem := itens[0].(map[string]interface{})["notes"]; tem {
+		t.Error("items[0].notes deveria ter sumido depois do PATCH")
+	}
+}
+
+// (e) a anotação sobrevive a pagamento, check-in e desfazer check-in (reservaData/snapToReserva, Risco 2).
+func TestIntegration_Reserva_Anotacao_SobreviveAMutacoes(t *testing.T) {
+	client := newTestClient(t)
+	defer client.Close()
+	clearCollection(t, client, "eventos")
+	clearCollection(t, client, "audit")
+	svc := almoco.NewService(client)
+	ctx := context.Background()
+	pr := pessoas.Principal{PessoaID: "uid-anot", Roles: roles()}
+
+	evID, _, rsv := anotacaoSetup(t, client, svc, "sobrevive")
+
+	if r, err := svc.RegisterPayment(ctx, pr, evID, rsv.ID,
+		almoco.RegisterPaymentPayload{Payments: []almoco.Payment{{Method: "dinheiro", Amount: 500}}}); err != nil || r.Anotacao != "sobrevive" {
+		t.Fatalf("RegisterPayment: err=%v anotacao=%q", err, anotacaoDe(r))
+	}
+	if got := docAnotacao(t, client, evID, rsv.ID)["anotacao"]; got != "sobrevive" {
+		t.Errorf("após pagamento, doc anotacao = %v", got)
+	}
+	if r, err := svc.SetCheckin(ctx, pr, evID, rsv.ID); err != nil || r.Anotacao != "sobrevive" {
+		t.Fatalf("SetCheckin: err=%v anotacao=%q", err, anotacaoDe(r))
+	}
+	if got := docAnotacao(t, client, evID, rsv.ID)["anotacao"]; got != "sobrevive" {
+		t.Errorf("após check-in, doc anotacao = %v", got)
+	}
+	if r, err := svc.UnsetCheckin(ctx, pr, evID, rsv.ID); err != nil || r.Anotacao != "sobrevive" {
+		t.Fatalf("UnsetCheckin: err=%v anotacao=%q", err, anotacaoDe(r))
+	}
+	if got := docAnotacao(t, client, evID, rsv.ID)["anotacao"]; got != "sobrevive" {
+		t.Errorf("após desfazer check-in, doc anotacao = %v", got)
+	}
+}
+
+func anotacaoDe(r *almoco.Reserva) string {
+	if r == nil {
+		return "<nil>"
+	}
+	return r.Anotacao
+}

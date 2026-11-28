@@ -1,36 +1,55 @@
 <script lang="ts">
-  // VagasRestantes — exibe vagas restantes de carne e vegana para o Reservador.
+  // VagasRestantes — exibe vagas restantes de carne e vegana ("Carne N / M vagas").
   // Read-only: não dispara mutação nem listener. Mobile-first.
-  // Formatação: ponto como separador decimal (canadense). Negativo exibe o valor real.
+  // Três estados por chip (D9): normal, acabando (restante ≤ 10% da capacidade,
+  // inclusive) e esgotada (≤ 0). A etiqueta textual sempre acompanha a cor.
+  // Formatação: ponto como separador decimal (canadense). Negativo exibe o valor
+  // real com o sinal de menos tipográfico.
+  import { estadoVagas, formatRestante, rotuloVagas } from "$lib/vagas";
 
   type Props = {
     meatRemaining: number;
     veganRemaining: number;
+    meatCapacity: number;
+    veganCapacity: number;
   };
 
-  let { meatRemaining, veganRemaining }: Props = $props();
+  let { meatRemaining, veganRemaining, meatCapacity, veganCapacity }: Props =
+    $props();
 
-  // Formata número: inteiro → "90"; fracionário → "87.5" (ponto canadense, toFixed(1)).
-  function fmt(v: number): string {
-    return Number.isInteger(v) ? String(v) : v.toFixed(1);
-  }
+  const chips = $derived([
+    {
+      rotulo: "Carne",
+      restante: meatRemaining,
+      capacidade: meatCapacity,
+    },
+    {
+      rotulo: "Vegana",
+      restante: veganRemaining,
+      capacidade: veganCapacity,
+    },
+  ]);
 </script>
 
 <div class="vagas">
-  <span class="chip" class:esgotada={meatRemaining <= 0}>
-    <span class="rotulo">Carne</span>
-    <span class="valor">{fmt(meatRemaining)}</span>
-    {#if meatRemaining <= 0}
-      <span class="tag-esgotada">esgotada</span>
-    {/if}
-  </span>
-  <span class="chip" class:esgotada={veganRemaining <= 0}>
-    <span class="rotulo">Vegana</span>
-    <span class="valor">{fmt(veganRemaining)}</span>
-    {#if veganRemaining <= 0}
-      <span class="tag-esgotada">esgotada</span>
-    {/if}
-  </span>
+  {#each chips as c (c.rotulo)}
+    {@const estado = estadoVagas(c.restante, c.capacidade)}
+    <span
+      class="chip"
+      class:chip--acabando={estado === "acabando"}
+      class:chip--esgotada={estado === "esgotada"}
+    >
+      <span class="rotulo">{c.rotulo}</span>
+      <!-- .valor envolve só o restante: o e2e G2-1 o lê e compara antes/depois. -->
+      <span class="valor">{formatRestante(c.restante)}</span>
+      <span class="de"
+        >/ {formatRestante(c.capacidade)} {rotuloVagas(c.capacidade)}</span
+      >
+      {#if estado !== "normal"}
+        <span class="etiqueta">{estado}</span>
+      {/if}
+    </span>
+  {/each}
 </div>
 
 <style>
@@ -55,7 +74,12 @@
     color: var(--m3c-on-secondary-container);
   }
 
-  .chip.esgotada {
+  .chip--acabando {
+    background: var(--m3c-tertiary-container);
+    color: var(--m3c-on-tertiary-container);
+  }
+
+  .chip--esgotada {
     background: color-mix(in srgb, var(--m3c-error-container) 80%, transparent);
     color: var(--m3c-on-error-container);
   }
@@ -66,9 +90,14 @@
 
   .valor {
     font-variant-numeric: tabular-nums;
+    font-weight: 700;
   }
 
-  .tag-esgotada {
+  .de {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .etiqueta {
     font: var(--m3-label-small);
     opacity: 0.8;
   }

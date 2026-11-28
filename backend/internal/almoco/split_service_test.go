@@ -6,6 +6,7 @@ package almoco
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/jassg-to/e-vinha/backend/internal/pessoas"
@@ -215,5 +216,36 @@ func TestAggregatePaymentsByMethod(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// --- anotação por lado (D2/D3) ---
+
+func TestValidateSplitStructural_AnotacaoLongaEsquerda(t *testing.T) {
+	p := minimalSplitPayload()
+	p.Left.Anotacao = strings.Repeat("a", 501)
+	err := validateSplitStructural(p)
+	mustHTTPError(t, err, http.StatusBadRequest)
+	if he := err.(*HTTPError); he.Message != MsgAnotacaoLonga {
+		t.Fatalf("mensagem = %q", he.Message)
+	}
+}
+
+func TestValidateSplitStructural_AnotacaoLongaDireita(t *testing.T) {
+	p := minimalSplitPayload()
+	p.Right.Anotacao = strings.Repeat("a", 501)
+	err := validateSplitStructural(p)
+	mustHTTPError(t, err, http.StatusBadRequest)
+	if he := err.(*HTTPError); he.Message != MsgAnotacaoLonga {
+		t.Fatalf("mensagem = %q", he.Message)
+	}
+}
+
+func TestValidateSplitStructural_Anotacao500Ok(t *testing.T) {
+	p := minimalSplitPayload()
+	p.Left.Anotacao = strings.Repeat("a", 500)
+	p.Right.Anotacao = "  " + strings.Repeat("b", 500) + "  "
+	if err := validateSplitStructural(p); err != nil {
+		t.Fatalf("erro inesperado: %v", err)
 	}
 }

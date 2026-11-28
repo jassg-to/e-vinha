@@ -7,9 +7,7 @@ function makeReserva(overrides: Partial<Reserva> = {}): Reserva {
     id: "r1",
     name: "João Silva",
     contact: "",
-    items: [
-      { type: "tradicional", categoria: "adulto", quantidade: 2, notes: "" },
-    ],
+    items: [{ type: "tradicional", categoria: "adulto", quantidade: 2 }],
     productItems: [
       { produtoId: "p1", name: "Produto", price: 2500, quantity: 1 },
     ],
@@ -21,6 +19,7 @@ function makeReserva(overrides: Partial<Reserva> = {}): Reserva {
     createdBy: "uid1",
     updatedAt: "2026-01-01T00:00:00Z",
     pessoaId: "",
+    anotacao: "",
     ...overrides,
   };
 }
@@ -66,9 +65,7 @@ describe("deriveReservaCardData", () => {
   it("labelResumo singular para 1 item", () => {
     const data = deriveReservaCardData(
       makeReserva({
-        items: [
-          { type: "simples", categoria: "adulto", quantidade: 1, notes: "" },
-        ],
+        items: [{ type: "simples", categoria: "adulto", quantidade: 1 }],
         productItems: [],
       }),
     );

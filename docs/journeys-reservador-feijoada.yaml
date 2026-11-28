@@ -21,7 +21,7 @@ resumo_persona: >-
 
 resumo_regras:
   - "Evento mensal com capacidade de carne (meat) e vegana independentes; remaining = 0 bloqueia novas reservas de carne ou vegana respectivamente (BR-ALM-EVT-007 a BR-ALM-EVT-013)"
-  - "Itens de prato definidos por (type, mode, adults, children, notes); combinação (type, mode) única por reserva (BR-ALM-RSV-003, BR-ALM-RSV-004)"
+  - "Itens de prato definidos por (type, mode, adults, children); a reserva tem uma anotação de texto livre, até 500 caracteres (BR-ALM-RSV-031), no lugar da antiga nota por item; combinação (type, mode) única por reserva (BR-ALM-RSV-003, BR-ALM-RSV-004)"
   - "Meia-entrada (children > 0) é exclusivamente presencial (mode = aqui); takeout com children rejeita (BR-ALM-RSV-005, BR-ALM-EVT-023)"
   - "Reservas com check-in feito não podem ser canceladas; botão de cancelamento não exibido (BR-ALM-RSV-015)"
   - "reservations_open = false bloqueia o formulário público; caixa pode ignorar este bloqueio (BR-ALM-EVT-014)"
@@ -116,9 +116,9 @@ jornadas:
         expectativa: Campo de crianças desabilitado (meia-entrada não aplicável em takeout); preço correto exibido
         feature_necessaria: Seletor de modo com desabilitação de meia-entrada para modos takeout
       - passo: 2
-        acao_do_usuario: Opcionalmente adiciona nota (ex.: sem arroz) e confirma
-        expectativa: Reserva criada; nota salva em item.notes; confirmação exibida
-        feature_necessaria: Campo de nota opcional por item de prato (relevante para takeout-completa)
+        acao_do_usuario: Opcionalmente preenche a anotação da reserva (ex.: chega às 13h) e confirma
+        expectativa: Reserva criada; anotação salva na reserva (campo anotacao); confirmação exibida
+        feature_necessaria: Campo de anotação opcional da reserva (BR-ALM-RSV-031)
 
   - id: J04
     nome: Criar reserva takeout só pote
@@ -414,7 +414,7 @@ features_necessarias_consolidadas:
   - nome: Formulário público de reserva mobile-first
     descricao_funcional: >-
       Formulário otimizado para celular com seleção de tipo de prato, modo de consumo,
-      quantidades (adultos e crianças), nota opcional e campo de nome e contato via
+      quantidades (adultos e crianças), anotação opcional da reserva e campo de nome e contato via
       PessoaPicker (autocomplete do catálogo de pessoas — catalogo-pessoas-almoco).
     jornadas_afetadas: [J01, J02, J03, J04, J05, J06, J07, J08]
     criticidade: alta
@@ -479,13 +479,13 @@ features_necessarias_consolidadas:
     criticidade: alta
     justificativa: Requisito BR-AUTH-003; experiência essencial para novos voluntários via link compartilhado
 
-  - nome: Campo de nota opcional por item de prato takeout
+  - nome: Campo de anotação opcional da reserva
     descricao_funcional: >-
-      Campo de texto livre associado ao item, relevante para takeout-completa;
-      exibido apenas quando mode = takeout-completa.
+      Campo de texto livre (até 500 caracteres) associado à reserva inteira, não a um
+      item; substitui a antiga nota por item de prato takeout.
     jornadas_afetadas: [J03]
     criticidade: baixa
-    justificativa: Requisito BR-ALM-RSV-003 (campo notes); útil para personalização de marmitas
+    justificativa: Requisito BR-ALM-RSV-031 (campo anotacao); a observação por item (BR-ALM-RSV-003, campo notes) foi removida em 2026-11-28
 
 inconsistencias_encontradas: []
 

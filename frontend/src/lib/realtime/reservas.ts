@@ -93,6 +93,7 @@ function normalizeReserva(
     createdBy: String(data.createdBy ?? ""),
     updatedAt: toIso(data.updatedAt),
     pessoaId: String(data.pessoaId ?? ""),
+    anotacao: String(data.anotacao ?? ""),
   };
 }
 
@@ -106,7 +107,6 @@ function normalizeItems(raw: unknown): RawReserva["items"] {
         m.categoria ?? "",
       ) as RawReserva["items"][number]["categoria"],
       quantidade: Number(m.quantidade ?? 0),
-      notes: String(m.notes ?? ""),
     };
   });
 }

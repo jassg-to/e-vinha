@@ -219,6 +219,11 @@ test.describe("folha-takeout — fluxo almoco", () => {
       page.getByRole("columnheader", { name: "Vegana" }),
     ).toBeVisible();
 
+    // Totais por tipo inline no cabeçalho da coluna (2 potes de tradicional).
+    await expect(
+      page.getByRole("columnheader", { name: "Tradicional ×2" }),
+    ).toBeVisible();
+
     // Botão Imprimir presente.
     await expect(page.getByRole("button", { name: "Imprimir" })).toBeVisible();
 

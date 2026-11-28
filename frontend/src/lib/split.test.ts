@@ -55,9 +55,7 @@ describe("computeAPagar", () => {
 
   it("calcula corretamente para item adulto", () => {
     const side = makeSide({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 3, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 3 }],
     });
     // 3 × 2000 = 6000
     expect(computeAPagar(side, eventoBase)).toBe(6000);
@@ -65,9 +63,7 @@ describe("computeAPagar", () => {
 
   it("calcula corretamente para item infantil — precoInfantil independente (AD-028)", () => {
     const side = makeSide({
-      items: [
-        { type: "vegana", categoria: "infantil", quantidade: 2, notes: "" },
-      ],
+      items: [{ type: "vegana", categoria: "infantil", quantidade: 2 }],
     });
     // 2 × 1000 = 2000 (NÃO adulto × 0.5)
     expect(computeAPagar(side, eventoBase)).toBe(2000);
@@ -75,7 +71,7 @@ describe("computeAPagar", () => {
 
   it("calcula corretamente para item pote", () => {
     const side = makeSide({
-      items: [{ type: "simples", categoria: "pote", quantidade: 1, notes: "" }],
+      items: [{ type: "simples", categoria: "pote", quantidade: 1 }],
     });
     // 1 × 1500 = 1500
     expect(computeAPagar(side, eventoBase)).toBe(1500);
@@ -88,7 +84,6 @@ describe("computeAPagar", () => {
           type: "tradicional",
           categoria: "takeout-completo",
           quantidade: 2,
-          notes: "",
         },
       ],
     });
@@ -99,8 +94,8 @@ describe("computeAPagar", () => {
   it("soma múltiplas categorias", () => {
     const side = makeSide({
       items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 2, notes: "" },
-        { type: "vegana", categoria: "infantil", quantidade: 1, notes: "" },
+        { type: "tradicional", categoria: "adulto", quantidade: 2 },
+        { type: "vegana", categoria: "infantil", quantidade: 1 },
       ],
     });
     // 2×2000 + 1×1000 = 5000
@@ -124,9 +119,7 @@ describe("computeAPagar", () => {
 
   it("subtrai pagamentos", () => {
     const side = makeSide({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
       payments: [{ method: "dinheiro", amount: 1500 }],
     });
     // 2000 - 1500 = 500
@@ -136,8 +129,8 @@ describe("computeAPagar", () => {
   it("cenário completo: itens + produto + extra - pagamento", () => {
     const side = makeSide({
       items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-        { type: "vegana", categoria: "infantil", quantidade: 1, notes: "" },
+        { type: "tradicional", categoria: "adulto", quantidade: 1 },
+        { type: "vegana", categoria: "infantil", quantidade: 1 },
       ],
       productItems: [
         { produtoId: "p1", name: "Suco", price: 600, quantity: 2 }, // 1200
@@ -151,9 +144,7 @@ describe("computeAPagar", () => {
 
   it("pode retornar negativo quando pagamentos excedem o total (doação)", () => {
     const side = makeSide({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
       payments: [{ method: "dinheiro", amount: 3000 }],
     });
     // 2000 - 3000 = -1000
@@ -295,15 +286,14 @@ describe("isDivisible", () => {
       createdBy: "uid1",
       updatedAt: "2026-01-01T00:00:00Z",
       pessoaId: "",
+      anotacao: "",
       ...overrides,
     };
   }
 
   it("units ≥ 2 via itens → divisível", () => {
     const r = makeReserva({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 2, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 2 }],
     });
     expect(isDivisible(r)).toBe(true);
   });
@@ -319,9 +309,7 @@ describe("isDivisible", () => {
 
   it("units ≥ 2 via misto (item + produto) → divisível", () => {
     const r = makeReserva({
-      items: [
-        { type: "simples", categoria: "adulto", quantidade: 1, notes: "" },
-      ],
+      items: [{ type: "simples", categoria: "adulto", quantidade: 1 }],
       productItems: [
         { produtoId: "p1", name: "Suco", price: 500, quantity: 1 },
       ],
@@ -331,18 +319,14 @@ describe("isDivisible", () => {
 
   it("1 item qty=1 sem extraCharge → indivisível", () => {
     const r = makeReserva({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
     });
     expect(isDivisible(r)).toBe(false);
   });
 
   it("1 item + extraCharge > 0 → divisível", () => {
     const r = makeReserva({
-      items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-      ],
+      items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
       extraCharge: 1,
     });
     expect(isDivisible(r)).toBe(true);
@@ -365,8 +349,8 @@ describe("isDivisible", () => {
   it("qty=0 em todos os itens → conta como units=0", () => {
     const r = makeReserva({
       items: [
-        { type: "tradicional", categoria: "adulto", quantidade: 0, notes: "" },
-        { type: "vegana", categoria: "infantil", quantidade: 0, notes: "" },
+        { type: "tradicional", categoria: "adulto", quantidade: 0 },
+        { type: "vegana", categoria: "infantil", quantidade: 0 },
       ],
     });
     expect(isDivisible(r)).toBe(false);

@@ -65,6 +65,7 @@
   import { somaDinheiro } from "$lib/fundoCaixa";
   import PessoaPicker from "$lib/components/pessoas/PessoaPicker.svelte";
   import VinculoPessoaControl from "$lib/components/pessoas/VinculoPessoaControl.svelte";
+  import AnotacaoField from "$lib/components/AnotacaoField.svelte";
   import OverrideConfirm from "$lib/components/OverrideConfirm.svelte";
   import { patchPessoaId } from "$lib/vinculo";
 
@@ -169,6 +170,7 @@
     productItems: [],
     extraCharge: 0,
     pessoaId: "",
+    anotacao: "",
   };
   let wiNome = $state("");
   let wiContato = $state("");
@@ -179,6 +181,8 @@
   let wiItems = $state<ReservaItemPayload[]>([]);
   let wiProductItems = $state<ProductItemPayload[]>([]);
   let wiExtra = $state(0);
+  // Anotação do walk-in (D6/D7): entra no "sujo" via reservaDraftDirty.
+  let wiAnotacao = $state("");
 
   // Preview de "A pagar" do walk-in em rascunho. ProductItems do payload não têm
   // price — enriquecer com o preço do produto carregado para o cálculo (RSV-009).
@@ -214,6 +218,8 @@
   // servidor em abrirEdicao, comparado contra edPessoaId por patchPessoaId.
   let edPessoaId = $state("");
   let edPessoaIdOriginal = $state("");
+  // Anotação da reserva em edição (D6/D7); semeada em abrirEdicao.
+  let edAnotacao = $state("");
   let edSeed = $state<ReservaDraft | null>(null);
   // fluxo de override de 409 na edição inline (P10, espelha o do walk-in):
   // motivo do 409 de pessoaId duplicado, ou null quando sem confirmação pendente.
@@ -541,6 +547,7 @@
           productItems: edProductItems,
           extraCharge: edExtra,
           pessoaId: edPessoaId,
+          anotacao: edAnotacao,
         },
         edSeed,
       );
@@ -562,6 +569,7 @@
           productItems: wiProductItems,
           extraCharge: wiExtra,
           pessoaId: wiPessoaId,
+          anotacao: wiAnotacao,
         },
         SEED_WALKIN_VAZIO,
       ) || rascunhoIdentidadeSujo(wiNome, wiContato)
@@ -583,6 +591,7 @@
     edForce = false;
     edPessoaId = "";
     edPessoaIdOriginal = "";
+    edAnotacao = "";
     edSeed = null;
     edicaoOverrideMotivo = null;
   }
@@ -594,7 +603,6 @@
       type: i.type,
       categoria: i.categoria,
       quantidade: i.quantidade,
-      notes: i.notes,
     }));
     edProductItems = r.productItems.map((pi) => ({
       produtoId: pi.produtoId,
@@ -604,11 +612,13 @@
     edForce = false;
     edPessoaId = r.pessoaId;
     edPessoaIdOriginal = r.pessoaId;
+    edAnotacao = r.anotacao;
     edSeed = {
       items: edItems.map((i) => ({ ...i })),
       productItems: edProductItems.map((pi) => ({ ...pi })),
       extraCharge: r.extraCharge,
       pessoaId: r.pessoaId,
+      anotacao: r.anotacao,
     };
     expansao = { tipo: "edicao", id };
   }
@@ -800,6 +810,7 @@
         extraCharge: edExtra,
         force: edForce || force,
         pessoaId: patchPessoaId(edPessoaIdOriginal, edPessoaId),
+        anotacao: edAnotacao,
       });
       snackbarStore.show({ text: "Reserva atualizada.", severity: "info" });
       fecharExpansao();
@@ -828,6 +839,7 @@
     wiNome = "";
     wiContato = "";
     wiPessoaId = "";
+    wiAnotacao = "";
     wiItems = [];
     wiProductItems = [];
     wiExtra = 0;
@@ -865,6 +877,7 @@
         force,
         walkIn: true,
         pessoaId: wiPessoaId,
+        anotacao: wiAnotacao,
       });
       snackbarStore.show({
         text: "Pedido walk-in adicionado.",
@@ -1121,6 +1134,14 @@
                       <span class="contato-text">{r.contact}</span>
                     {/if}
                   {/if}
+                  <!-- Anotação da reserva (D8): uma linha com reticências; o
+                       title mostra o texto inteiro, com as quebras. A expansão
+                       de edição mostra o campo completo. Texto puro, sem {@html}. -->
+                  {#if r.anotacao}
+                    <span class="anotacao-linha" title={r.anotacao}
+                      >{r.anotacao}</span
+                    >
+                  {/if}
                 </td>
 
                 <!-- Chegou? — controle de check-in em toda reserva; checked_in_at
@@ -1256,6 +1277,7 @@
                       onIdentidadeCorrigida={(id, ident) =>
                         (identidades = { ...identidades, [id]: ident })}
                     />
+                    <AnotacaoField bind:value={edAnotacao} />
                     <ReservaItemsEditor
                       bind:items={edItems}
                       bind:productItems={edProductItems}
@@ -1439,6 +1461,7 @@
                     required
                     requireVinculo
                   />
+                  <AnotacaoField bind:value={wiAnotacao} />
                   <ReservaItemsEditor
                     bind:items={wiItems}
                     bind:productItems={wiProductItems}
@@ -1659,6 +1682,20 @@
   .contato-text {
     display: block;
     font: var(--m3-body-small);
+    color: var(--m3c-on-surface-variant);
+  }
+  /* Uma linha com reticências (D8). max-width explícito: numa <td> de
+     table-layout auto, nowrap sem teto faria a coluna crescer em vez de cortar
+     (Risco 5). O teto tem de ser absoluto: com `min(100%, 28ch)` o percentual
+     é ignorado no cálculo intrínseco da tabela e a coluna chegou a 2000px. */
+  .anotacao-linha {
+    display: block;
+    max-width: 28ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: var(--m3-body-small);
+    font-style: italic;
     color: var(--m3c-on-surface-variant);
   }
   .contato-link {

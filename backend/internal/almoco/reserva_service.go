@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"cloud.google.com/go/firestore"
 	"google.golang.org/grpc/codes"
@@ -290,9 +291,6 @@ func snapToReserva(snap *firestore.DocumentSnapshot) *Reserva {
 					item.Categoria = v
 				}
 				item.Quantidade = toInt(m["quantidade"])
-				if v, ok := m["notes"].(string); ok {
-					item.Notes = v
-				}
 				r.Items = append(r.Items, item)
 			}
 		}
@@ -339,6 +337,10 @@ func snapToReserva(snap *firestore.DocumentSnapshot) *Reserva {
 	}
 	if v, ok := data["pessoaId"].(string); ok {
 		r.PessoaID = v
+	}
+	// Reserva antiga sem o campo = anotação vazia (D1). items[].notes legado é ignorado (D5).
+	if v, ok := data["anotacao"].(string); ok {
+		r.Anotacao = v
 	}
 	// garantir slices não-nulos para JSON ([] em vez de null)
 	if r.Items == nil {
@@ -965,6 +967,20 @@ func (s *Service) ListReservas(ctx context.Context, callerRoles map[string]strin
 	return reservas, nil
 }
 
+// maxAnotacaoRunas é o limite da anotação da reserva, contado em runas depois do trim (D2).
+const maxAnotacaoRunas = 500
+
+// normalizarAnotacao corta os espaços das pontas e recusa (400) mais de 500
+// runas depois do corte. Função pura e idempotente: o valor devolvido é o que
+// vai para Reserva.Anotacao (D2).
+func normalizarAnotacao(s string) (string, error) {
+	t := strings.TrimSpace(s)
+	if utf8.RuneCountInString(t) > maxAnotacaoRunas {
+		return "", &HTTPError{Code: http.StatusBadRequest, Message: MsgAnotacaoLonga}
+	}
+	return t, nil
+}
+
 // payloadToItems converte []ReservaItemPayload em []ReservaItem.
 func payloadToItems(items []ReservaItemPayload) []ReservaItem {
 	result := make([]ReservaItem, len(items))
@@ -973,7 +989,6 @@ func payloadToItems(items []ReservaItemPayload) []ReservaItem {
 			Type:       item.Type,
 			Categoria:  item.Categoria,
 			Quantidade: item.Quantidade,
-			Notes:      item.Notes,
 		}
 	}
 	return result
@@ -1002,6 +1017,10 @@ func (s *Service) CreateReserva(ctx context.Context, pr pessoas.Principal, event
 		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "pessoa é obrigatória"}
 	}
 	if err := validateReservaPayload(p); err != nil {
+		return nil, err
+	}
+	anotacao, err := normalizarAnotacao(p.Anotacao)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1142,6 +1161,7 @@ func (s *Service) CreateReserva(ctx context.Context, pr pessoas.Principal, event
 			UpdatedAt:    now,
 			CreatedBy:    pr.PessoaID,
 			PessoaID:     pessoaID,
+			Anotacao:     anotacao,
 		}
 		if err := tx.Create(reservaRef, reservaData(reserva)); err != nil {
 			return err
@@ -1191,6 +1211,10 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 		return nil, err
 	}
 	if err := validateReservaPayload(p); err != nil {
+		return nil, err
+	}
+	anotacao, err := normalizarAnotacao(p.Anotacao)
+	if err != nil {
 		return nil, err
 	}
 	// pessoaId no PATCH (P11, revoga o desvínculo da P10/D7): ausente
@@ -1477,6 +1501,7 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 			CreatedBy:    old.CreatedBy,
 			UpdatedAt:    now,
 			PessoaID:     newPessoaID, // mutável via PATCH (P10, revoga D7) — três estados via parseNullableField acima
+			Anotacao:     anotacao,    // full replace (D3); montado campo a campo, não a partir de old
 		}
 		if err := tx.Set(reservaRef, reservaData(reserva)); err != nil {
 			return err
@@ -1507,6 +1532,10 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 				detalhe += fmt.Sprintf("; vínculo trocado de pessoa %s para %s", old.PessoaID, newPessoaID)
 			}
 		}
+		if anotacao != old.Anotacao {
+			// Só o fato, nunca o texto: anotação é texto livre que pode ter dado pessoal (D4).
+			detalhe += "; anotação alterada"
+		}
 		if pessoaCurada {
 			detalhe += pessoas.SufixoCuraVinculo
 		}
@@ -1526,6 +1555,10 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 
 // reservaData monta o mapa persistido em reservas/{id} (camelCase).
 // APagar não é incluído — derivado, não persistido (RSV-009).
+// ATENÇÃO (Risco 2): todo campo persistido novo precisa entrar aqui E em
+// snapToReserva; toda mutação regrava o documento inteiro por este par, e um
+// campo que só um dos lados conhece se perde em silêncio no próximo pagamento
+// ou check-in.
 func reservaData(r *Reserva) map[string]interface{} {
 	items := make([]map[string]interface{}, len(r.Items))
 	for i, item := range r.Items {
@@ -1533,7 +1566,6 @@ func reservaData(r *Reserva) map[string]interface{} {
 			"type":       item.Type,
 			"categoria":  item.Categoria,
 			"quantidade": item.Quantidade,
-			"notes":      item.Notes,
 		}
 	}
 	productItems := make([]map[string]interface{}, len(r.ProductItems))
@@ -1562,5 +1594,6 @@ func reservaData(r *Reserva) map[string]interface{} {
 		"createdBy":    r.CreatedBy,
 		"updatedAt":    r.UpdatedAt,
 		"pessoaId":     r.PessoaID,
+		"anotacao":     r.Anotacao,
 	}
 }

@@ -16,15 +16,17 @@
   import OverrideConfirm from "$lib/components/OverrideConfirm.svelte";
   import VagasRestantes from "$lib/components/VagasRestantes.svelte";
   import PessoaPicker from "$lib/components/pessoas/PessoaPicker.svelte";
+  import AnotacaoField from "$lib/components/AnotacaoField.svelte";
 
   const eventoId = $page.params.id ?? "";
 
   let name = $state("");
   let contact = $state("");
   let pessoaId = $state("");
-  let items = $state<ReservaItemPayload[]>([
-    { type: "simples", categoria: "adulto", quantidade: 1, notes: "" },
-  ]);
+  // Nasce vazia (D10): o operador marca os pratos; "Criar reserva" continua
+  // desabilitado até haver ao menos um prato ou produto.
+  let items = $state<ReservaItemPayload[]>([]);
+  let anotacao = $state("");
   let productItems = $state<ProductItemPayload[]>([]);
   let extraCharge = $state(0);
   let produtos = $state<Produto[]>([]);
@@ -58,6 +60,7 @@
         extraCharge,
         force,
         pessoaId,
+        anotacao,
       });
       snackbarStore.show({ text: "Reserva criada.", severity: "info" });
       goto(`/almoco/eventos/${eventoId}/reservas`);
@@ -103,6 +106,8 @@
     <VagasRestantes
       meatRemaining={eventoAtual.meatRemaining}
       veganRemaining={eventoAtual.veganRemaining}
+      meatCapacity={eventoAtual.meatCapacity}
+      veganCapacity={eventoAtual.veganCapacity}
     />
   {/if}
 
@@ -122,6 +127,8 @@
       required
       requireVinculo
     />
+
+    <AnotacaoField bind:value={anotacao} />
 
     <ReservaItemsEditor
       bind:items

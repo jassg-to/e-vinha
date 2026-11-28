@@ -6,7 +6,6 @@ import {
   quantidadeDeItem,
   incrementItem,
   decrementItem,
-  setItemNotes,
   subtotalReserva,
   type PrecosEvento,
 } from "./reservaItens";
@@ -22,7 +21,6 @@ const item = (over: Partial<ReservaItemPayload> = {}): ReservaItemPayload => ({
   type: "simples",
   categoria: "adulto",
   quantidade: 1,
-  notes: "",
   ...over,
 });
 
@@ -36,10 +34,10 @@ describe("precoCategoria", () => {
 });
 
 describe("incrementItem / decrementItem / quantidadeDeItem", () => {
-  it("cria o item com quantidade 1 e notes vazias quando a célula não existe", () => {
+  it("cria o item com quantidade 1 quando a célula não existe", () => {
     const out = incrementItem([], "tradicional", "pote");
     expect(out).toEqual([
-      { type: "tradicional", categoria: "pote", quantidade: 1, notes: "" },
+      { type: "tradicional", categoria: "pote", quantidade: 1 },
     ]);
   });
 
@@ -66,24 +64,6 @@ describe("incrementItem / decrementItem / quantidadeDeItem", () => {
 
   it("decrementar célula inexistente é no-op", () => {
     expect(decrementItem([item()], "vegana", "pote")).toEqual([item()]);
-  });
-
-  it("preserva notes ao incrementar", () => {
-    const out = incrementItem(
-      [item({ notes: "sem couve" })],
-      "simples",
-      "adulto",
-    );
-    expect(out[0].notes).toBe("sem couve");
-  });
-});
-
-describe("setItemNotes", () => {
-  it("grava notes só na célula alvo", () => {
-    const lista = [item(), item({ categoria: "infantil" })];
-    const out = setItemNotes(lista, "simples", "infantil", "sem feijão");
-    expect(out[0].notes).toBe("");
-    expect(out[1].notes).toBe("sem feijão");
   });
 });
 
