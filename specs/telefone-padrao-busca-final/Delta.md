@@ -24,7 +24,7 @@
 - **Busca da tabela do Caixa — substring do texto do contato** → termo só de dígitos casa pelos dígitos do contato, independentemente da formatação (alinhado com a lista de reservas).
 - **Filtro da Recepção — só por nome** → nome, ou dígitos do contato da Pessoa.
 - **Lista de Membros — busca só por nome** → nome, ou dígitos do telefone (com a visibilidade por papel).
-- **Folha de take-out, coluna "Telefone" — texto cru** → texto formatado.
+- **Folha de take-out, coluna de contato (cabeçalho "Contato") — texto cru** → texto formatado.
 
 - **Pessoa sintética do importador "Importação de dados reais (carga histórica)" → renomeada "Migrações de sistema"**, passando a ser o ator de audit também da migração de telefones. Audits antigos mantêm o nome histórico.
 
