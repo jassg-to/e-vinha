@@ -1578,9 +1578,10 @@ func TestIntegration_Reserva_Anotacao_PatchAuditSufixo(t *testing.T) {
 
 	evID, _, rsv := anotacaoSetup(t, client, svc, "a")
 	itens := []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}}
+	const textoAnotacao = "paga o da mãe também" // distintivo: não pode aparecer no audit (D4)
 
 	time.Sleep(10 * time.Millisecond)
-	up, err := svc.UpdateReserva(ctx, pr, evID, rsv.ID, almoco.ReservaPayload{Items: itens, Anotacao: "b"})
+	up, err := svc.UpdateReserva(ctx, pr, evID, rsv.ID, almoco.ReservaPayload{Items: itens, Anotacao: textoAnotacao})
 	if err != nil {
 		t.Fatalf("UpdateReserva: %v", err)
 	}
@@ -1590,15 +1591,15 @@ func TestIntegration_Reserva_Anotacao_PatchAuditSufixo(t *testing.T) {
 	if a := ultimoAuditDaReserva(t, client, rsv.ID); !strings.HasSuffix(a, "; anotação alterada") {
 		t.Errorf("audit = %q, esperava sufixo '; anotação alterada'", a)
 	}
-	if strings.Contains(ultimoAuditDaReserva(t, client, rsv.ID), "\"b\"") {
-		t.Error("o texto da anotação não pode ir para o audit")
+	if a := ultimoAuditDaReserva(t, client, rsv.ID); strings.Contains(a, "paga o da mãe") {
+		t.Errorf("o texto da anotação não pode ir para o audit: %q", a)
 	}
 
 	// Caso negativo: muda só os itens, mesma anotação (com espaços nas pontas, que o trim corta).
 	time.Sleep(10 * time.Millisecond)
 	if _, err := svc.UpdateReserva(ctx, pr, evID, rsv.ID, almoco.ReservaPayload{
 		Items:    []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 2}},
-		Anotacao: "  b  ",
+		Anotacao: "  " + textoAnotacao + "  ",
 	}); err != nil {
 		t.Fatalf("UpdateReserva itens: %v", err)
 	}
