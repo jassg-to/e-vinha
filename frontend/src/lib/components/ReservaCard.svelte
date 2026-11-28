@@ -4,16 +4,18 @@
   import PaymentBadge from "./PaymentBadge.svelte";
   import StatusBadge from "./StatusBadge.svelte";
   import { formatDiaMesHoraBR } from "$lib/format";
+  import { instante } from "$lib/reservasOrdenacao";
 
   type Props = { reserva: Reserva; mostrarAtualizacao?: boolean };
   let { reserva, mostrarAtualizacao = false }: Props = $props();
 
   let data = $derived(deriveReservaCardData(reserva));
-  // Carimbo só quando pedido e a data parseia (nunca "Invalid Date").
+  // Carimbo só quando pedido e a data é válida: nunca "Invalid Date" nem o
+  // zero do Go (mesmo critério que manda a reserva ao fim da ordenação).
   let atualizadaEm = $derived.by(() => {
     if (!mostrarAtualizacao) return null;
-    const d = new Date(reserva.updatedAt);
-    return Number.isNaN(d.getTime()) ? null : formatDiaMesHoraBR(d);
+    if (instante(reserva.updatedAt) === Number.NEGATIVE_INFINITY) return null;
+    return formatDiaMesHoraBR(new Date(reserva.updatedAt));
   });
 </script>
 

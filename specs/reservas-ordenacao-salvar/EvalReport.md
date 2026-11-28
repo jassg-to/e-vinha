@@ -59,7 +59,7 @@ Nenhum 🔷 decisão: todos são código/teste faltando ou gap aceito com motivo
 2. **E2 + E3** — `ReservaCard`: não renderizar o carimbo quando `updatedAt` é o zero do Go (reaproveitar o critério já usado em `reservasOrdenacao.ts`, sem duplicar a constante); teste novo em `ReservaCardCarimbo.test.ts`.
 3. **E4** — comentário no topo de `ReservaCardCarimbo.test.ts` explicando por que o arquivo não se chama `ReservaCard.test.ts` (colisão de caixa com `reservaCard.test.ts`, TS1261).
 
-Fora da rodada: E5 (aceito, motivo na tabela). Pendência para a dona, não bloqueante: R10 do Architect (conferir o `Date.parse` de `updatedAt` com 6–9 casas de fração no Safari/iOS, já que o Playwright só roda Chromium).
+Fora da rodada: E5 (aceito, motivo na tabela). R10 do Architect (`Date.parse` de `updatedAt` com 6–9 casas de fração no Safari/iOS; o Playwright só roda Chromium): **aceito sem conferir pela Liz em 2026-11-28.** O pior efeito é degradação visual (ordem empata no fim, carimbo some), sem perda de dado.
 
 ## Veredito
 

@@ -227,6 +227,12 @@ test.describe("almoço — ordenação e Salvar/Descartar das reservas", () => {
     const qtd = page.locator(".step-n").first();
     await expect(qtd).toHaveText("3");
 
+    // Alvo de toque ≥44px nas ações do topo (Analyst §Regras, E1 da eval).
+    for (const nome of ["Salvar", "Descartar"]) {
+      const caixa = await topo(page, nome).boundingBox();
+      expect(caixa?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+
     await topo(page, "Descartar").click();
     const dialogo = page.getByRole("alertdialog");
     await expect(dialogo).toContainText("Descartar alterações?");

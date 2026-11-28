@@ -19,7 +19,7 @@ const CHAVE_ORDEM = "evinha:almoco:reservas:ordem";
 // Instante de updatedAt em ms; NaN e o zero do Go (0001-01-01) viram -Infinity
 // para irem ao fim na ordem decrescente. Nunca comparar a string: o Go corta
 // zeros finais da fração ("…:05.1Z" vs "…:05.12Z").
-function instante(updatedAt: string): number {
+export function instante(updatedAt: string): number {
   const t = Date.parse(updatedAt);
   if (Number.isNaN(t) || t <= Date.parse("0001-01-02T00:00:00Z")) {
     return Number.NEGATIVE_INFINITY;

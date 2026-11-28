@@ -194,19 +194,28 @@
     e.preventDefault();
     salvar();
   }
+  // Alvo de toque ≥44px (Analyst §Regras; frontend-svelte.md §8): o Button
+  // padrão do m3-svelte (size "s") tem 40px. `style` sobrescreve só a altura.
+  const alvoToque = "height: 44px;";
 </script>
 
 <section class="page">
   <!-- Sem backHref: a saída é "Descartar" (com confirmação se sujo). Descartar
        fica sempre visível, inclusive com a carga falhada (R2-W1). -->
   <PageHeader title="Reserva">
-    <Button variant="text" disabled={submitting} onclick={descartar}>
+    <Button
+      variant="text"
+      style={alvoToque}
+      disabled={submitting}
+      onclick={descartar}
+    >
       Descartar
     </Button>
     {#if loaded && reserva}
       <Button
         variant="filled"
         type="button"
+        style={alvoToque}
         disabled={!podeSalvar}
         onclick={salvar}
       >
@@ -238,12 +247,18 @@
       </p>
 
       <div class="actions">
-        <Button variant="filled" type="submit" disabled={!podeSalvar}>
+        <Button
+          variant="filled"
+          type="submit"
+          style={alvoToque}
+          disabled={!podeSalvar}
+        >
           Salvar
         </Button>
         <Button
           variant="text"
           type="button"
+          style={alvoToque}
           disabled={submitting}
           onclick={descartar}
         >
