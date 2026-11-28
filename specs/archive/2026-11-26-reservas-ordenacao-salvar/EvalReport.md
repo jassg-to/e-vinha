@@ -68,3 +68,19 @@ Fora da rodada: E5 (aceito, motivo na tabela). R10 do Architect (`Date.parse` de
 - [ ] **FAIL**
 
 Push: não elegível — o upstream andou desde o baseline (`fd50fa2` → `ed40d27`) e o veredito não é PASS completo.
+
+## Reavaliação — rodada de correção 1 (2026-11-28, commit `53fd59f`)
+
+Avaliador de contexto fresco (sonnet) sobre o diff da correção, com os sensores reexecutados pelo avaliador principal: lint, svelte-check 0/0 e build limpos; Vitest 832/832; e2e 201/201 e smoke novo 6/6 (agora com a asserção de 44px medida no navegador).
+
+| ID | Resultado |
+|----|-----------|
+| E1 | ✅ `style` do `Button` chega ao `<button>` e vence a classe `.s`; os 4 botões (topo e pé) com `height: 44px`; e2e mede os dois do topo (≥44). |
+| E2 | ✅ Carimbo some para o zero do Go e para data inválida, reaproveitando `instante()` (exportado de `reservasOrdenacao.ts`). |
+| E3 | ✅ Teste novo do zero do Go em `ReservaCardCarimbo.test.ts`. |
+| E4 | ✅ Comentário de divergência nas linhas 1–3 do teste. |
+| Regressão | ✅ Único consumidor de `ReservaCard` é a lista de reservas; sem ciclo de import; sem scope creep. |
+
+Observação sem peso: o e2e mede só os botões do topo; os do pé usam a mesma constante `alvoToque`.
+
+**Veredito final: PASS** (E5 aceito com motivo; R10 aceito pela Liz). Spec arquivada.
