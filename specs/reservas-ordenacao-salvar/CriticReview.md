@@ -91,8 +91,8 @@ Não se aplica (rodada 1).
 ### Decisões (para o user)
 | ID | Severidade | Finding | Opções | Recomendação |
 |----|------------|---------|--------|--------------|
-| R1-D1 (= R3 do Architect) | 🟢 | Logout, sessão expirada, 401 e perda de acesso descartam o rascunho sem perguntar. Com R1-B1 a regra ficou explícita e cobre também a perda de `roles.almoco`. | (a) Aceitar: sair sem perguntar nesses casos. (b) Perguntar antes do **logout voluntário** (exige mexer no fluxo de logout do AppBar, fora do escopo atual) | **(a)**: bloquear navegações de sessão prende o usuário; (b) amplia o escopo para o AppBar. **Não bloqueia** a implementação: (a) é o que está no plano |
-| R1-D2 (= R4 do Architect) | 🟢 | "Criar pessoa" no `PessoaPicker` da edição grava a `Pessoa` na hora. "Descartar" não a apaga, e ela fica no catálogo sem reserva. | (a) Aceitar (mesmo caso da correção inline de nome já aceito na Fase 1). (b) Pedir uma limpeza futura de `Pessoa` sem vínculo (outra feature) | **(a)**. **Não bloqueia**: o texto do diálogo já avisa que mudanças no cadastro de pessoa ficam |
+| R1-D1 (= R3 do Architect) | 🟢 | Logout, sessão expirada, 401 e perda de acesso descartam o rascunho sem perguntar. Com R1-B1 a regra ficou explícita e cobre também a perda de `roles.almoco`. | (a) Aceitar: sair sem perguntar nesses casos. (b) Perguntar antes do **logout voluntário** (exige mexer no fluxo de logout do AppBar, fora do escopo atual) | **(a)**: bloquear navegações de sessão prende o usuário; (b) amplia o escopo para o AppBar. **Não bloqueia** a implementação: (a) é o que está no plano. **Respondida pela Liz em 2026-11-28: (a).** |
+| R1-D2 (= R4 do Architect) | 🟢 | "Criar pessoa" no `PessoaPicker` da edição grava a `Pessoa` na hora. "Descartar" não a apaga, e ela fica no catálogo sem reserva. | (a) Aceitar (mesmo caso da correção inline de nome já aceito na Fase 1). (b) Pedir uma limpeza futura de `Pessoa` sem vínculo (outra feature) | **(a)**. **Não bloqueia**: o texto do diálogo já avisa que mudanças no cadastro de pessoa ficam. **Respondida pela Liz em 2026-11-28: (a).** |
 
 ### Sobrescreve rodadas anteriores
 - nenhuma
