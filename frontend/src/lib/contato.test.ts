@@ -1,6 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
   guessE164,
+  canonPhone,
+  normalizarContato,
+  formatarTelefone,
+  formatarContato,
   waMeUrl,
   waMeUsernameUrl,
   contactLink,
@@ -20,9 +24,15 @@ describe("guessE164", () => {
     expect(guessE164("+14165551234")).toBe("+14165551234");
   });
 
-  it("11 dígitos → +55 (celular BR, não-ambíguo)", () => {
+  it("11 dígitos → +55 (celular BR), salvo 1 + 3º dígito ≠ 9 → +1", () => {
     expect(guessE164("11900000000")).toBe("+5511900000000");
     expect(guessE164("11 9 0000-0000")).toBe("+5511900000000");
+    // 1 + 3º dígito ≠ 9 → US/CA com o 1 do país (telefone-padrao-busca-final)
+    expect(guessE164("14165551234")).toBe("+14165551234");
+    expect(guessE164("1 (416) 555-1234")).toBe("+14165551234");
+    // não começa com 1 → +55; 1 + 3º dígito 9 → +55
+    expect(guessE164("21987654321")).toBe("+5521987654321");
+    expect(guessE164("11987654321")).toBe("+5511987654321");
   });
 
   it("10 dígitos, area ∈ CA_EXCEPTIONS → +1 (carve-out CA)", () => {
@@ -241,12 +251,12 @@ describe("contactLink", () => {
     expect(contactLink("4165551234")).toEqual({
       href: "https://wa.me/14165551234",
       kind: "whatsapp",
-      display: "+14165551234",
+      display: "+1 (416) 555-1234",
     });
     expect(contactLink("11900000000")).toEqual({
       href: "https://wa.me/5511900000000",
       kind: "whatsapp",
-      display: "+5511900000000",
+      display: "+55 (11) 90000-0000",
     });
   });
 
@@ -254,12 +264,12 @@ describe("contactLink", () => {
     expect(contactLink("+14165551234")).toEqual({
       href: "https://wa.me/14165551234",
       kind: "whatsapp",
-      display: "+14165551234",
+      display: "+1 (416) 555-1234",
     });
     expect(contactLink("+5511900000000")).toEqual({
       href: "https://wa.me/5511900000000",
       kind: "whatsapp",
-      display: "+5511900000000",
+      display: "+55 (11) 90000-0000",
     });
   });
 
@@ -279,5 +289,117 @@ describe("contactLink", () => {
   it("ig:maria não vira link de WhatsApp (ordem de avaliação, R2)", () => {
     const link = contactLink("ig:maria");
     expect(link?.kind).toBe("instagram");
+  });
+});
+
+// --- telefone-padrao-busca-final: canonPhone / normalizarContato / formatação ---
+//
+// Tabelas REPLICADAS VERBATIM de TestCanonPhone_Canonizable /
+// TestCanonPhone_NonCanonizable (backend/internal/pessoas/service_test.go) e de
+// TestNormalizarContato (contato_test.go) — mitigação R6: as duas
+// implementações não podem divergir em silêncio (inclui o caso corrigido dos
+// 11 dígitos e CA_EXCEPTIONS).
+describe("canonPhone — espelha CanonPhone (Go)", () => {
+  const canonizaveis: [string, string][] = [
+    ["+14165551234", "+14165551234"],
+    ["+1 416 555 1234", "+14165551234"],
+    ["+55 (11) 98765-4321", "+5511987654321"],
+    ["  +14165551234  ", "+14165551234"],
+    ["4165551234", "+14165551234"],
+    ["(416) 555-1234", "+14165551234"],
+    ["1198765432", "+551198765432"],
+    ["4388765432", "+14388765432"],
+    ["11987654321", "+5511987654321"],
+    ["14165551234", "+14165551234"],
+    ["1 (416) 555-1234", "+14165551234"],
+    ["21987654321", "+5521987654321"],
+    ["+1 (416) 555-1234", "+14165551234"],
+  ];
+  for (const [entrada, quer] of canonizaveis) {
+    it(`${JSON.stringify(entrada)} → ${quer}`, () => {
+      expect(canonPhone(entrada)).toBe(quer);
+    });
+  }
+
+  const naoCanonizaveis = [
+    "",
+    "   ",
+    "+0123456789",
+    "+123",
+    "abc",
+    "555-1234",
+    "+" + "9999999999999999",
+  ];
+  for (const entrada of naoCanonizaveis) {
+    it(`${JSON.stringify(entrada)} → null`, () => {
+      expect(canonPhone(entrada)).toBeNull();
+    });
+  }
+});
+
+describe("normalizarContato — espelha NormalizarContato (Go)", () => {
+  const casos: [string, string, string][] = [
+    ["telefone +1 formatado → E.164", "+1 (416) 555-1234", "+14165551234"],
+    ["telefone +1 já E.164", "+14165551234", "+14165551234"],
+    ["telefone sem + infere +1", "416 555 1234", "+14165551234"],
+    ["11 dígitos começando com 1 → +1", "14165551234", "+14165551234"],
+    ["celular BR 11 dígitos → +55", "11987654321", "+5511987654321"],
+    ["+55 formatado → E.164", "+55 (11) 98765-4321", "+5511987654321"],
+    ["telefone não canonizável: só trim", "  555-1234 ", "555-1234"],
+    ["+ incompleto não canoniza: como veio", "+1 416 555", "+1 416 555"],
+    ["username: só trim", "  @Maria.Silva ", "@Maria.Silva"],
+    ["instagram: só trim", " ig:maria ", "ig:maria"],
+    ["texto livre: só trim", " Recado ", "Recado"],
+    ["vazio", "", ""],
+    ["só espaços", "   ", ""],
+  ];
+  for (const [nome, entrada, quer] of casos) {
+    it(`${nome}: ${JSON.stringify(entrada)} → ${JSON.stringify(quer)}`, () => {
+      expect(normalizarContato(entrada)).toBe(quer);
+    });
+  }
+});
+
+describe("formatarTelefone", () => {
+  it("+1 → +1 (AAA) PPP-NNNN", () => {
+    expect(formatarTelefone("+14165557391")).toBe("+1 (416) 555-7391");
+  });
+  it("+55 celular (11 dígitos nacionais) → +55 (DD) 9NNNN-NNNN", () => {
+    expect(formatarTelefone("+5511987654321")).toBe("+55 (11) 98765-4321");
+  });
+  it("+55 fixo (10 dígitos nacionais) → +55 (DD) NNNN-NNNN", () => {
+    expect(formatarTelefone("+551134567890")).toBe("+55 (11) 3456-7890");
+  });
+  it("outro país → como veio", () => {
+    expect(formatarTelefone("+447911123456")).toBe("+447911123456");
+    expect(formatarTelefone("+351912345678")).toBe("+351912345678");
+  });
+  it("+1 com tamanho errado → como veio", () => {
+    expect(formatarTelefone("+1416555")).toBe("+1416555");
+  });
+});
+
+describe("formatarContato", () => {
+  it("telefone canonizável (cru ou já E.164) → formatado", () => {
+    expect(formatarContato("+14165557391")).toBe("+1 (416) 555-7391");
+    expect(formatarContato("4165557391")).toBe("+1 (416) 555-7391");
+    expect(formatarContato("(416) 555-7391")).toBe("+1 (416) 555-7391");
+    expect(formatarContato("11987654321")).toBe("+55 (11) 98765-4321");
+    expect(formatarContato("+5511987654321")).toBe("+55 (11) 98765-4321");
+  });
+  it("outro país canonizável → E.164 como está", () => {
+    expect(formatarContato("+447911123456")).toBe("+447911123456");
+  });
+  it("telefone não canonizável → como está", () => {
+    expect(formatarContato("555-1234")).toBe("555-1234");
+    expect(formatarContato("+1 416 555")).toBe("+1 416 555");
+  });
+  it("username, Instagram e texto livre → intactos", () => {
+    expect(formatarContato("@maria.silva")).toBe("@maria.silva");
+    expect(formatarContato("ig:maria")).toBe("ig:maria");
+    expect(formatarContato("Recado do vizinho")).toBe("Recado do vizinho");
+  });
+  it("vazio → vazio", () => {
+    expect(formatarContato("")).toBe("");
   });
 });

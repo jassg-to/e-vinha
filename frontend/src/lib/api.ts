@@ -792,17 +792,12 @@ export const api = {
 
   // --- Catálogo de pessoas (catalogo-pessoas) ---
 
-  // Busca por nome: prefixo sobre nameFold (o backend normaliza a entrada).
-  searchPessoasByNome(nome: string): Promise<Pessoa[]> {
-    return apiFetch(`/api/v1/pessoas?nome=${encodeURIComponent(nome)}`);
-  },
-
-  // Busca por contato: o backend classifica a entrada (telefone ou username
-  // de WhatsApp) e compara por igualdade de phoneKey/usernameKey — os dois
-  // ramos, ampliação sobre a busca só-telefone de antes desta feature.
-  // Entrada que não classifica como nenhum dos dois → [] (sem erro).
-  searchPessoasByContato(contato: string): Promise<Pessoa[]> {
-    return apiFetch(`/api/v1/pessoas?contato=${encodeURIComponent(contato)}`);
+  // Busca única do PessoaPicker (telefone-padrao-busca-final): o SERVIDOR
+  // decide a estratégia a partir do texto — nome (prefixo), telefone completo
+  // (igualdade), final do telefone (4+ dígitos) ou username. Entrada que a
+  // estratégia não casa → [] (sem erro); vazia → 400.
+  searchPessoas(q: string): Promise<Pessoa[]> {
+    return apiFetch(`/api/v1/pessoas?q=${encodeURIComponent(q)}`);
   },
 
   createPessoa(payload: CreatePessoaPayload): Promise<Pessoa> {

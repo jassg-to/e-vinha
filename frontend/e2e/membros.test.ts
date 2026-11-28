@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { clearNonFixturePessoas } from "./global-setup.ts";
 
 /**
@@ -147,13 +148,7 @@ test.describe("secretario — cadastro, virada de status e unicidade", () => {
     await abrirNovoMembroForm(page);
 
     const form = page.locator('form:has-text("Novo membro")');
-    await form.locator('input[type="text"]').nth(0).fill(NOME);
-    await form.locator('input[type="text"]').nth(1).fill(TELEFONE);
-
-    // Sem match no catálogo (coleção limpa) → aparece o botão "Criar".
-    const criar = page.getByRole("button", { name: /^Criar/ });
-    await expect(criar).toBeVisible();
-    await criar.click();
+    await criarPessoaNoPicker(form, { nome: NOME, contato: TELEFONE });
     await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
 
     await selecionarDataRegistroAnoPassado(page);
@@ -211,12 +206,7 @@ test.describe("voluntario — visibilidade por papel", () => {
     await abrirNovoMembroForm(page);
 
     const form = page.locator('form:has-text("Novo membro")');
-    await form.locator('input[type="text"]').nth(0).fill(NOME);
-    await form.locator('input[type="text"]').nth(1).fill(TELEFONE);
-
-    const criar = page.getByRole("button", { name: /^Criar/ });
-    await expect(criar).toBeVisible();
-    await criar.click();
+    await criarPessoaNoPicker(form, { nome: NOME, contato: TELEFONE });
     await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
 
     await selecionarDataRegistroAnoPassado(page);
@@ -238,7 +228,8 @@ test.describe("voluntario — visibilidade por papel", () => {
     await card.click();
     await expect(page).toHaveURL(/\/membros\/[^/]+$/);
     await expect(page.getByText("Contato:")).toBeVisible();
-    await expect(page.getByText(TELEFONE)).toBeVisible();
+    // A tela mostra o contato formatado (telefone-padrao-busca-final).
+    await expect(page.getByText("+1 (416) 555-1111")).toBeVisible();
     await expect(page.getByText("Endereço:")).toHaveCount(0);
     await expect(page.getByText("Telefone (filiação):")).toHaveCount(0);
     await expect(

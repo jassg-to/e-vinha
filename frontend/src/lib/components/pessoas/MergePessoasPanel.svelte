@@ -8,6 +8,7 @@
     type MergeResult,
     type MergePessoasPayload,
   } from "$lib/api";
+  import { formatarContato } from "$lib/contato";
   import type { Origem } from "$lib/types";
   import { snackbarStore } from "$lib/stores/snackbar";
 
@@ -127,6 +128,12 @@
   function fmt(v: string): string {
     return v.trim() !== "" ? v : "—";
   }
+
+  // Contato da Pessoa e telefone de filiação aparecem formatados
+  // (telefone-padrao-busca-final); o endereço segue por `fmt`.
+  function fmtContato(v: string): string {
+    return fmt(formatarContato(v));
+  }
 </script>
 
 <div class="painel">
@@ -199,7 +206,7 @@
         <p class="campo-fixo"><strong>Nome:</strong> {preview.target.name}</p>
         <p class="campo-fixo">
           <strong>Contato:</strong>
-          {fmt(preview.target.contact)}
+          {fmtContato(preview.target.contact)}
         </p>
       </div>
       <div class="comparacao-coluna">
@@ -210,7 +217,7 @@
         </p>
         <p class="campo-fixo">
           <strong>Contato:</strong>
-          {fmt(preview.duplicate.contact)}
+          {fmtContato(preview.duplicate.contact)}
         </p>
       </div>
     </div>
@@ -254,7 +261,7 @@
           class:selected={origemContact === "target"}
           onclick={() => (origemContact = "target")}
         >
-          {fmt(preview.target.contact)}
+          {fmtContato(preview.target.contact)}
         </button>
         <button
           type="button"
@@ -262,7 +269,7 @@
           class:selected={origemContact === "duplicate"}
           onclick={() => (origemContact = "duplicate")}
         >
-          {fmt(preview.duplicate.contact)}
+          {fmtContato(preview.duplicate.contact)}
         </button>
       </div>
     </div>
@@ -377,7 +384,7 @@
                 class:selected={origemTelefoneMembro === "target"}
                 onclick={() => (origemTelefoneMembro = "target")}
               >
-                {fmt(preview.membroTarget.telefone ?? "")}
+                {fmtContato(preview.membroTarget.telefone ?? "")}
               </button>
               <button
                 type="button"
@@ -385,7 +392,7 @@
                 class:selected={origemTelefoneMembro === "duplicate"}
                 onclick={() => (origemTelefoneMembro = "duplicate")}
               >
-                {fmt(preview.membroDuplicate.telefone ?? "")}
+                {fmtContato(preview.membroDuplicate.telefone ?? "")}
               </button>
             </div>
           </div>

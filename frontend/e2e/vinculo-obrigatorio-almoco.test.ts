@@ -122,7 +122,8 @@ test.describe("almoço — criação de reserva bloqueada sem vínculo", () => {
     ).toBeDisabled();
 
     // Cria/vincula a Pessoa pelo picker — pessoaId deixa de ser "".
-    await page.getByRole("button", { name: `Criar "${nomePessoa}"` }).click();
+    await page.getByRole("button", { name: "Criar pessoa" }).click();
+    await page.getByRole("button", { name: "Criar", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "Criar reserva" }),
     ).toBeEnabled();

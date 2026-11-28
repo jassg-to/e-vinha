@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	mw "github.com/jassg-to/e-vinha/backend/internal/middleware"
@@ -59,36 +60,24 @@ func (h *Handler) Router(mergeRoutes http.Handler, rolesHandler http.HandlerFunc
 	return r
 }
 
-// GET /api/v1/pessoas?nome=<q>  |  ?contato=<q>
-// Exatamente um dos dois parâmetros deve vir preenchido; senão 400.
+// GET /api/v1/pessoas?q=<texto>
+// Omnibar do PessoaPicker: o SERVIDOR decide se a entrada é nome, telefone
+// (completo ou final de 4+ dígitos) ou username (SearchOmnibar). `q` ausente
+// ou vazio → 400.
 //
-// `?telefone=` foi RENOMEADO para `?contato=` (breaking, deliberado — D1/
-// Architect §Mudanças de contrato 1). Sem alias: o SPA é o único consumidor
-// desta API e faz deploy junto com o backend, então não existe janela de
-// incompatibilidade a proteger — manter `?telefone=` eternizaria o
-// vocabulário que esta feature veio corrigir.
+// `?nome=` e `?contato=` FORAM REMOVIDOS (telefone-padrao-busca-final, decisão
+// da Liz de 2026-11-28; antes disso `?telefone=` já tinha sido renomeado para
+// `?contato=`, sem alias). O SPA é o único consumidor e faz deploy junto com o
+// backend, então não há janela de incompatibilidade a proteger: um cliente
+// antigo que mande só `nome`/`contato` cai no mesmo 400 de "sem q".
 func (h *Handler) searchPessoas(w http.ResponseWriter, r *http.Request) {
-	nome := r.URL.Query().Get("nome")
-	contato := r.URL.Query().Get("contato")
-	roles := PrincipalFromContext(r.Context()).Roles
-
-	hasNome := nome != ""
-	hasContato := contato != ""
-	if hasNome == hasContato {
-		// ambos vazios ou ambos preenchidos.
-		writeError(w, http.StatusBadRequest, "informe nome ou contato para buscar")
+	q := r.URL.Query().Get("q")
+	if strings.TrimSpace(q) == "" {
+		writeError(w, http.StatusBadRequest, "informe um texto para buscar")
 		return
 	}
-
-	var (
-		pessoas []*Pessoa
-		err     error
-	)
-	if hasNome {
-		pessoas, err = h.svc.SearchByNome(r.Context(), roles, nome)
-	} else {
-		pessoas, err = h.svc.SearchByContato(r.Context(), roles, contato)
-	}
+	roles := PrincipalFromContext(r.Context()).Roles
+	pessoas, err := h.svc.SearchOmnibar(r.Context(), roles, q)
 	if err != nil {
 		writeServiceError(w, err)
 		return

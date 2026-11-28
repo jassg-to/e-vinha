@@ -6,6 +6,7 @@ import {
   PROJECT_ID,
   USERS,
 } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { seedPessoa, foldName } from "./global-setup.ts";
 
 /**
@@ -83,8 +84,8 @@ async function clearCollection(url: string): Promise<void> {
 // nameFold — nenhum outro seed de e2e precisava de busca por nome antes
 // desta spec. O happy-path 3 (excluir pelo histórico) busca a pessoa pelo
 // PessoaPicker em /atendimento/passes, e a busca do backend
-// (pessoas.SearchByNome) filtra por nameFold, não por name: sem esta
-// escrita extra, GET /pessoas?nome=... devolve [] e a opção nunca aparece
+// (a busca de pessoas) filtra por nameFold, não por name: sem esta
+// escrita extra, GET /pessoas?q=... devolve [] e a opção nunca aparece
 // (achado ao rodar o smoke real — a primeira versão deste teste usava
 // seedPessoa puro e travava esperando um <option> que nunca chegava).
 async function seedPessoaBuscavel(
@@ -247,8 +248,7 @@ test.describe("happy-path 1 — passe avulso pela porta", () => {
     await page
       .getByRole("button", { name: "Nova pessoa para passe", exact: true })
       .click();
-    await page.locator('input[type="text"]').first().fill(SEED_AVULSO_NOME);
-    await page.getByRole("button", { name: /^Criar/ }).click();
+    await criarPessoaNoPicker(page, { nome: SEED_AVULSO_NOME });
     await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
     await page
       .getByRole("button", { name: "Registrar passe", exact: true })

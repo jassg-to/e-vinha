@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID, USERS, type Role } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { clearNonFixturePessoas, seedPessoa } from "./global-setup.ts";
 import type { Browser, Page } from "@playwright/test";
 
@@ -189,8 +190,7 @@ async function criarReservaComPessoaNova(
 ): Promise<void> {
   await page.goto(`/almoco/eventos/${eventoId}/reservas/novo`);
   await page.getByRole("button", { name: "Adicionar Simples Adulto" }).click();
-  await page.locator('input[type="text"]').first().fill(nome);
-  await page.getByRole("button", { name: `Criar "${nome}"` }).click();
+  await criarPessoaNoPicker(page, { nome: nome });
   await expect(
     page.getByRole("button", { name: "Criar reserva" }),
   ).toBeEnabled();

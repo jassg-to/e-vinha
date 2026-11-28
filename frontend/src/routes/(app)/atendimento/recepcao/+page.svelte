@@ -23,6 +23,7 @@
   import PessoaPicker from "$lib/components/pessoas/PessoaPicker.svelte";
   import { snackbarStore } from "$lib/stores/snackbar";
   import { todayLocalISO, formatDateBR } from "$lib/format";
+  import { casaNomeOuContato } from "$lib/buscaContato";
 
   const hoje = todayLocalISO();
 
@@ -33,14 +34,14 @@
   let itens = $state<CheckinItem[]>([]);
   let loaded = $state(false);
 
-  // Filtro por nome — client-side sobre a lista já carregada, sem round-trip.
+  // Filtro por nome OU por dígitos do contato — client-side sobre a lista já
+  // carregada, sem round-trip (telefone-padrao-busca-final D8): "1234" acha o
+  // item cujo contato termina em 1234, qualquer que seja a formatação gravada.
   let filtro = $state("");
   let itensFiltrados = $derived(
     filtro.trim() === ""
       ? itens
-      : itens.filter((i) =>
-          i.name.toLowerCase().includes(filtro.trim().toLowerCase()),
-        ),
+      : itens.filter((i) => casaNomeOuContato(i.name, filtro, i.contact)),
   );
 
   // Atendentes para o select de voluntário efetivo do emergencial. Lista vazia
@@ -472,7 +473,11 @@
     </form>
   {/if}
 
-  <TextField label="Filtrar por nome" type="text" bind:value={filtro} />
+  <TextField
+    label="Filtrar por nome ou telefone"
+    type="text"
+    bind:value={filtro}
+  />
 
   {#if !loaded}
     <LoadingFeedback variant="spinner" label="Carregando a lista de hoje…" />

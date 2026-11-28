@@ -14,7 +14,7 @@
   import { todayTorontoISO, formatCAD, classificarAPagar } from "$lib/format";
   import { snackbarStore } from "$lib/stores/snackbar";
   import { refreshToken } from "$lib/stores/auth";
-  import { contactLink } from "$lib/contato";
+  import { contactLink, formatarContato } from "$lib/contato";
   import { computeAPagarReserva } from "$lib/apagar";
   import { MOTIVO_PESSOA_DUPLICADA } from "$lib/vinculoMensagens";
   import {
@@ -1131,7 +1131,9 @@
                         {link.display}
                       </a>
                     {:else}
-                      <span class="contato-text">{r.contact}</span>
+                      <span class="contato-text"
+                        >{formatarContato(r.contact)}</span
+                      >
                     {/if}
                   {/if}
                   <!-- Anotação da reserva (D8): uma linha com reticências; o

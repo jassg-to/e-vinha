@@ -340,7 +340,7 @@ func TestToView_Secretario_ContactETelefoneSaoDistintos(t *testing.T) {
 	}
 }
 
-// O contact é incondicional desde a P8: ele vem da Pessoa e `GET /pessoas?nome=`
+// O contact é incondicional desde a P8: ele vem da Pessoa e `GET /pessoas?q=`
 // já o entrega a qualquer chamador autenticado, então filtrá-lo aqui só criava
 // inconsistência entre os dois catálogos. Ambos os papéis são exercitados para
 // que uma reintrodução do gate quebre o teste em vez de passar despercebida.

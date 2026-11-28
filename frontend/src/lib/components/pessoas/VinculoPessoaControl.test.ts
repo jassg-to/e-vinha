@@ -5,8 +5,7 @@ vi.mock("$lib/api", () => ({
   api: {
     getPessoa: vi.fn(),
     updatePessoa: vi.fn(),
-    searchPessoasByNome: vi.fn().mockResolvedValue([]),
-    searchPessoasByContato: vi.fn().mockResolvedValue([]),
+    searchPessoas: vi.fn().mockResolvedValue([]),
     createPessoa: vi.fn().mockResolvedValue({}),
   },
 }));
@@ -73,7 +72,24 @@ describe("VinculoPessoaControl", () => {
     });
     await waitFor(() => expect(api.getPessoa).toHaveBeenCalledWith("pessoa-1"));
     expect(await findByText("João Souza")).toBeTruthy();
-    expect(await findByText("+15145550000")).toBeTruthy();
+    // telefone-padrao-busca-final: a identidade aparece formatada.
+    expect(await findByText("+1 (514) 555-0000")).toBeTruthy();
+  });
+
+  it("identidade +14165551234 aparece +1 (416) 555-1234 e a correção abre formatada (R1-W4)", async () => {
+    (api.getPessoa as ReturnType<typeof vi.fn>).mockResolvedValue(
+      Object.assign(makePessoa({ name: "Ana", contact: "+14165551234" }), {
+        redirectedFrom: "",
+      }),
+    );
+    const { container, findByText } = render(VinculoPessoaControl, {
+      props: { pessoaId: "pessoa-1", pessoaIdPersistido: "pessoa-1" },
+    });
+    expect(await findByText("+1 (416) 555-1234")).toBeTruthy();
+    const campos = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="text"]'),
+    );
+    expect(campos.map((c) => c.value)).toContain("+1 (416) 555-1234");
   });
 
   it("Pessoa apagada: 404 mostra o placeholder de identidade ausente, e a correção fica desabilitada (só 'Trocar' é oferecida)", async () => {
@@ -133,7 +149,7 @@ describe("VinculoPessoaControl", () => {
   });
 
   it("selecionar uma sugestão no picker vincula (getPessoa passa a resolver o novo id)", async () => {
-    (api.searchPessoasByNome as ReturnType<typeof vi.fn>).mockResolvedValue([
+    (api.searchPessoas as ReturnType<typeof vi.fn>).mockResolvedValue([
       makePessoa({ id: "p-novo", name: "Nova Pessoa" }),
     ]);
     (api.getPessoa as ReturnType<typeof vi.fn>).mockResolvedValue(
@@ -174,11 +190,13 @@ describe("VinculoPessoaControl", () => {
     await findByText("Fulano Vinculado");
 
     await fireEvent.click(await findByText("Trocar"));
-    const [nameInput, phoneInput] = Array.from(
+    // Omnibar (telefone-padrao-busca-final): uma caixa só, que mostra o NOME da
+    // Pessoa resolvida; o contato segue na prop `contact`, fora da tela.
+    const caixas = Array.from(
       container.querySelectorAll<HTMLInputElement>('input[type="text"]'),
     );
-    expect(nameInput.value).toBe("Fulano Vinculado");
-    expect(phoneInput.value).toBe("+15145551111");
+    expect(caixas).toHaveLength(1);
+    expect(caixas[0].value).toBe("Fulano Vinculado");
   });
 
   it("mensagem de erro não-404 vai pro snackbar, não vira placeholder", async () => {

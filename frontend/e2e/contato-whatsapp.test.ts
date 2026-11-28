@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { buscarNoPicker, criarPessoaNoPicker } from "./picker.ts";
 import { clearNonFixturePessoas } from "./global-setup.ts";
 
 /**
@@ -216,13 +217,10 @@ test.describe("fluxo 1 — contato username vira link de WhatsApp (almoco)", () 
 
     // PessoaPicker: input[0]=nome, input[1]=contato (mesmo padrão de
     // reservas.test.ts/membros.test.ts — robusto ao m3-svelte, testing.md §7).
-    const inputs = page.locator('input[type="text"]');
-    await inputs.nth(0).fill(NOME_USERNAME);
-    await inputs.nth(1).fill(USERNAME_DIGITADO);
-    await page
-      .getByRole("button", { name: `Criar "${NOME_USERNAME}"` })
-      .click();
-    await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+    await criarPessoaNoPicker(page, {
+      nome: NOME_USERNAME,
+      contato: USERNAME_DIGITADO,
+    });
 
     // O form nasce vazio (reservas-anotacao-vagas): adicionar 1 Simples Adulto antes de submeter.
     await page
@@ -258,9 +256,9 @@ test.describe("fluxo 2 — busca por username acha a pessoa (membros-secretario)
   }) => {
     await page.goto("/membros/pessoas");
 
-    // Localizador: input[0]=nome, input[1]=contato (PessoaPicker allowCreate=false).
-    const inputs = page.locator('input[type="text"]');
-    await inputs.nth(1).fill("Maria.Silva.e2e");
+    // Omnibar (allowCreate=false): uma caixa só; "Maria.Silva.e2e" (sem @, com
+    // maiúscula) vai para a busca de username do servidor.
+    await buscarNoPicker(page, "Maria.Silva.e2e");
 
     const sugestao = page.getByRole("option", {
       name: new RegExp(NOME_USERNAME),
@@ -282,6 +280,11 @@ test.describe("fluxo 2 — busca por username acha a pessoa (membros-secretario)
 const NOME_TELEFONE = "Roberto Filiacao E2E";
 const CONTATO_PESSOA = "+14165557001";
 const TELEFONE_FILIACAO = "+15145557002"; // distinto de CONTATO_PESSOA (L-006)
+// A tela mostra os dois FORMATADOS (telefone-padrao-busca-final). A asserção
+// negativa do voluntário precisa procurar a forma EXIBIDA: com o E.164 cru ela
+// passaria sempre, depois da formatação (R2-W3).
+const CONTATO_PESSOA_EXIBIDO = "+1 (416) 555-7001";
+const TELEFONE_FILIACAO_EXIBIDO = "+1 (514) 555-7002";
 
 // Estado compartilhado entre os dois testes deste fluxo — mesmo padrão de
 // vinculo.test.ts (alvoPessoaId): os testes rodam em SÉRIE (workers:1,
@@ -299,17 +302,15 @@ test.describe("fluxo 3 — telefone de Membros restrito a secretario", () => {
       await page.goto("/membros");
       await page.getByRole("button", { name: "Novo membro" }).click();
       const form = page.locator('form:has-text("Novo membro")');
-      const inputs = form.locator('input[type="text"]');
-      await inputs.nth(0).fill(NOME_TELEFONE);
-      await inputs.nth(1).fill(CONTATO_PESSOA);
-      const criar = page.getByRole("button", { name: /^Criar/ });
-      await expect(criar).toBeVisible();
-      await criar.click();
-      await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+      await criarPessoaNoPicker(form, {
+        nome: NOME_TELEFONE,
+        contato: CONTATO_PESSOA,
+      });
 
-      // Telefone (filiação) é o 4º input[type="text"] do form (nome/contato
-      // do picker, endereço, telefone-filiação — Passo 26).
-      await inputs.nth(3).fill(TELEFONE_FILIACAO);
+      // Telefone (filiação) é o 3º input[type="text"] do form (a caixa única
+      // da omnibar, endereço, telefone-filiação).
+      const inputs = form.locator('input[type="text"]');
+      await inputs.nth(2).fill(TELEFONE_FILIACAO);
       await page
         .getByRole("button", { name: "Cadastrar", exact: true })
         .click();
@@ -323,7 +324,7 @@ test.describe("fluxo 3 — telefone de Membros restrito a secretario", () => {
 
       // Secretario VÊ o telefone de filiação (distinto do contato).
       await expect(page.getByText("Telefone (filiação):")).toBeVisible();
-      await expect(page.getByText(TELEFONE_FILIACAO)).toBeVisible();
+      await expect(page.getByText(TELEFONE_FILIACAO_EXIBIDO)).toBeVisible();
     });
   });
 
@@ -339,12 +340,13 @@ test.describe("fluxo 3 — telefone de Membros restrito a secretario", () => {
 
       // Contato da Pessoa continua visível (P8, incondicional).
       await expect(page.getByText("Contato:")).toBeVisible();
-      await expect(page.getByText(CONTATO_PESSOA)).toBeVisible();
+      await expect(page.getByText(CONTATO_PESSOA_EXIBIDO)).toBeVisible();
 
       // Telefone de filiação NÃO aparece — nem o rótulo, nem o valor. É a
       // asserção que pegaria o filtro esquecido em qualquer caminho de
       // resposta.
       await expect(page.getByText("Telefone (filiação):")).toHaveCount(0);
+      await expect(page.getByText(TELEFONE_FILIACAO_EXIBIDO)).toHaveCount(0);
       await expect(page.getByText(TELEFONE_FILIACAO)).toHaveCount(0);
     });
   });

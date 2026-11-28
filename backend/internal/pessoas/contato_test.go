@@ -65,23 +65,26 @@ func TestClassificarContato_TabelaDeVetores(t *testing.T) {
 	}
 }
 
-// TestDerivarChavesContato_Exclusividade assere, sobre TODOS os vetores, que
+// TestDerivarContato_Exclusividade assere, sobre TODOS os vetores, que
 // phoneKey e usernameKey nunca estão as duas preenchidas ao mesmo tempo —
 // invariante do modelo de dados (Architect §Invariante, R8) que a gramática
 // garante mas nenhum tipo força.
-func TestDerivarChavesContato_Exclusividade(t *testing.T) {
+func TestDerivarContato_Exclusividade(t *testing.T) {
 	for _, v := range vetoresContato {
 		t.Run(v.nome, func(t *testing.T) {
-			phoneKey, usernameKey := DerivarChavesContato(v.raw)
-			if phoneKey != "" && usernameKey != "" {
-				t.Errorf("DerivarChavesContato(%q) = (%q, %q) — as duas chaves preenchidas ao mesmo tempo",
-					v.raw, phoneKey, usernameKey)
+			d := DerivarContato(v.raw)
+			if d.PhoneKey != "" && d.UsernameKey != "" {
+				t.Errorf("DerivarContato(%q) = (%q, %q) — as duas chaves preenchidas ao mesmo tempo",
+					v.raw, d.PhoneKey, d.UsernameKey)
+			}
+			if d.PhoneKey == "" && d.PhoneKeyRev != "" {
+				t.Errorf("DerivarContato(%q): PhoneKeyRev=%q sem PhoneKey", v.raw, d.PhoneKeyRev)
 			}
 		})
 	}
 }
 
-func TestDerivarChavesContato_Valores(t *testing.T) {
+func TestDerivarContato_Valores(t *testing.T) {
 	tests := []struct {
 		nome            string
 		raw             string
@@ -99,12 +102,12 @@ func TestDerivarChavesContato_Valores(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.nome, func(t *testing.T) {
-			phoneKey, usernameKey := DerivarChavesContato(tt.raw)
-			if phoneKey != tt.wantPhoneKey {
-				t.Errorf("phoneKey = %q, esperava %q", phoneKey, tt.wantPhoneKey)
+			d := DerivarContato(tt.raw)
+			if d.PhoneKey != tt.wantPhoneKey {
+				t.Errorf("phoneKey = %q, esperava %q", d.PhoneKey, tt.wantPhoneKey)
 			}
-			if usernameKey != tt.wantUsernameKey {
-				t.Errorf("usernameKey = %q, esperava %q", usernameKey, tt.wantUsernameKey)
+			if d.UsernameKey != tt.wantUsernameKey {
+				t.Errorf("usernameKey = %q, esperava %q", d.UsernameKey, tt.wantUsernameKey)
 			}
 		})
 	}
@@ -125,5 +128,67 @@ func TestClassificarContato_OrdemDeAvaliacao(t *testing.T) {
 	// dela (Architect D5).
 	if got := ClassificarContato("@maria"); got != ContatoUsername {
 		t.Fatalf("@maria = %q, esperava username", got)
+	}
+}
+
+// --- telefone-padrao-busca-final: NormalizarContato, PhoneKeyRev ---
+
+func TestNormalizarContato(t *testing.T) {
+	tests := []struct {
+		nome string
+		raw  string
+		want string
+	}{
+		{"telefone +1 formatado → E.164", "+1 (416) 555-1234", "+14165551234"},
+		{"telefone +1 sem formatação já E.164", "+14165551234", "+14165551234"},
+		{"telefone sem + infere +1", "416 555 1234", "+14165551234"},
+		{"11 dígitos começando com 1 → +1", "14165551234", "+14165551234"},
+		{"celular BR 11 dígitos → +55", "11987654321", "+5511987654321"},
+		{"+55 formatado → E.164", "+55 (11) 98765-4321", "+5511987654321"},
+		{"telefone não canonizável: só trim", "  555-1234 ", "555-1234"},
+		{"+ incompleto não canoniza: como veio", "+1 416 555", "+1 416 555"},
+		{"username: só trim", "  @Maria.Silva ", "@Maria.Silva"},
+		{"instagram: só trim", " ig:maria ", "ig:maria"},
+		{"texto livre: só trim", " Recado ", "Recado"},
+		{"vazio", "", ""},
+		{"só espaços", "   ", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.nome, func(t *testing.T) {
+			if got := NormalizarContato(tt.raw); got != tt.want {
+				t.Errorf("NormalizarContato(%q) = %q, esperava %q", tt.raw, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDerivarContato_PhoneKeyRev(t *testing.T) {
+	tests := []struct {
+		raw     string
+		wantRev string
+	}{
+		{"+14165551234", "43215556141"},
+		{"(416) 555-1234", "43215556141"},
+		{"+55 (11) 98765-4321", "1234567891155"},
+		{"555-1234", ""},   // telefone não canonizável: sem chave
+		{"@maria", ""},     // username
+		{"", ""},           // vazio
+		{"+1 416 555", ""}, // + incompleto
+	}
+	for _, tt := range tests {
+		t.Run(tt.raw, func(t *testing.T) {
+			if got := DerivarContato(tt.raw).PhoneKeyRev; got != tt.wantRev {
+				t.Errorf("PhoneKeyRev(%q) = %q, esperava %q", tt.raw, got, tt.wantRev)
+			}
+		})
+	}
+}
+
+func TestReverterDigitos(t *testing.T) {
+	if got := reverterDigitos("+5511987654321"); got != "1234567891155" {
+		t.Errorf("reverterDigitos = %q", got)
+	}
+	if got := reverterDigitos(""); got != "" {
+		t.Errorf("reverterDigitos(\"\") = %q", got)
 	}
 }

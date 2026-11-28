@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { seedPessoa } from "./global-setup.ts";
 
 /**
@@ -300,16 +301,7 @@ test.describe("almoço — tabela do Caixa", () => {
       .getByRole("button", { name: "+ Novo pedido", exact: true })
       .click();
     const expansaoWalkin = page.locator("tr.tr-walkin + tr");
-    await expansaoWalkin
-      .locator('input[type="text"]')
-      .first()
-      .fill("Walk-in E2E");
-    // P11: walk-in exige vínculo resolvido — cria a Pessoa a partir do nome
-    // digitado no PessoaPicker (sem isso wiPessoaId fica vazio e o botão
-    // "Adicionar" permanece desabilitado).
-    await expansaoWalkin
-      .getByRole("button", { name: 'Criar "Walk-in E2E"' })
-      .click();
+    await criarPessoaNoPicker(expansaoWalkin, { nome: "Walk-in E2E" });
     await page
       .getByRole("button", { name: "Adicionar Simples Adulto" })
       .click();

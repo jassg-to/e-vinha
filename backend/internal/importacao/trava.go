@@ -96,6 +96,24 @@ func lerTravaAtual(ctx context.Context, fs *firestore.Client) (TravaAtiva, error
 	return travaDeSnap(snap), nil
 }
 
+// TravaEmAndamento diz se há uma execução do importador com a trava na mão,
+// sem escrever nada. Existe para a migração de contatos abortar em --aplicar
+// quando o importador está rodando (telefone-padrao-busca-final, R1-W2): a
+// migração não adquire a trava (ela é amarrada a uma Fonte), mas respeita a
+// do importador. NotFound do Get = sem trava, o caso normal — não é erro
+// (R2-N3). Não fecha a corrida inversa (importador começando no meio da
+// migração); essa fica só no runbook.
+func TravaEmAndamento(ctx context.Context, fs *firestore.Client) (bool, TravaAtiva, error) {
+	atual, err := lerTravaAtual(ctx, fs)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return false, TravaAtiva{}, nil
+		}
+		return false, TravaAtiva{}, fmt.Errorf("importacao: lendo a trava do importador: %w", err)
+	}
+	return true, atual, nil
+}
+
 // execucaoData monta o documento inicial de importacoes/{autoId} — só os
 // campos que este pacote já conhece no momento da aquisição da trava
 // (Architect.md §D9 passo 4); o resto (fonteLida, estadoAntes, etc., §D12)

@@ -50,6 +50,23 @@ describe("api", () => {
     );
   });
 
+  it("searchPessoas manda a entrada em ?q=, com encode", async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => [],
+    });
+
+    await api.searchPessoas("+1 (416) 555-1234 & maria");
+
+    const [url] = mockFetch.mock.calls[0];
+    expect(url).toContain(
+      "/api/v1/pessoas?q=" + encodeURIComponent("+1 (416) 555-1234 & maria"),
+    );
+    expect(url).not.toContain("nome=");
+    expect(url).not.toContain("contato=");
+  });
+
   it("calls refreshToken before sending each request", async () => {
     mockFetch.mockResolvedValue({
       ok: true,

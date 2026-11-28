@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { seedPessoa, clearNonFixturePessoas } from "./global-setup.ts";
 
 /**
@@ -265,8 +266,7 @@ test.describe("almoço — anotação da reserva, vagas e busca", () => {
     await page.goto(`${LISTA}/novo`);
     await expect(page.getByText(/Nenhum item ainda/)).toBeVisible();
 
-    await page.locator('input[type="text"]').first().fill("Nova Anot E2E");
-    await page.getByRole("button", { name: 'Criar "Nova Anot E2E"' }).click();
+    await criarPessoaNoPicker(page, { nome: "Nova Anot E2E" });
     await page.getByLabel("Anotação").fill("traz a cadeira de rodas");
 
     // Pessoa + anotação sozinhas não habilitam: falta prato ou produto.

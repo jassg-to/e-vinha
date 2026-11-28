@@ -5,7 +5,7 @@
     CheckinItemPasseAvulso,
   } from "$lib/types";
   import { acoesDoItem, progressoLabel } from "$lib/checkin";
-  import { contactLink } from "$lib/contato";
+  import { contactLink, formatarContato } from "$lib/contato";
   import { formatDateBR } from "$lib/format";
   import StatusBadge from "../StatusBadge.svelte";
 
@@ -82,7 +82,7 @@
           {link.display}
         </a>
       {:else}
-        <span class="contato-text">{item.contact}</span>
+        <span class="contato-text">{formatarContato(item.contact)}</span>
       {/if}
     </div>
   {/if}

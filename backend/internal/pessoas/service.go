@@ -176,7 +176,8 @@ var caExceptions = map[string]bool{
 // erro): o catálogo aceita telefone não-E.164 e apenas não o usa como chave determinística.
 //
 // Sem "+", infere o país com a MESMA heurística de guessE164 (frontend/src/lib/contato.ts):
-// 11 dígitos → +55; 10 dígitos → +1, salvo 3º dígito 8/9 fora de caExceptions → +55.
+// 11 dígitos → +55, salvo começando com 1 e 3º dígito ≠ 9 → +1 (US/CA com o 1 do país);
+// 10 dígitos → +1, salvo 3º dígito 8/9 fora de caExceptions → +55.
 // Quick fix de 2026-09-23 (decisão da Liz): a importação real mostrou 117 de 152
 // contatos gravados sem "+", todos com phoneKey vazia e portanto invisíveis à busca
 // por telefone — o PessoaPicker já manda guessE164(entrada), então a chave precisa
@@ -199,6 +200,8 @@ func CanonPhone(raw string) (key string, ok bool) {
 	var canonical string
 	switch {
 	case hasPlus:
+		canonical = "+" + onlyDigits
+	case len(onlyDigits) == 11 && onlyDigits[0] == '1' && onlyDigits[2] != '9':
 		canonical = "+" + onlyDigits
 	case len(onlyDigits) == 11:
 		canonical = "+55" + onlyDigits
@@ -233,6 +236,9 @@ func snapToPessoa(snap *firestore.DocumentSnapshot) *Pessoa {
 	}
 	if v, ok := data["phoneKey"].(string); ok {
 		p.PhoneKey = v
+	}
+	if v, ok := data["phoneKeyRev"].(string); ok {
+		p.PhoneKeyRev = v
 	}
 	if v, ok := data["usernameKey"].(string); ok {
 		p.UsernameKey = v
@@ -298,6 +304,7 @@ func PessoaData(p *Pessoa) map[string]interface{} {
 		"nameFold":    p.NameFold,
 		"contact":     p.Contact,
 		"phoneKey":    p.PhoneKey,
+		"phoneKeyRev": p.PhoneKeyRev,
 		"usernameKey": p.UsernameKey,
 		"nicknames":   p.Nicknames,
 		"uids":        p.UIDs,
@@ -334,9 +341,11 @@ func (s *Service) CreatePessoa(ctx context.Context, pr Principal, p CreatePessoa
 		CreatedBy: pr.PessoaID,
 	}
 	if p.Contact != nil {
-		raw := strings.TrimSpace(*p.Contact)
-		novo.Contact = raw
-		novo.PhoneKey, novo.UsernameKey = DerivarChavesContato(raw)
+		// DerivarContato decide o valor gravado (E.164 se telefone canonizável)
+		// e as três chaves de busca (telefone-padrao-busca-final D1/D2).
+		d := DerivarContato(*p.Contact)
+		novo.Contact = d.Contato
+		novo.PhoneKey, novo.PhoneKeyRev, novo.UsernameKey = d.PhoneKey, d.PhoneKeyRev, d.UsernameKey
 	}
 	for _, n := range p.Nicknames {
 		if t := strings.TrimSpace(n); t != "" {
@@ -360,94 +369,171 @@ func (s *Service) CreatePessoa(ctx context.Context, pr Principal, p CreatePessoa
 	return novo, nil
 }
 
-// SearchByNome busca pessoas cujo nameFold começa com o prefixo da entrada.
-// Range query de dois bounds no MESMO campo (nameFold >= q && nameFold < q+sentinel)
-// = index single-field automático, sem composite (mesma lógica de AD-038).
-// Entrada vazia após fold → 400 (não varre a coleção inteira). Ordenação por Name
-// em Go (pt-BR), não confia na ordem do Firestore.
-func (s *Service) SearchByNome(ctx context.Context, callerRoles map[string]string, nome string) ([]*Pessoa, error) {
-	if err := requireCatalogo(callerRoles); err != nil {
+// sentinelaPrefixo é um code point alto da Área de Uso Privado (U+F8FF) —
+// limite superior de uma busca por prefixo: campo >= q && campo < q+sentinela.
+const sentinelaPrefixo = "\uf8ff"
+
+// minCaracteresNome é o menor fold de nome que o omnibar manda para a busca por
+// prefixo de nome (uma letra só casaria quase o catálogo inteiro).
+const minCaracteresNome = 2
+
+// minDigitosFinal é o menor número de dígitos que o omnibar trata como "final
+// do telefone" (telefone-padrao-busca-final D4).
+const minDigitosFinal = 4
+
+// vivasOrdenadas converte snapshots em Pessoas, descarta tombstones
+// (mergedInto != "") e ordena por Name em Go (pt-BR) — não confia na ordem do
+// Firestore.
+func vivasOrdenadas(snaps []*firestore.DocumentSnapshot) []*Pessoa {
+	out := make([]*Pessoa, 0, len(snaps))
+	for _, snap := range snaps {
+		if p := snapToPessoa(snap); p.MergedInto == "" {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// buscarPorIgual: igualdade em um campo derivado. Nunca chamar com value ""
+// (casaria todas as Pessoas sem aquela chave) — os chamadores curto-circuitam.
+func (s *Service) buscarPorIgual(ctx context.Context, field, value string) ([]*Pessoa, error) {
+	snaps, err := s.fs.Collection(Collection).Where(field, "==", value).Documents(ctx).GetAll()
+	if err != nil {
 		return nil, err
 	}
+	return vivasOrdenadas(snaps), nil
+}
+
+// buscarPorPrefixo: range de dois bounds no MESMO campo (campo >= q &&
+// campo < q+sentinela) = índice single-field automático, sem composite
+// (mesma lógica de AD-038). Serve nameFold e phoneKeyRev.
+func (s *Service) buscarPorPrefixo(ctx context.Context, field, prefix string) ([]*Pessoa, error) {
+	snaps, err := s.fs.Collection(Collection).
+		Where(field, ">=", prefix).
+		Where(field, "<", prefix+sentinelaPrefixo).
+		Documents(ctx).GetAll()
+	if err != nil {
+		return nil, err
+	}
+	return vivasOrdenadas(snaps), nil
+}
+
+// buscarPorNome busca pessoas cujo nameFold começa com o prefixo da entrada.
+// Entrada vazia após fold → 400 (não varre a coleção inteira).
+func (s *Service) buscarPorNome(ctx context.Context, nome string) ([]*Pessoa, error) {
 	q := FoldName(nome)
 	if q == "" {
 		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "informe um nome para buscar"}
 	}
-	//  é um code point alto na Área de Uso Privado — limite superior do prefixo.
-	upper := q + ""
-	snaps, err := s.fs.Collection(Collection).
-		Where("nameFold", ">=", q).
-		Where("nameFold", "<", upper).
-		Documents(ctx).GetAll()
-	if err != nil {
-		return nil, err
-	}
-	pessoas := make([]*Pessoa, 0, len(snaps))
-	for _, snap := range snaps {
-		if p := snapToPessoa(snap); p.MergedInto == "" {
-			pessoas = append(pessoas, p)
-		}
-	}
-	sort.Slice(pessoas, func(i, j int) bool {
-		return pessoas[i].Name < pessoas[j].Name
-	})
-	return pessoas, nil
+	return s.buscarPorPrefixo(ctx, "nameFold", q)
 }
 
-// SearchByContato busca pessoas pelo contato — telefone OU username de
-// WhatsApp, ramificando pela classificação (Architect D2/D3, §Contrato de
-// API). Sucessora de SearchByTelefone (Q3 do Analyst: busca alcançando
-// username, ampliação decidida no gate).
+// soDigitos devolve só os dígitos ASCII de s.
+func soDigitos(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, s)
+}
+
+// buscarContato é a regra ÚNICA de busca por contato (Architect D4), usada por
+// SearchOmnibar. `lowered` já vem aparado e em
+// minúsculas (a busca é consulta: "Maria.Silva", "@Maria.Silva" e
+// "maria.silva" acham a mesma Pessoa gravada como username "maria.silva").
 //
-// A entrada é baixada para MINÚSCULAS antes de classificar — diferente da
-// ESCRITA (DerivarChavesContato), que só baixa caixa no ramo `@`. Busca é
-// consulta, falso-positivo não custa nada, e o Analyst.md exige achar "sem
-// depender de diferença de maiúsculas": "Maria.Silva", "@Maria.Silva" e
-// "maria.silva" digitados na busca precisam achar a mesma pessoa gravada
-// como username "maria.silva".
+//   - telefone que canoniza → igualdade em phoneKey;
+//   - telefone que não canoniza, SEM "+" e com ≥ 4 dígitos → FINAL do número:
+//     prefixo do reverso dos dígitos em phoneKeyRev;
+//   - username → igualdade em usernameKey;
+//   - qualquer outro caso (instagram, livre, "+" incompleto, < 4 dígitos) → []
+//     SEM emitir query — nunca Where(campo, "==", "") (proteção histórica:
+//     casaria todas as Pessoas cujo contato é de outro tipo).
+func (s *Service) buscarContato(ctx context.Context, lowered string) ([]*Pessoa, error) {
+	vazio := []*Pessoa{}
+	switch ClassificarContato(lowered) {
+	case ContatoTelefone:
+		if key, ok := CanonPhone(lowered); ok {
+			return s.buscarPorIgual(ctx, "phoneKey", key)
+		}
+		if strings.HasPrefix(lowered, "+") {
+			return vazio, nil
+		}
+		digitos := soDigitos(lowered)
+		if len(digitos) < minDigitosFinal {
+			return vazio, nil
+		}
+		return s.buscarPorPrefixo(ctx, "phoneKeyRev", reverterDigitos(digitos))
+	case ContatoUsername:
+		return s.buscarPorIgual(ctx, "usernameKey", normalizeUsernameKey(lowered))
+	default:
+		return vazio, nil
+	}
+}
+
+// SearchOmnibar é a busca única do PessoaPicker (`GET /pessoas?q=`): o
+// SERVIDOR decide a estratégia a partir do que foi digitado (Architect D5) —
+// uma fonte de verdade em Go, uma ida e volta.
 //
-// Curto-circuita — retorna [] SEM emitir query nenhuma — quando a entrada
-// não classifica como telefone nem como username (inclusive telefone que
-// classifica por forma mas não canoniza). Preserva a proteção que já
-// existia para phoneKey e a estende a usernameKey: sem o curto-circuito,
-// Where("usernameKey","==","") casaria TODAS as pessoas cujo contato é
-// telefone (Architect Riscos §6/R1, mesmo erro que o código já evitava).
-func (s *Service) SearchByContato(ctx context.Context, callerRoles map[string]string, contato string) ([]*Pessoa, error) {
+//   - vazio → 400;
+//   - telefone ou @username → só buscarContato;
+//   - username PELADO (ex.: "maria") → união de buscarContato com o prefixo de
+//     nome (se o fold tem ≥ 2 caracteres), deduplicada por id;
+//   - texto livre com fold ≥ 2 → prefixo de nome; Instagram e entrada curta → [].
+//
+// A entrada é classificada já em minúsculas (R1-N1), então "Maria" e "maria"
+// caem no mesmo ramo. Ordenado por Name; tombstones nunca aparecem.
+func (s *Service) SearchOmnibar(ctx context.Context, callerRoles map[string]string, q string) ([]*Pessoa, error) {
 	if err := requireCatalogo(callerRoles); err != nil {
 		return nil, err
 	}
-	lowered := strings.ToLower(strings.TrimSpace(contato))
+	lowered := strings.ToLower(strings.TrimSpace(q))
+	if lowered == "" {
+		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "informe um texto para buscar"}
+	}
+	fold := FoldName(q)
+	nomeValido := len([]rune(fold)) >= minCaracteresNome
 
-	var field, value string
 	switch ClassificarContato(lowered) {
-	case ContatoTelefone:
-		key, ok := CanonPhone(lowered)
-		if !ok {
+	case ContatoTelefone, ContatoInstagram:
+		return s.buscarContato(ctx, lowered)
+	case ContatoUsername:
+		porContato, err := s.buscarContato(ctx, lowered)
+		if err != nil {
+			return nil, err
+		}
+		if strings.HasPrefix(lowered, "@") || !nomeValido {
+			return porContato, nil
+		}
+		porNome, err := s.buscarPorPrefixo(ctx, "nameFold", fold)
+		if err != nil {
+			return nil, err
+		}
+		return unirPorID(porContato, porNome), nil
+	default:
+		if !nomeValido {
 			return []*Pessoa{}, nil
 		}
-		field, value = "phoneKey", key
-	case ContatoUsername:
-		field, value = "usernameKey", normalizeUsernameKey(lowered)
-	default:
-		return []*Pessoa{}, nil
+		return s.buscarPorPrefixo(ctx, "nameFold", fold)
 	}
+}
 
-	snaps, err := s.fs.Collection(Collection).
-		Where(field, "==", value).
-		Documents(ctx).GetAll()
-	if err != nil {
-		return nil, err
-	}
-	pessoas := make([]*Pessoa, 0, len(snaps))
-	for _, snap := range snaps {
-		if p := snapToPessoa(snap); p.MergedInto == "" {
-			pessoas = append(pessoas, p)
+// unirPorID junta duas listas sem repetir id e reordena por Name.
+func unirPorID(a, b []*Pessoa) []*Pessoa {
+	vistos := make(map[string]bool, len(a)+len(b))
+	out := make([]*Pessoa, 0, len(a)+len(b))
+	for _, lista := range [][]*Pessoa{a, b} {
+		for _, p := range lista {
+			if !vistos[p.ID] {
+				vistos[p.ID] = true
+				out = append(out, p)
+			}
 		}
 	}
-	sort.Slice(pessoas, func(i, j int) bool {
-		return pessoas[i].Name < pessoas[j].Name
-	})
-	return pessoas, nil
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 // parseNullableField interpreta um json.RawMessage com semântica de PATCH (AD-003):
@@ -483,7 +569,7 @@ func parseNullableField(raw json.RawMessage) (present bool, value *string, err e
 // precedente é LOCAL, não a convenção — backend-go.md §4 diz que o par
 // (actorUID, callerRoles) foi substituído por Principal em toda assinatura, sem
 // carve-out para leitura. Quem sustenta callerRoles aqui são as duas irmãs deste
-// mesmo pacote, SearchByNome (:306) e SearchByTelefone (:340).
+// mesmo pacote, BuscaPorNome (:306) e SearchByTelefone (:340).
 //
 // Sem transação: leitura única, sem decisão dependente de escrita.
 func (s *Service) GetPessoaByID(ctx context.Context, callerRoles map[string]string, id string) (*PessoaDetail, error) {
@@ -610,18 +696,20 @@ func (s *Service) UpdatePessoa(ctx context.Context, pr Principal, id string, p U
 		if phonePresent {
 			raw := ""
 			if phoneValue != nil {
-				raw = strings.TrimSpace(*phoneValue)
+				raw = *phoneValue
 			}
-			pessoa.Contact = raw
-			// As duas chaves são recalculadas juntas — inclusive no caminho de
-			// LIMPEZA (raw == ""), que precisa zerar as duas, não só phoneKey
-			// como antes desta feature (Architect §Modelo de dados). Esquecer
-			// usernameKey aqui deixaria uma Pessoa cujo contato virou telefone
-			// (ou foi apagado) ainda achável pela busca de username antiga.
-			pessoa.PhoneKey, pessoa.UsernameKey = DerivarChavesContato(raw)
+			// O valor gravado e as TRÊS chaves saem juntos de DerivarContato —
+			// inclusive no caminho de LIMPEZA (raw == ""), que precisa zerar
+			// tudo (Architect §Modelo de dados). Esquecer usernameKey/
+			// phoneKeyRev deixaria uma Pessoa cujo contato virou outra coisa
+			// (ou foi apagado) ainda achável pela busca antiga.
+			d := DerivarContato(raw)
+			pessoa.Contact = d.Contato
+			pessoa.PhoneKey, pessoa.PhoneKeyRev, pessoa.UsernameKey = d.PhoneKey, d.PhoneKeyRev, d.UsernameKey
 			updates = append(updates,
 				firestore.Update{Path: "contact", Value: pessoa.Contact},
 				firestore.Update{Path: "phoneKey", Value: pessoa.PhoneKey},
+				firestore.Update{Path: "phoneKeyRev", Value: pessoa.PhoneKeyRev},
 				firestore.Update{Path: "usernameKey", Value: pessoa.UsernameKey})
 		}
 		pessoa.UpdatedAt = now
@@ -641,7 +729,7 @@ func (s *Service) UpdatePessoa(ctx context.Context, pr Principal, id string, p U
 	return &PessoaDetail{Pessoa: atualizada}, nil
 }
 
-// PreencherContatoSeVazio grava contact (+ phoneKey/usernameKey derivados) SÓ
+// PreencherContatoSeVazio grava contact normalizado (+ phoneKey/phoneKeyRev/usernameKey) SÓ
 // SE o contact atual for "" (Architect.md §D11, Q7c). Transação
 // ler-decidir-escrever com audit no mesmo commit (AD-002) — a condição "só se
 // vazio" tem de ser decidida DENTRO da transação: entre o Plano e a escrita, o
@@ -688,12 +776,13 @@ func (s *Service) PreencherContatoSeVazio(ctx context.Context, pr Principal, id,
 			return nil
 		}
 
-		phoneKey, usernameKey := DerivarChavesContato(contato)
+		d := DerivarContato(contato)
 		now := time.Now().UTC()
 		updates := []firestore.Update{
-			{Path: "contact", Value: contato},
-			{Path: "phoneKey", Value: phoneKey},
-			{Path: "usernameKey", Value: usernameKey},
+			{Path: "contact", Value: d.Contato},
+			{Path: "phoneKey", Value: d.PhoneKey},
+			{Path: "phoneKeyRev", Value: d.PhoneKeyRev},
+			{Path: "usernameKey", Value: d.UsernameKey},
 			{Path: "updatedAt", Value: now},
 		}
 		if err := tx.Update(ref, updates); err != nil {

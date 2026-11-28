@@ -1,3 +1,4 @@
+import { casaNomeOuContato } from "$lib/buscaContato";
 import type { Membro } from "$lib/types";
 
 /**
@@ -25,17 +26,19 @@ export function foldNome(s: string): string {
 }
 
 /**
- * filterMembrosByNome filtra a listagem por nome (substring, acento/caixa-
- * insensível). Termo vazio → lista completa. Client-side: a listagem é
- * pequena (dezenas/centenas), sem busca server-side (Architect decisão 10).
+ * filterMembros filtra a listagem por NOME (substring, acento/caixa-
+ * insensível) ou por DÍGITOS do telefone — do contato da Pessoa (`contact`,
+ * visível a qualquer papel) e do telefone de filiação (`telefone`, que só
+ * existe na MembroView do secretário; para o voluntário o campo vem ausente,
+ * então nada vaza por aqui — telefone-padrao-busca-final D8). Termo vazio →
+ * lista completa. Client-side: a listagem é pequena (dezenas/centenas), sem
+ * busca server-side (Architect decisão 10).
  */
-export function filterMembrosByNome(
-  membros: Membro[],
-  termo: string,
-): Membro[] {
-  const t = foldNome(termo);
-  if (!t) return membros;
-  return membros.filter((m) => foldNome(m.name).includes(t));
+export function filterMembros(membros: Membro[], termo: string): Membro[] {
+  if (!foldNome(termo)) return membros;
+  return membros.filter((m) =>
+    casaNomeOuContato(m.name, termo, m.contact, m.telefone),
+  );
 }
 
 export type MembroStatus = "sucesso" | "alerta";

@@ -21,7 +21,7 @@ resumo_regras:
   - "Agendamentos emergenciais (isEmergency = true) aceitam qualquer data, sem slot, criados direto como 'realizado' (BR-AF-AGD-005)"
   - "Walk-ins não exigem slot, aceitam qualquer dia da semana e datas até 15 dias no passado (BR-AF-AGD-004)"
   - "Registros com actualVolunteerPessoaId definido entram em travamento às 00:00 (fuso America/Toronto) do dia date + 2 — editável durante date e date + 1; depois da fronteira, somente o actualVolunteer edita (emergencial trava imediatamente) (BR-AF-AGD-013)"
-  - "Autocomplete de nome/telefone servido pelo catálogo central de pessoas (entidade Pessoa) via GET /pessoas?nome=<q> (prefixo incremental) e GET /pessoas?contato=<q> (canonizado E.164 antes de comparar) — BR-AF-AGD-021. Inverte o antigo lookup agregador (spec catalogo-pessoas, 2026-07-19)"
+  - "Autocomplete de nome/telefone servido pelo catálogo central de pessoas (entidade Pessoa) via GET /pessoas?q=<texto> (o servidor decide: nome por prefixo, telefone completo canonizado ou final do telefone com 4+ dígitos, username) — BR-AF-AGD-021. Inverte o antigo lookup agregador (spec catalogo-pessoas, 2026-07-19)"
   - "Ao remarcar, sistema oferece atalho para formulário pré-preenchido com nome e telefone (BR-AF-AGD-010)"
   - "Acesso exige Google OAuth e roles.atendimento definido; usuários sem papel caem na tela de espera (BR-AUTH-001, BR-ACL-007)"
 
@@ -58,7 +58,7 @@ jornadas:
       - passo: 3
         acao_do_usuario: Digita o nome da pessoa no campo de nome
         expectativa: Dropdown de autocomplete aparece com pessoas do catálogo que casam o prefixo do nome
-        feature_necessaria: Autocomplete pelo catálogo de pessoas via GET /pessoas?nome= com busca incremental (debounced)
+        feature_necessaria: Autocomplete pelo catálogo de pessoas via GET /pessoas?q= com busca incremental (debounced)
       - passo: 4
         acao_do_usuario: Seleciona sugestão do autocomplete (vincula à Pessoa existente) ou cria nova a partir do que digitou
         expectativa: Campos nome e telefone preenchidos; UI exibe preview do link WhatsApp se aplicável
@@ -139,7 +139,7 @@ jornadas:
     pos_condicoes:
       - Campos nome e telefone preenchidos com dados existentes sem digitação manual
     regras_de_negocio_aplicadas:
-      - regra: "BR-AF-AGD-021 — autocomplete servido pelo catálogo de pessoas via GET /pessoas?nome=|contato= (invertido do antigo lookup agregador pela spec catalogo-pessoas)"
+      - regra: "BR-AF-AGD-021 — autocomplete servido pelo catálogo de pessoas via GET /pessoas?q= (invertido do antigo lookup agregador pela spec catalogo-pessoas)"
         arquivo_origem: docs/business-rules/atendimento-fraterno/agendamentos.md
     etapas:
       - passo: 1
@@ -429,8 +429,8 @@ features_necessarias_consolidadas:
   - nome: Autocomplete de pessoas via catálogo (GET /pessoas)
     descricao_funcional: >-
       Campo de busca incremental (PessoaPicker) que consulta o catálogo central de
-      pessoas — GET /pessoas?nome=<q> (prefixo) e GET /pessoas?contato=<q>
-      (canonizado E.164) — sugere pessoas cadastradas e permite vincular a uma
+      pessoas — GET /pessoas?q=<texto> (nome, telefone ou os 4+ últimos dígitos
+      do telefone) — sugere pessoas cadastradas e permite vincular a uma
       existente ou criar nova. Substitui o antigo lookup agregador de contatos.
     jornadas_afetadas: [J01, J04]
     criticidade: alta

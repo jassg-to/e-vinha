@@ -15,6 +15,7 @@
     type UpdateMembroPayload,
   } from "$lib/api";
   import { membroStatusBadge } from "$lib/membros";
+  import { formatarContato } from "$lib/contato";
   import { formatDateBR, todayLocalISO } from "$lib/format";
   import { snackbarStore } from "$lib/stores/snackbar";
 
@@ -152,7 +153,7 @@
       {#if membro.contact !== undefined}
         <p class="detalhe-linha">
           <strong>Contato:</strong>
-          {membro.contact || "sem contato"}
+          {formatarContato(membro.contact) || "sem contato"}
         </p>
       {/if}
       {#if membro.endereco !== undefined}
@@ -164,7 +165,7 @@
       {#if membro.telefone !== undefined}
         <p class="detalhe-linha">
           <strong>Telefone (filiação):</strong>
-          {membro.telefone || "não informado"}
+          {formatarContato(membro.telefone) || "não informado"}
         </p>
       {/if}
       <p class="detalhe-linha">

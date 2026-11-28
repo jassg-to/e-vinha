@@ -1,4 +1,5 @@
 import { test, expect } from "./fixtures/index.ts";
+import { buscarNoPicker, criarPessoaNoPicker } from "./picker.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
 import {
   clearNonFixturePessoas,
@@ -82,16 +83,9 @@ test.describe("catálogo de pessoas — encaixe assistido pelo PessoaPicker", ()
 
     // O 1º/2º inputs de texto do form são nome/telefone do PessoaPicker.
     const form = page.locator('form:has-text("Registrar encaixe")');
-    await form.locator('input[type="text"]').nth(0).fill(NOME);
-    await form.locator('input[type="text"]').nth(1).fill(TELEFONE);
-
-    // Sem match no catálogo (coleção limpa) → aparece o botão "Criar".
-    const criar = page.getByRole("button", { name: /^Criar/ });
-    await expect(criar).toBeVisible();
-    await criar.click();
-
-    // Vínculo confirmado na UI antes de registrar.
-    await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+    // Sem match no catálogo (coleção limpa) → "Criar pessoa" na omnibar;
+    // o helper confirma o vínculo na UI antes de registrar.
+    await criarPessoaNoPicker(form, { nome: NOME, contato: TELEFONE });
 
     await page.getByRole("button", { name: "Registrar", exact: true }).click();
 
@@ -108,7 +102,7 @@ test.describe("catálogo de pessoas — encaixe assistido pelo PessoaPicker", ()
 
     // ── Passo 2: mesmo nome (prefixo) → sugestão → vincular à existente ──
     await page.getByRole("button", { name: "Encaixe", exact: true }).click();
-    await form.locator('input[type="text"]').nth(0).fill("Zenaida");
+    await buscarNoPicker(form, "Zenaida");
 
     // Sugestão da Pessoa já cadastrada aparece; selecionar vincula.
     const sugestao = page.getByRole("option", { name: new RegExp(NOME) });
@@ -123,9 +117,15 @@ test.describe("catálogo de pessoas — encaixe assistido pelo PessoaPicker", ()
 
     // ── Passo 3: busca por telefone sugere a mesma Pessoa ──
     await page.getByRole("button", { name: "Encaixe", exact: true }).click();
-    await form.locator('input[type="text"]').nth(1).fill(TELEFONE);
+    // A omnibar é uma caixa só: o telefone (e agora também o FINAL do número)
+    // vai na mesma caixa do nome.
+    await buscarNoPicker(form, TELEFONE);
 
     const sugestaoTel = page.getByRole("option", { name: new RegExp(NOME) });
+    await expect(sugestaoTel).toBeVisible();
+
+    // ── Passo 4: os 4 últimos dígitos também acham a mesma Pessoa ──
+    await buscarNoPicker(form, TELEFONE.slice(-4));
     await expect(sugestaoTel).toBeVisible();
   });
 });

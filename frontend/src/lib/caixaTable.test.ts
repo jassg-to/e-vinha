@@ -109,6 +109,28 @@ describe("filterBySearch", () => {
     const r = filterBySearch(linhas, "519");
     expect(r.map((x) => x.id)).toEqual(["r3"]);
   });
+  it("termo de dígitos casa os dígitos do contato, qualquer que seja a formatação", () => {
+    const l = [
+      makeLinha({ id: "e1", name: "Eva", contact: "+14165551234" }),
+      makeLinha({ id: "e2", name: "Fabio", contact: "(514) 555-9876" }),
+      makeLinha({ id: "e3", name: "Gil", contact: "" }),
+    ];
+    expect(filterBySearch(l, "1234").map((x) => x.id)).toEqual(["e1"]);
+    expect(filterBySearch(l, "555-1234").map((x) => x.id)).toEqual(["e1"]);
+    expect(filterBySearch(l, "(416) 555").map((x) => x.id)).toEqual(["e1"]);
+    expect(filterBySearch(l, "9876").map((x) => x.id)).toEqual(["e2"]);
+    expect(filterBySearch(l, "5149876").map((x) => x.id)).toEqual([]);
+  });
+
+  it("regressão: username continua casando por substring do texto do contato", () => {
+    const l = [
+      makeLinha({ id: "u1", name: "Hana", contact: "@maria.silva" }),
+      makeLinha({ id: "u2", name: "Ivo", contact: "ig:ivo" }),
+    ];
+    expect(filterBySearch(l, "@maria").map((x) => x.id)).toEqual(["u1"]);
+    expect(filterBySearch(l, "maria.silva").map((x) => x.id)).toEqual(["u1"]);
+    expect(filterBySearch(l, "ig:ivo").map((x) => x.id)).toEqual(["u2"]);
+  });
 
   it("retorna vazio quando sem correspondência", () => {
     expect(filterBySearch(linhas, "zzz")).toHaveLength(0);

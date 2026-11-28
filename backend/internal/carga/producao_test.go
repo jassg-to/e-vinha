@@ -285,3 +285,97 @@ func TestAbrirProducaoParaSimular_NaoExigeBackupNemConferencia(t *testing.T) {
 		t.Fatal("esperava erro ao tentar conectar com credencial fake (não é o ponto deste teste)")
 	}
 }
+
+// --- AbrirProducaoParaMigracao (telefone-padrao-busca-final, passo 14) — uma
+// barreira por teste. Todo caminho de recusa devolve client nil.
+
+func TestAbrirProducaoParaMigracao_RecusaComVarDeEmuladorSetada(t *testing.T) {
+	t.Setenv(emuladorHostEnv, "localhost:8080")
+	t.Setenv(CredencialEnv, credencialFake(t))
+
+	for _, o := range []OpcoesProducaoMigracao{
+		{}, // simulação
+		{Aplicar: true, Backup: "gs://b/x", Desafio: FraseDesafioMigracao},
+	} {
+		client, err := AbrirProducaoParaMigracao(context.Background(), o)
+		if err == nil || client != nil {
+			t.Fatalf("esperava recusa (Barreira 1) com Aplicar=%v", o.Aplicar)
+		}
+	}
+}
+
+func TestAbrirProducaoParaMigracao_RecusaSemCredencialENaoCaiEmADC(t *testing.T) {
+	os.Unsetenv(emuladorHostEnv)
+	os.Unsetenv(CredencialEnv)
+
+	client, err := AbrirProducaoParaMigracao(context.Background(), OpcoesProducaoMigracao{})
+	if err == nil || client != nil {
+		t.Fatal("esperava recusa: credencial ausente (Barreira 2), inclusive na simulação")
+	}
+}
+
+func TestAbrirProducaoParaMigracao_RecusaCredencialQueNaoEhArquivo(t *testing.T) {
+	os.Unsetenv(emuladorHostEnv)
+	t.Setenv(CredencialEnv, t.TempDir()) // diretório, não arquivo
+
+	if _, err := AbrirProducaoParaMigracao(context.Background(), OpcoesProducaoMigracao{}); err == nil {
+		t.Fatal("esperava recusa: credencial aponta para um diretório")
+	}
+}
+
+func TestAbrirProducaoParaMigracao_AplicarExigeBackup(t *testing.T) {
+	os.Unsetenv(emuladorHostEnv)
+	t.Setenv(CredencialEnv, credencialFake(t))
+
+	client, err := AbrirProducaoParaMigracao(context.Background(),
+		OpcoesProducaoMigracao{Aplicar: true, Desafio: FraseDesafioMigracao})
+	if err == nil || client != nil {
+		t.Fatal("esperava recusa: --backup é obrigatória com --aplicar")
+	}
+	if !strings.Contains(err.Error(), "--backup") {
+		t.Errorf("a mensagem devia nomear --backup: %v", err)
+	}
+}
+
+func TestAbrirProducaoParaMigracao_AplicarExigeDesafioExato(t *testing.T) {
+	os.Unsetenv(emuladorHostEnv)
+	t.Setenv(CredencialEnv, credencialFake(t))
+
+	for _, digitado := range []string{"", "migrar contatos em producao ", "Migrar contatos em producao", "sim"} {
+		client, err := AbrirProducaoParaMigracao(context.Background(),
+			OpcoesProducaoMigracao{Aplicar: true, Backup: "gs://b/x", Desafio: digitado})
+		if err == nil || client != nil {
+			t.Fatalf("esperava recusa para o desafio %q", digitado)
+		}
+		if !strings.Contains(err.Error(), FraseDesafioMigracao) {
+			t.Errorf("a mensagem devia dizer a frase esperada: %v", err)
+		}
+	}
+}
+
+// A simulação NÃO exige backup nem desafio: chega até a conexão real (que falha
+// por causa da credencial fake — esse erro, e não uma barreira, é o ponto).
+func TestAbrirProducaoParaMigracao_SimulacaoNaoExigeBackupNemDesafio(t *testing.T) {
+	os.Unsetenv(emuladorHostEnv)
+	t.Setenv(CredencialEnv, credencialFake(t))
+
+	_, err := AbrirProducaoParaMigracao(context.Background(), OpcoesProducaoMigracao{})
+	if err == nil {
+		t.Fatal("esperava falha ao conectar com credencial fake")
+	}
+	if !strings.Contains(err.Error(), "falha ao conectar") {
+		t.Errorf("a simulação devia passar pelas barreiras e falhar só na conexão: %v", err)
+	}
+}
+
+// Com Aplicar e tudo certo, também chega à conexão (credencial fake falha ali).
+func TestAbrirProducaoParaMigracao_AplicarComTudoCertoChegaAConexao(t *testing.T) {
+	os.Unsetenv(emuladorHostEnv)
+	t.Setenv(CredencialEnv, credencialFake(t))
+
+	_, err := AbrirProducaoParaMigracao(context.Background(),
+		OpcoesProducaoMigracao{Aplicar: true, Backup: "gs://b/x", Desafio: FraseDesafioMigracao})
+	if err == nil || !strings.Contains(err.Error(), "falha ao conectar") {
+		t.Fatalf("esperava passar pelas barreiras e falhar só na conexão: %v", err)
+	}
+}

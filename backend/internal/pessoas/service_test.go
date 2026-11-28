@@ -48,36 +48,30 @@ func TestCreatePessoa_NoCatalogoRoleForbidden(t *testing.T) {
 	expectHTTPError(t, err, 403)
 }
 
-func TestSearchByNome_NoCatalogoRoleForbidden(t *testing.T) {
+func TestSearchOmnibar_NoCatalogoRoleForbidden(t *testing.T) {
 	svc := NewService(nil)
-	_, err := svc.SearchByNome(context.Background(), map[string]string{}, "maria")
-	expectHTTPError(t, err, 403)
-}
-
-func TestSearchByContato_NoCatalogoRoleForbidden(t *testing.T) {
-	svc := NewService(nil)
-	_, err := svc.SearchByContato(context.Background(), map[string]string{}, "+14165551234")
-	expectHTTPError(t, err, 403)
+	for _, q := range []string{"maria", "+14165551234", "7391", ""} {
+		_, err := svc.SearchOmnibar(context.Background(), map[string]string{}, q)
+		expectHTTPError(t, err, 403)
+	}
 }
 
 // --- permissão: roles.membros (qualquer valor) também abre o gate, sem
 // precisar de roles.atendimento — curto-circuita antes de tocar svc.fs (nil). ---
 
-func TestSearchByNome_MembrosRoleAllowed_ShortCircuitsOnEmptyQuery(t *testing.T) {
+func TestSearchOmnibar_MembrosRoleAllowed_ShortCircuitsOnEmptyQuery(t *testing.T) {
 	svc := NewService(nil)
-	// Entrada vazia após fold → 400 antes de qualquer I/O; se o gate barrasse
+	// Entrada vazia → 400 antes de qualquer I/O; se o gate barrasse
 	// roles.membros, o erro seria 403 em vez de 400.
-	_, err := svc.SearchByNome(context.Background(), membrosRoles(), "   ")
+	_, err := svc.SearchOmnibar(context.Background(), membrosRoles(), "   ")
 	expectHTTPError(t, err, 400)
 }
 
-func TestSearchByContato_MembrosRoleAllowed(t *testing.T) {
+func TestSearchOmnibar_MembrosRoleAllowed(t *testing.T) {
 	svc := NewService(nil)
-	// "abc123" DEIXOU de ser um bom sensor aqui desde D2/D3: casa a gramática
-	// de username (letra + dígitos, minúsculo, sem espaço) e deixaria de
-	// curto-circuitar — usar um texto que não classifica como nenhum dos
-	// dois (tem espaço) para continuar provando "gate liberado, zero I/O".
-	res, err := svc.SearchByContato(context.Background(), membrosRoles(), "não é nem telefone nem username")
+	// Uma letra só (fold < 2) não vira busca por nome nem classifica como
+	// telefone: prova "gate liberado, zero I/O" com client nil.
+	res, err := svc.SearchOmnibar(context.Background(), membrosRoles(), "a")
 	if err != nil {
 		t.Fatalf("esperava nil error (curto-circuito da busca, gate liberado), veio %v", err)
 	}
@@ -304,22 +298,74 @@ func TestCreatePessoa_EmptyName(t *testing.T) {
 	expectHTTPError(t, err, 400)
 }
 
-// --- SearchByNome: entrada vazia após fold → 400 antes de I/O ---
+// --- buscarPorNome / SearchOmnibar: entrada vazia → 400 antes de I/O ---
 
-func TestSearchByNome_EmptyAfterFold(t *testing.T) {
+func TestBuscarPorNome_EmptyAfterFold(t *testing.T) {
 	svc := NewService(nil)
 	// só espaços → FoldName devolve "" → 400 sem varrer coleção (nil client seguro).
-	_, err := svc.SearchByNome(context.Background(), atendimentoRoles(), "   ")
+	_, err := svc.buscarPorNome(context.Background(), "   ")
 	expectHTTPError(t, err, 400)
 }
 
-// --- SearchByContato: entrada que não classifica curto-circuita antes de I/O ---
+func TestSearchOmnibar_Vazio_BadRequest(t *testing.T) {
+	svc := NewService(nil)
+	for _, q := range []string{"", "   "} {
+		_, err := svc.SearchOmnibar(context.Background(), atendimentoRoles(), q)
+		expectHTTPError(t, err, 400)
+	}
+}
+
+// Entradas que o omnibar resolve SEM emitir query (client nil é o sensor).
+func TestSearchOmnibar_CurtoCircuitos(t *testing.T) {
+	svc := NewService(nil)
+	for _, q := range []string{
+		"123",        // telefone com < 4 dígitos
+		"+1 416",     // "+" incompleto: nunca vira busca por final
+		"+1 416 555", // idem, mais longo mas ainda não canoniza
+		"ig:maria",   // Instagram não tem chave de busca
+		"a",          // nome com fold < 2 caracteres
+		"@",          // "@" sozinho é texto livre curto
+	} {
+		res, err := svc.SearchOmnibar(context.Background(), atendimentoRoles(), q)
+		if err != nil {
+			t.Errorf("SearchOmnibar(%q): esperava nil error (curto-circuito), veio %v", q, err)
+			continue
+		}
+		if res == nil || len(res) != 0 {
+			t.Errorf("SearchOmnibar(%q) = %v, esperava lista vazia não-nil", q, res)
+		}
+	}
+}
+
+// Entradas que PRECISAM tocar o Firestore: client nil + panic prova que a
+// query foi emitida (e não outro curto-circuito escondido).
+func TestSearchOmnibar_EmiteQuery(t *testing.T) {
+	for _, q := range []string{
+		"7391",           // final de 4 dígitos → phoneKeyRev
+		"555-1234",       // 7 dígitos, não canoniza → final
+		"+14165551234",   // canoniza → phoneKey
+		"@maria.silva",   // username com @
+		"maria",          // username pelado → contato + nome
+		"Maria da Silva", // texto livre → nome
+	} {
+		func() {
+			defer func() {
+				if r := recover(); r == nil {
+					t.Errorf("SearchOmnibar(%q): esperava panic (query emitida com client nil)", q)
+				}
+			}()
+			_, _ = NewService(nil).SearchOmnibar(context.Background(), atendimentoRoles(), q)
+		}()
+	}
+}
+
+// --- BuscaPorContato: entrada que não classifica curto-circuita antes de I/O ---
 // Riscos §6/R1: sem query Where(phoneKey,"==","") NEM Where(usernameKey,"==",""),
 // retorna [] sem tocar o client nil — proteção estendida ao ramo novo (D3).
 
-func TestSearchByContato_TextoLivre_ShortCircuits(t *testing.T) {
+func TestBuscarContato_TextoLivre_ShortCircuits(t *testing.T) {
 	svc := NewService(nil)
-	res, err := svc.SearchByContato(context.Background(), atendimentoRoles(), "texto livre, sem padrão")
+	res, err := svc.buscarContato(context.Background(), "texto livre, sem padrão")
 	if err != nil {
 		t.Fatalf("esperava nil error (curto-circuito), veio %v", err)
 	}
@@ -328,12 +374,12 @@ func TestSearchByContato_TextoLivre_ShortCircuits(t *testing.T) {
 	}
 }
 
-// TestSearchByContato_TelefoneNaoCanonizavel_ShortCircuits cobre o ramo
+// TestBuscaPorContato_TelefoneNaoCanonizavel_ShortCircuits cobre o ramo
 // telefone que classifica por FORMA mas não canoniza (ex.: sem "+") — o
 // curto-circuito precisa disparar aqui também, não só no ramo "livre".
-func TestSearchByContato_TelefoneNaoCanonizavel_ShortCircuits(t *testing.T) {
+func TestBuscarContato_TelefoneNaoCanonizavel_ShortCircuits(t *testing.T) {
 	svc := NewService(nil)
-	res, err := svc.SearchByContato(context.Background(), atendimentoRoles(), "123")
+	res, err := svc.buscarContato(context.Background(), "123")
 	if err != nil {
 		t.Fatalf("esperava nil error (curto-circuito), veio %v", err)
 	}
@@ -342,25 +388,25 @@ func TestSearchByContato_TelefoneNaoCanonizavel_ShortCircuits(t *testing.T) {
 	}
 }
 
-// TestSearchByContato_Username_EmiteQuery é o único caso do arquivo em que
-// SearchByContato PRECISA tocar o Firestore (username classifica e
+// TestBuscaPorContato_Username_EmiteQuery é o único caso do arquivo em que
+// BuscaPorContato PRECISA tocar o Firestore (username classifica e
 // normaliza para uma chave não-vazia) — por isso é o único que roda com
 // client nil e ESPERA panic/erro de I/O, provando que a query foi de fato
 // emitida (e não outro curto-circuito escondido). A cobertura de resultado
 // real vive em pessoas_integration_test.go, contra o emulador.
-func TestSearchByContato_Username_EmiteQuery(t *testing.T) {
+func TestBuscarContato_Username_EmiteQuery(t *testing.T) {
 	svc := NewService(nil)
 	defer func() {
 		if r := recover(); r == nil {
 			t.Fatalf("esperava panic (client nil tocado — a query foi emitida, como devia)")
 		}
 	}()
-	_, _ = svc.SearchByContato(context.Background(), atendimentoRoles(), "@maria.silva")
+	_, _ = svc.buscarContato(context.Background(), "@maria.silva")
 }
 
-func TestSearchByContato_EmptyShortCircuits(t *testing.T) {
+func TestBuscarContato_EmptyShortCircuits(t *testing.T) {
 	svc := NewService(nil)
-	res, err := svc.SearchByContato(context.Background(), atendimentoRoles(), "")
+	res, err := svc.buscarContato(context.Background(), "")
 	if err != nil {
 		t.Fatalf("esperava nil error, veio %v", err)
 	}
@@ -413,7 +459,11 @@ func TestCanonPhone_Canonizable(t *testing.T) {
 		{"1198765432", "+551198765432"},    // 10 dígitos, 3º dígito 9 → +55
 		{"4388765432", "+14388765432"},     // 438 é exceção canadense → +1
 		{"11987654321", "+5511987654321"},  // 11 dígitos → +55
-		{"14165551234", "+5514165551234"},  // caso degenerado, espelha guessE164
+		{"14165551234", "+14165551234"},    // 11 dígitos, 1 + 3º ≠ 9 → +1 (telefone-padrao-busca-final)
+		{"1 (416) 555-1234", "+14165551234"},
+		{"11987654321", "+5511987654321"}, // 11 dígitos começando com 1, 3º = 9 → +55
+		{"21987654321", "+5521987654321"}, // 11 dígitos, não começa com 1 → +55
+		{"+1 (416) 555-1234", "+14165551234"},
 	}
 	for _, c := range cases {
 		got, ok := CanonPhone(c.in)
@@ -463,5 +513,26 @@ func TestCanonPhone_NonCanonizable(t *testing.T) {
 		if got, ok := CanonPhone(in); ok {
 			t.Errorf("CanonPhone(%q) = (%q, true), esperava não-canonizável", in, got)
 		}
+	}
+}
+
+// --- telefone-padrao-busca-final: phoneKeyRev persistido (passo 3) ---
+
+// PessoaData é o único mapa de escrita de documento inteiro (create/merge/
+// tombstone); sem phoneKeyRev ali, o campo sumiria em silêncio. snapToPessoa
+// exige DocumentSnapshot (emulador), então a leitura é coberta na integração.
+func TestPessoaData_IncluiPhoneKeyRev(t *testing.T) {
+	d := DerivarContato("+1 (416) 555-1234")
+	p := &Pessoa{Name: "Ana", Contact: d.Contato, PhoneKey: d.PhoneKey, PhoneKeyRev: d.PhoneKeyRev}
+	data := PessoaData(p)
+	got, ok := data["phoneKeyRev"]
+	if !ok {
+		t.Fatal("PessoaData não grava phoneKeyRev")
+	}
+	if got != "43215556141" {
+		t.Errorf("phoneKeyRev = %v, esperava 43215556141", got)
+	}
+	if data["phoneKey"] != "+14165551234" || data["contact"] != "+14165551234" {
+		t.Errorf("phoneKey/contact = %v/%v", data["phoneKey"], data["contact"])
 	}
 }

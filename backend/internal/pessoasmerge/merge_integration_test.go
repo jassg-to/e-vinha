@@ -500,17 +500,17 @@ func TestIntegration_Merge_SeletorDuplicate_AplicaEscolhaERecalculaChavesDeBusca
 
 	// --- prova funcional: as chaves recalculadas servem para buscar ---
 	psvc := pessoas.NewService(client)
-	byNome, err := psvc.SearchByNome(ctx, almocoRoles(), "Ana Duplicada")
+	byNome, err := psvc.SearchOmnibar(ctx, almocoRoles(), "Ana Duplicada")
 	if err != nil {
-		t.Fatalf("SearchByNome: %v", err)
+		t.Fatalf("BuscaPorNome: %v", err)
 	}
 	if len(byNome) != 1 || byNome[0].ID != targetID {
 		t.Errorf("busca pelo nome escolhido devolveu %d resultado(s), esperava só o target %s — nameFold não acompanhou o nome",
 			len(byNome), targetID)
 	}
-	byTelefone, err := psvc.SearchByContato(ctx, almocoRoles(), duplicatePhone)
+	byTelefone, err := psvc.SearchOmnibar(ctx, almocoRoles(), duplicatePhone)
 	if err != nil {
-		t.Fatalf("SearchByContato: %v", err)
+		t.Fatalf("BuscaPorContato: %v", err)
 	}
 	if len(byTelefone) != 1 || byTelefone[0].ID != targetID {
 		t.Errorf("busca pelo telefone escolhido devolveu %d resultado(s), esperava só o target %s — phoneKey não acompanhou o telefone",
@@ -667,7 +667,7 @@ func TestIntegration_Merge_ConsolidaMembro_TelefoneSegueOSeletor(t *testing.T) {
 }
 
 // TestIntegration_Merge_EscolheContatoUsernameDoLadoDuplicate cobre o furo
-// que o harden achou (R1-B1): antes de DerivarChavesContato existir, o merge
+// que o harden achou (R1-B1): antes de existir a função única de chaves, o merge
 // recalculava só phoneKey inline com CanonPhone, então escolher o contato do
 // lado `duplicate` quando ele é um USERNAME (não um telefone) deixava o
 // target com usernameKey desatualizada/vazia — a pessoa mesclada ficava
@@ -705,14 +705,14 @@ func TestIntegration_Merge_EscolheContatoUsernameDoLadoDuplicate(t *testing.T) {
 	}
 
 	// Prova funcional: a Pessoa mesclada precisa continuar achável por
-	// username — é exatamente o que quebraria sem DerivarChavesContato aqui.
+	// username — é exatamente o que quebraria sem a função única de chaves aqui.
 	psvc := pessoas.NewService(client)
-	achados, err := psvc.SearchByContato(ctx, almocoRoles(), "@maria.username")
+	achados, err := psvc.SearchOmnibar(ctx, almocoRoles(), "@maria.username")
 	if err != nil {
-		t.Fatalf("SearchByContato: %v", err)
+		t.Fatalf("BuscaPorContato: %v", err)
 	}
 	if len(achados) != 1 || achados[0].ID != targetID {
-		t.Fatalf("SearchByContato('@maria.username') deveria achar o target %s, veio %d resultado(s)", targetID, len(achados))
+		t.Fatalf("BuscaPorContato('@maria.username') deveria achar o target %s, veio %d resultado(s)", targetID, len(achados))
 	}
 }
 
@@ -941,7 +941,7 @@ func TestIntegration_Merge_OsDoisResolvemAoMesmoCanonico_400(t *testing.T) {
 
 // TestIntegration_Merge_BuscaExcluiPessoaMesclada cobre a exclusão de
 // tombstones da busca do catálogo (Step 21 + Step 4): depois do merge, nem
-// SearchByNome nem SearchByContato devolvem a Pessoa absorvida.
+// BuscaPorNome nem BuscaPorContato devolvem a Pessoa absorvida.
 func TestIntegration_Merge_BuscaExcluiPessoaMesclada(t *testing.T) {
 	client, svc := setup(t)
 	defer client.Close()
@@ -957,22 +957,22 @@ func TestIntegration_Merge_BuscaExcluiPessoaMesclada(t *testing.T) {
 	}
 
 	psvc := pessoas.NewService(client)
-	byNome, err := psvc.SearchByNome(ctx, almocoRoles(), "Busca")
+	byNome, err := psvc.SearchOmnibar(ctx, almocoRoles(), "Busca")
 	if err != nil {
-		t.Fatalf("SearchByNome: %v", err)
+		t.Fatalf("BuscaPorNome: %v", err)
 	}
 	for _, p := range byNome {
 		if p.ID == duplicateID {
-			t.Errorf("SearchByNome devolveu a Pessoa mesclada %s", duplicateID)
+			t.Errorf("BuscaPorNome devolveu a Pessoa mesclada %s", duplicateID)
 		}
 	}
 
-	byTelefone, err := psvc.SearchByContato(ctx, almocoRoles(), "+14165559002")
+	byTelefone, err := psvc.SearchOmnibar(ctx, almocoRoles(), "+14165559002")
 	if err != nil {
-		t.Fatalf("SearchByContato: %v", err)
+		t.Fatalf("BuscaPorContato: %v", err)
 	}
 	if len(byTelefone) != 0 {
-		t.Errorf("SearchByContato(telefone da duplicate) devolveu %d resultados, esperava 0 (mesclada)", len(byTelefone))
+		t.Errorf("BuscaPorContato(telefone da duplicate) devolveu %d resultados, esperava 0 (mesclada)", len(byTelefone))
 	}
 }
 
@@ -1131,5 +1131,95 @@ func TestIntegration_Merge_DriftDeLoginSemUID_UneNaTxPrincipal(t *testing.T) {
 	}
 	if userSnap.Data()["pessoaId"] != targetID {
 		t.Errorf("users/uid-drift.pessoaId = %v, esperava %s", userSnap.Data()["pessoaId"], targetID)
+	}
+}
+
+// TestIntegration_Merge_PreservaPhoneKeyRevNoAlvoENaDuplicata cobre o risco
+// R1-W1 do telefone-padrao-busca-final: o tombstone da duplicata é gravado com
+// PessoaData inteiro, então o snapToPessoa LOCAL precisa ler phoneKeyRev; e o
+// alvo, depois de escolher o contato, precisa sair com valor normalizado e as
+// três chaves coerentes (sem apagar phoneKeyRev nem usernameKey).
+func TestIntegration_Merge_PreservaPhoneKeyRevNoAlvoENaDuplicata(t *testing.T) {
+	client, svc := setup(t)
+	defer client.Close()
+	ctx := context.Background()
+
+	targetID := seedPessoa(t, client, "Rev Alvo", "@rev.alvo")
+	duplicateID := seedPessoa(t, client, "Rev Duplicado", "(416) 555-7391")
+
+	if _, err := svc.Merge(ctx, pessoas.Principal{PessoaID: "uid-gestao", Roles: gestaoRoles()}, pessoasmerge.MergePessoasPayload{
+		TargetID: targetID, DuplicateID: duplicateID,
+		Name: pessoasmerge.OrigemTarget, Contact: pessoasmerge.OrigemDuplicate,
+		Endereco: pessoasmerge.OrigemTarget, TelefoneMembro: pessoasmerge.OrigemTarget, AutorizaImagem: pessoasmerge.OrigemTarget,
+	}); err != nil {
+		t.Fatalf("Merge: %v", err)
+	}
+
+	alvo, err := client.Collection(pessoas.Collection).Doc(targetID).Get(ctx)
+	if err != nil {
+		t.Fatalf("get target: %v", err)
+	}
+	for campo, want := range map[string]string{
+		"contact":     "+14165557391",
+		"phoneKey":    "+14165557391",
+		"phoneKeyRev": "19375556141",
+		"usernameKey": "",
+	} {
+		if got := alvo.Data()[campo]; got != want {
+			t.Errorf("alvo.%s = %v, esperava %q", campo, got, want)
+		}
+	}
+
+	dup, err := client.Collection(pessoas.Collection).Doc(duplicateID).Get(ctx)
+	if err != nil {
+		t.Fatalf("get duplicate: %v", err)
+	}
+	if got := dup.Data()["phoneKeyRev"]; got != "19375556141" {
+		t.Errorf("tombstone.phoneKeyRev = %v, esperava preservado (19375556141) — o snapToPessoa local deixou de ler o campo", got)
+	}
+}
+
+// TestIntegration_Merge_Consolida_TelefoneLegadoSaiNormalizado: a
+// consolidação grava `telefone` com pessoas.NormalizarContato, então um Membro
+// ainda não migrado (telefone cru no documento) sai E.164 depois da mesclagem.
+func TestIntegration_Merge_Consolida_TelefoneLegadoSaiNormalizado(t *testing.T) {
+	client, svc := setup(t)
+	defer client.Close()
+	ctx := context.Background()
+
+	targetID := seedPessoa(t, client, "Legado Alvo", "")
+	duplicateID := seedPessoa(t, client, "Legado Duplicado", "")
+	msvc := membros.NewService(client)
+	secretarioPr := pessoas.Principal{PessoaID: "uid-membros", Roles: secretarioRoles()}
+	membroTarget, err := msvc.CreateMembro(ctx, secretarioPr,
+		membros.CreateMembroPayload{PessoaID: targetID, DataRegistro: strPtr("2022-01-01")})
+	if err != nil {
+		t.Fatalf("CreateMembro target: %v", err)
+	}
+	membroDup, err := msvc.CreateMembro(ctx, secretarioPr,
+		membros.CreateMembroPayload{PessoaID: duplicateID, DataRegistro: strPtr("2020-01-01")})
+	if err != nil {
+		t.Fatalf("CreateMembro duplicate: %v", err)
+	}
+	// Dado legado: telefone cru direto no documento (como antes da migração).
+	if _, err := client.Collection(membros.Collection).Doc(membroDup.ID).Update(ctx, []firestore.Update{
+		{Path: "telefone", Value: "(514) 555-2002"},
+	}); err != nil {
+		t.Fatalf("semear telefone legado: %v", err)
+	}
+
+	if _, err := svc.Merge(ctx, pessoas.Principal{PessoaID: "uid-gestao-sec", Roles: gestaoSecretarioRoles()}, pessoasmerge.MergePessoasPayload{
+		TargetID: targetID, DuplicateID: duplicateID,
+		Name: pessoasmerge.OrigemTarget, Contact: pessoasmerge.OrigemTarget,
+		Endereco: pessoasmerge.OrigemTarget, TelefoneMembro: pessoasmerge.OrigemDuplicate, AutorizaImagem: pessoasmerge.OrigemTarget,
+	}); err != nil {
+		t.Fatalf("Merge: %v", err)
+	}
+	snap, err := client.Collection(membros.Collection).Doc(membroTarget.ID).Get(ctx)
+	if err != nil {
+		t.Fatalf("get consolidado: %v", err)
+	}
+	if snap.Data()["telefone"] != "+15145552002" {
+		t.Errorf("telefone consolidado = %v, esperava '+15145552002' (normalizado)", snap.Data()["telefone"])
 	}
 }

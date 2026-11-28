@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 
 /**
  * Smoke E2E do módulo Atendimento Fraterno — hub + Recepção do dia + gerência
@@ -159,9 +160,7 @@ test.describe("recepção — lista do dia", () => {
     // obrigatório — sem match, resolve o vínculo clicando "Criar" (mesmo
     // padrão de catalogo-pessoas.test.ts). Não trocar essa ordem sem
     // atualizar este locator.
-    await page.locator('input[type="text"]').first().fill("Maria Teste AF");
-    await page.getByRole("button", { name: /^Criar/ }).click();
-    await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+    await criarPessoaNoPicker(page, { nome: "Maria Teste AF" });
 
     await page.getByRole("button", { name: "Registrar", exact: true }).click();
 
@@ -239,14 +238,8 @@ test.describe("gerência — agendamento regular", () => {
     await page
       .getByRole("button", { name: "Novo agendamento", exact: true })
       .click();
-    await page.locator('input[type="text"]').first().fill("Regular Teste AF");
-    // pessoaId obrigatório desde a P7 — resolve o vínculo clicando "Criar".
-    // Nome específico (não /^Criar/) porque este form TAMBÉM tem o botão de
-    // submit "Criar agendamento" — /^Criar/ sozinho seria ambíguo aqui.
-    await page
-      .getByRole("button", { name: 'Criar "Regular Teste AF"' })
-      .click();
-    await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+    // pessoaId obrigatório desde a P7 — resolve o vínculo pela omnibar.
+    await criarPessoaNoPicker(page, { nome: "Regular Teste AF" });
 
     // Abre o date picker custom e clica direto no dia — sem OK/Cancelar.
     await page.getByRole("button", { name: /^Data/ }).click();
@@ -282,10 +275,7 @@ test.describe("gerência — remarcação adiada", () => {
 
     // Semeia um item com um encaixe de hoje (sem date picker/slot).
     await page.getByRole("button", { name: "Encaixe", exact: true }).click();
-    await page.locator('input[type="text"]').first().fill("Remarcar Teste AF");
-    // pessoaId obrigatório desde a P7 — resolve o vínculo clicando "Criar".
-    await page.getByRole("button", { name: /^Criar/ }).click();
-    await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+    await criarPessoaNoPicker(page, { nome: "Remarcar Teste AF" });
     await page.getByRole("button", { name: "Registrar", exact: true }).click();
     // Locator escopado ao card: `getByText("Remarcar Teste AF")` sozinho casa
     // TAMBÉM o snackbar do PessoaPicker (`Pessoa "<nome>" criada e vinculada.`),
@@ -385,14 +375,7 @@ test.describe("gerência — aviso de slot acima de 2", () => {
     await page
       .getByRole("button", { name: "Novo agendamento", exact: true })
       .click();
-    await page
-      .locator('input[type="text"]')
-      .first()
-      .fill("Slot Aviso Teste AF");
-    await page
-      .getByRole("button", { name: 'Criar "Slot Aviso Teste AF"' })
-      .click();
-    await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+    await criarPessoaNoPicker(page, { nome: "Slot Aviso Teste AF" });
 
     await page.getByRole("button", { name: /^Data/ }).click();
     await expect(page.getByRole("dialog")).toBeVisible();

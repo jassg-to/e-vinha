@@ -43,7 +43,7 @@ _(Antes desta revisão: reservas cujos itens eram todos de categoria takeout (`p
 
 | Modo | Comportamento |
 |---|---|
-| **Busca por nome** | Filtra linhas em tempo real conforme o texto digitado; limpa filtros de status ativos |
+| **Busca por nome ou telefone** | Filtra linhas em tempo real conforme o texto digitado; limpa filtros de status ativos. Termo só com dígitos (separadores ignorados) casa pelos dígitos do contato, qualquer que seja a formatação gravada ("555-1234" acha `+14165551234`); o texto do contato (ex.: `@maria`) também casa _(telefone-padrao-busca-final)_ |
 | **Filtros de status** | [Todos] [Não pagos] [Não chegaram] — um clique para trocar de visão; limpa o campo de busca |
 | **Ordenação por coluna** | Ordena as linhas visíveis sem limpar filtro ou busca ativos |
 

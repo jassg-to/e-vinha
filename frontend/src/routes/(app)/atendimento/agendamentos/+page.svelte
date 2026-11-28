@@ -29,6 +29,7 @@
   import PessoaPicker from "$lib/components/pessoas/PessoaPicker.svelte";
   import { snackbarStore } from "$lib/stores/snackbar";
   import { patchPessoaId } from "$lib/vinculo";
+  import { formatarContato } from "$lib/contato";
 
   const SLOT_CHOICES = [
     { text: "18:10", value: "18:10" },
@@ -506,7 +507,8 @@
         editIdentPlaceholder = `${d.name} (pessoa mesclada — use "Trocar pessoa")`;
       } else {
         editIdentName = d.name;
-        editIdentContact = d.contact;
+        // Abre FORMATADO; o backend normaliza ao salvar (envio inalterado, R1-W4).
+        editIdentContact = formatarContato(d.contact);
       }
     } catch (e: unknown) {
       if (editingId !== id) return;
@@ -959,7 +961,9 @@
                   </p>
                   <span class="identidade-nome">{trocaName}</span>
                   {#if trocaContact}
-                    <span class="identidade-tel">{trocaContact}</span>
+                    <span class="identidade-tel"
+                      >{formatarContato(trocaContact)}</span
+                    >
                   {/if}
                   <Button
                     variant="text"

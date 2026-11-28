@@ -27,7 +27,7 @@ func atorDocRef(fs *firestore.Client) *firestore.DocumentRef {
 func atorPrincipalDe(pessoaID string) pessoas.Principal {
 	return pessoas.Principal{
 		PessoaID: pessoaID,
-		Nome:     "Importação de dados reais",
+		Nome:     nomeAtorSintetico,
 		Roles: map[string]string{
 			"gestao": "admin", "almoco": "voluntario",
 			"atendimento": "voluntario", "membros": "secretario",
@@ -41,8 +41,8 @@ func atorPrincipalDe(pessoaID string) pessoas.Principal {
 //
 //  1. importacaoControle/ator aponta para uma pessoa que existe e está viva
 //     (mergedInto == "") → reusa;
-//  2. senão, a pessoa mais antiga (createdAt) com name == nomeAtorSintetico
-//     e createdBy == "" → adota (cobre os atores que execuções "três
+//  2. senão, a pessoa mais antiga (createdAt) com ehNomeAtorSintetico(name)
+//     (nome atual ou legado) e createdBy == "" → adota (cobre os atores que execuções "três
 //     juntas" já criaram e o órfão de uma queda entre os passos 3 e 4);
 //  3. senão, cria (bootstrapAtor, executar.go, o bootstrap de hoje).
 //
@@ -108,7 +108,7 @@ func atorReusavel(ctx context.Context, fs *firestore.Client) (pessoas.Principal,
 // CarregarCatalogo, Architect.md §D4/§Modelo de dados: "igualdade num campo
 // só" — o segundo filtro, createdBy == "", é feito em memória para não
 // arriscar índice composto) e devolve o id da pessoa mais antiga com
-// name == nomeAtorSintetico e createdBy == "".
+// ehNomeAtorSintetico(name) (nome atual OU legado) e createdBy == "".
 func legadaMaisAntiga(ctx context.Context, fs *firestore.Client) (id string, achou bool, err error) {
 	snaps, err := fs.Collection(pessoas.Collection).Documents(ctx).GetAll()
 	if err != nil {
@@ -119,7 +119,7 @@ func legadaMaisAntiga(ctx context.Context, fs *firestore.Client) (id string, ach
 		d := snap.Data()
 		name, _ := d["name"].(string)
 		createdBy, _ := d["createdBy"].(string)
-		if name != nomeAtorSintetico || createdBy != "" {
+		if !ehNomeAtorSintetico(name) || createdBy != "" {
 			continue
 		}
 		createdAt, _ := d["createdAt"].(time.Time)
@@ -135,4 +135,44 @@ func gravarAtor(ctx context.Context, fs *firestore.Client, pessoaID string) erro
 		return fmt.Errorf("importacao: gravando importacaoControle/ator: %w", err)
 	}
 	return nil
+}
+
+// CasoAtor diz qual dos três caminhos de ResolverAtor se aplicaria.
+type CasoAtor string
+
+const (
+	// AtorReusa: importacaoControle/ator aponta para uma Pessoa viva.
+	AtorReusa CasoAtor = "reusa"
+	// AtorAdota: não há documento de controle utilizável, mas há uma Pessoa
+	// sintética legada (createdBy == "") para adotar.
+	AtorAdota CasoAtor = "adota"
+	// AtorCria: nada a reusar nem adotar — ResolverAtor criaria uma Pessoa.
+	AtorCria CasoAtor = "cria"
+)
+
+// EstadoAtor é o resultado de InspecionarAtor.
+type EstadoAtor struct {
+	Caso     CasoAtor
+	PessoaID string // vazio quando Caso == AtorCria
+}
+
+// InspecionarAtor diz o que ResolverAtor FARIA, lendo sem escrever nada — nem
+// gravarAtor nem bootstrapAtor. Existe para a simulação da migração de
+// contatos (telefone-padrao-busca-final, R1-B2/R2-W5): ResolverAtor ESCREVE nos
+// casos 2 e 3 e criaria uma Pessoa em produção num modo que promete não gravar.
+// Compõe os mesmos leitores de ResolverAtor, então as duas não divergem.
+func InspecionarAtor(ctx context.Context, fs *firestore.Client) (EstadoAtor, error) {
+	if pr, ok, err := atorReusavel(ctx, fs); err != nil {
+		return EstadoAtor{}, err
+	} else if ok {
+		return EstadoAtor{Caso: AtorReusa, PessoaID: pr.PessoaID}, nil
+	}
+	id, achou, err := legadaMaisAntiga(ctx, fs)
+	if err != nil {
+		return EstadoAtor{}, err
+	}
+	if achou {
+		return EstadoAtor{Caso: AtorAdota, PessoaID: id}, nil
+	}
+	return EstadoAtor{Caso: AtorCria}, nil
 }

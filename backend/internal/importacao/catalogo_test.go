@@ -248,3 +248,56 @@ func TestCarregarContagemModulo_SomaPorDescritor(t *testing.T) {
 		t.Fatalf("contagem inesperada: %+v", contagem)
 	}
 }
+
+// TestCarregarCatalogo_AtorLegadoDeNomeAntigoEDeNomeNovo_ForaDoIndice cobre o
+// renome do ator sintético (telefone-padrao-busca-final, R1-B1): sem o
+// documento de controle, o legado de nome ANTIGO e o de nome NOVO (ambos com
+// createdBy == "") ficam fora do índice de correspondência — um só helper
+// (ehNomeAtorSintetico) decide, então as duas listas não divergem.
+func TestCarregarCatalogo_AtorLegadoDeNomeAntigoEDeNomeNovo_ForaDoIndice(t *testing.T) {
+	leitor := leitorFake{
+		pessoas: []PessoaCatalogo{
+			{ID: "legado-antigo", Name: nomeAtorSinteticoLegado, NameFold: "importacao de dados reais (carga historica)", CreatedBy: ""},
+			{ID: "legado-novo", Name: nomeAtorSintetico, NameFold: "migracoes de sistema", CreatedBy: ""},
+			{ID: "pessoa-real-mesmo-nome", Name: nomeAtorSintetico, NameFold: "migracoes de sistema", CreatedBy: "alguem"},
+			{ID: "pessoa-normal", Name: "Pessoa Normal", NameFold: "pessoa normal"},
+		},
+		// sem importacaoControle/ator: só a regra do legado (nome + createdBy "") vale.
+	}
+	cat, err := CarregarCatalogo(context.Background(), leitor)
+	if err != nil {
+		t.Fatalf("CarregarCatalogo: %v", err)
+	}
+	vistos := map[string]bool{}
+	for _, id := range cat.IDs() {
+		vistos[id] = true
+	}
+	for _, fora := range []string{"legado-antigo", "legado-novo"} {
+		if vistos[fora] {
+			t.Errorf("%q (ator sintético legado) não deveria estar no índice: %v", fora, cat.IDs())
+		}
+	}
+	// createdBy preenchido = Pessoa real, mesmo com o nome do ator: continua indexada.
+	for _, dentro := range []string{"pessoa-real-mesmo-nome", "pessoa-normal"} {
+		if !vistos[dentro] {
+			t.Errorf("%q deveria estar no índice: %v", dentro, cat.IDs())
+		}
+	}
+}
+
+func TestEhNomeAtorSintetico(t *testing.T) {
+	for nome, quer := range map[string]bool{
+		"Migrações de sistema":                        true,
+		"Importação de dados reais (carga histórica)": true,
+		"Importação de dados reais":                   false, // o Nome do Principal antigo não é name de Pessoa
+		"Fulano":                                      false,
+		"":                                            false,
+	} {
+		if got := ehNomeAtorSintetico(nome); got != quer {
+			t.Errorf("ehNomeAtorSintetico(%q) = %v, esperava %v", nome, got, quer)
+		}
+	}
+	if !EhNomeAtorSinteticoLegado(nomeAtorSinteticoLegado) || EhNomeAtorSinteticoLegado(nomeAtorSintetico) {
+		t.Error("EhNomeAtorSinteticoLegado deve ser verdadeiro só para o nome antigo")
+	}
+}

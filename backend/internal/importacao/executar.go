@@ -131,10 +131,34 @@ func verificarAlvo(ctx context.Context, sonda SondaDeAlvo, destino string, fonte
 // --- Ator sintético (Architect.md §D11) ---
 
 // nomeAtorSintetico é o `name` da Pessoa do ator — usado por ResolverAtor
-// (ator.go) para reconhecer um legado (`name == nomeAtorSintetico &&
+// (ator.go) para reconhecer um legado (`ehNomeAtorSintetico(name) &&
 // createdBy == ""`) e por CarregarCatalogo (catalogo.go) para excluí-lo do
 // índice de correspondência.
-const nomeAtorSintetico = "Importação de dados reais (carga histórica)"
+//
+// telefone-padrao-busca-final (2026-11-28, decisão da Liz): a Pessoa sintética
+// passou a ser o ator de qualquer ferramenta de sistema (importador e migração
+// de contatos), então o nome deixou de falar só de carga histórica. Bancos já
+// existentes têm a Pessoa com o nome antigo (nomeAtorSinteticoLegado): ambos os
+// nomes são reconhecidos por ehNomeAtorSintetico, e a migração de contatos a
+// renomeia. Audits antigos mantêm o actorNome histórico (snapshot).
+const nomeAtorSintetico = "Migrações de sistema"
+
+// nomeAtorSinteticoLegado é o nome que a Pessoa sintética tinha antes do renome.
+const nomeAtorSinteticoLegado = "Importação de dados reais (carga histórica)"
+
+// NomeAtorSintetico é o nome atual da Pessoa sintética, para a migração de
+// contatos renomear uma Pessoa legada.
+const NomeAtorSintetico = nomeAtorSintetico
+
+// ehNomeAtorSintetico reconhece o nome atual e o legado — ÚNICO ponto que
+// decide "esta Pessoa é o ator sintético" (ator.go e catalogo.go), para as duas
+// listas de nomes nunca divergirem.
+func ehNomeAtorSintetico(name string) bool {
+	return name == nomeAtorSintetico || name == nomeAtorSinteticoLegado
+}
+
+// EhNomeAtorSinteticoLegado diz se name é o nome anterior ao renome.
+func EhNomeAtorSinteticoLegado(name string) bool { return name == nomeAtorSinteticoLegado }
 
 // bootstrapAtor cria a Pessoa do ator sintético NA ORDEM que a
 // circularidade exige (Architect.md §D11, R1-W3): monta o Principal com
@@ -145,7 +169,7 @@ func bootstrapAtor(ctx context.Context, svc *pessoas.Service) (pessoas.Principal
 	pr := pessoas.Principal{
 		UID:      "",
 		PessoaID: "",
-		Nome:     "Importação de dados reais",
+		Nome:     nomeAtorSintetico,
 		Roles: map[string]string{
 			"gestao": "admin", "almoco": "voluntario",
 			"atendimento": "voluntario", "membros": "secretario",

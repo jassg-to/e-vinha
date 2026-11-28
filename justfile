@@ -125,6 +125,17 @@ vuln: vuln-api vuln-web
 importar *ARGS:
     cd backend && go run ./cmd/importar --raiz "{{justfile_directory()}}" {{ARGS}}
 
+# --- Migração de contatos (specs/telefone-padrao-busca-final) ---
+
+# Padroniza os contatos/telefones já gravados (E.164) e preenche as chaves de busca, no EMULADOR.
+# Sem --aplicar é SIMULAÇÃO: não grava nada. Nuvem (--nuvem) e produção (--producao) NÃO têm recipe,
+# pelo mesmo motivo de `importar`: o `export` global deste justfile deixaria FIRESTORE_EMULATOR_HOST
+# setada, e um `just migrar-contatos --producao` falaria com o emulador enquanto a operadora
+# acredita escrever em produção. Os comandos crus vivem no runbook
+# (.claude/procedures/MIGRACAO_CONTATOS.md).
+migrar-contatos *ARGS:
+    cd backend && go run ./cmd/migrar-contatos {{ARGS}}
+
 # --- E2E (Playwright) ---
 # Pré-requisito: `just all` rodando em outro terminal (emulators + api + dev)
 

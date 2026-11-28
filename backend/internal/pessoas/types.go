@@ -43,6 +43,11 @@ type Pessoa struct {
 	// classifica como telefone, ou "" caso contrário (não-canonizável, ou
 	// Contact classifica como outra coisa). Chave de busca por igualdade.
 	PhoneKey string `json:"phoneKey"`
+	// PhoneKeyRev são os dígitos de PhoneKey invertidos, sem "+" (ex.:
+	// +14165551234 → 43215556141); "" quando PhoneKey == "". Chave de busca
+	// pelo FINAL do número: o final D vira prefixo reverse(D) (telefone-
+	// padrao-busca-final D4). Derivada, nunca exposta na API (json:"-").
+	PhoneKeyRev string `json:"-"`
 	// UsernameKey é derivado de Contact: username normalizado (sem "@",
 	// caixa baixa) quando Contact classifica como username de WhatsApp, ou
 	// "" caso contrário. Irmã de PhoneKey (mesma família de nameFold) —
