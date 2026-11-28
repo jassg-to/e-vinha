@@ -199,6 +199,7 @@ Adicionada na feature `ux-ui-mobile-first` (2026-06-17). Componentes em `src/lib
 
 - Mínimo geral: **44px** (`min-height: 44px; min-width: 44px`). Usar `TouchTarget.svelte` quando o filho não controla seu próprio tamanho.
 - Controles de incremento/decremento (Cozinha): **48px**.
+- **`Button` do m3-svelte no tamanho padrão (`s`) tem 40px** (`2.5rem`), abaixo do mínimo. Onde o 44px vale (ações de topo/rodapé no celular), passar `style="height: 44px;"`: o `Button` repassa `style` ao `<button>` e ele vence a classe. **Não** passar `class` — substitui a classe inteira do componente (ver `MergePessoasPanel`). Referência: página de edição de reserva (`reservas-ordenacao-salvar`).
 
 ### Material Symbols — self-hosted (AD-075)
 
@@ -218,11 +219,14 @@ Cores sempre em `var(--m3c-*)`. Cores derivadas: `color-mix(in srgb, var(--m3c-X
 | `NavBack` | `href, label` | Breadcrumb de volta em qualquer rota com pai canônico |
 | `TouchTarget` | `children, minSize?` | Wrapper para garantir área mínima tocável |
 | `PaymentBadge` | `pago, parcial?, saldo?, total?` | Estado de pagamento de reserva |
-| `ReservaCard` | `reserva` | Card completo de reserva (usa PaymentBadge + StatusBadge) |
+| `ReservaCard` | `reserva, mostrarAtualizacao?` | Card completo de reserva (usa PaymentBadge + StatusBadge) |
 | `UserRoleControl` | `user, viewerRoles, canEdit, onAlmocoChange, onAtendimentoChange, onGestaoChange` | Seleção de papéis em admin card e row |
 | `AuditFilter` | `onFilter` | Filtro de auditoria por nome/ação (sem UID) |
 | `WalkinControl` | `label, value, disabled?, onDecrement, onIncrement` | Stepper +/− da Cozinha |
+| `ConfirmarDescarteDialog` | `open, onconfirmar, oncontinuar` | Confirmação de saída de formulário com rascunho (`Dialog` do m3-svelte; `oncontinuar` idempotente) |
 | `SeletorEvento` | `opcoes, selecionadoId, aviso, disabled?, onescolher` | Seletor de evento do Almoço (`<select>` nativo + aviso de evento não padrão; `onescolher` devolvendo `false` reverte) |
+
+**Saída de formulário com rascunho (`beforeNavigate`).** Padrão de referência: `almoco/eventos/[id]/reservas/[reservaId]/+page.svelte`. Flag local `liberado` (true imediatamente antes de qualquer saída intencional via `sair(url)`, senão o `goto` da própria tela seria interceptado); `beforeNavigate` retorna sem cancelar se `saidaSemPerguntar(url, $sessaoStore)` (`$lib/reservaDraft.ts`: `/login`, `/espera`, sessão não pronta ou sem o papel do módulo — navegações de guard/sessão nunca podem ser canceladas); senão `cancel()` e, se `nav.willUnload`, para (aviso nativo do navegador), caso contrário abre o `ConfirmarDescarteDialog`.
 
 ## Cross-references
 

@@ -141,9 +141,6 @@ done
 # actAs só na SA de runtime, não no projeto inteiro
 gcloud iam service-accounts add-iam-policy-binding "$API" \
   --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser --project <PROJECT>
-
-gcloud iam service-accounts keys create evinha-deploy-test.json \
-  --iam-account="$SA"
 ```
 
 ```powershell
@@ -173,12 +170,10 @@ foreach ($role in $roles) {
 # actAs só na SA de runtime, não no projeto inteiro
 gcloud iam service-accounts add-iam-policy-binding $API `
   --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser --project <PROJECT>
-
-gcloud iam service-accounts keys create evinha-deploy-test.json `
-  --iam-account="$SA"
 ```
-A mesma chave alimenta `gcloud auth`, `firebase deploy` (ADC) e `firebaseServiceAccount`
-do hosting. `run.admin` (e não `run.developer`) porque o `--allow-unauthenticated` do
+**Sem chave de SA** (AD-078): o GitHub Actions entra como esta SA por Workload Identity
+Federation. Criar o pool, o provedor e o binding seguindo
+[WORKLOAD_IDENTITY.md](WORKLOAD_IDENTITY.md); **não** rodar `keys create`. `run.admin` (e não `run.developer`) porque o `--allow-unauthenticated` do
 deploy reescreve a IAM policy do serviço. `serviceUsageConsumer` é o que o `firebase
 deploy` usa para checar que as APIs estão ligadas.
 
@@ -203,9 +198,6 @@ gcloud projects get-iam-policy <PROJECT> `
   --filter="bindings.members:evinha-deploy@<PROJECT>.iam.gserviceaccount.com" `
   --format="value(bindings.role)"
 ```
-
-> ⚠️ A chave JSON é credencial sensível. Subir só nos secrets do GitHub (Passo 11)
-> e apagar o arquivo local depois. Não commitar.
 
 ### Passo 9 — Hosting + DNS + custom domain + Web App
 
@@ -253,10 +245,12 @@ gh api -X PUT /repos/jassg-to/e-vinha/environments/test
 todo push em `test` e todo preview channel *pending approval* — `test` deixaria
 de ser livre. Confirmar no console que não há "Required reviewers".
 
-### Passo 11 — Secrets do environment `test` (7)
+### Passo 11 — Secrets do environment `test` (6)
+
+Só a config web do Firebase. A credencial de deploy não é secret: vem da federação
+(variáveis do Passo 12, [WORKLOAD_IDENTITY.md](WORKLOAD_IDENTITY.md)).
 
 ```bash
-gh secret set DEPLOY_SA_KEY --env test --repo jassg-to/e-vinha < evinha-deploy-test.json
 # As 6 VITE_FIREBASE_* do test-evinha (Project settings → General → SDK config):
 gh secret set VITE_FIREBASE_API_KEY            --env test --repo jassg-to/e-vinha
 gh secret set VITE_FIREBASE_AUTH_DOMAIN        --env test --repo jassg-to/e-vinha
@@ -267,20 +261,20 @@ gh secret set VITE_FIREBASE_APP_ID             --env test --repo jassg-to/e-vinh
 ```
 
 ```powershell
-# `<` não existe em PowerShell: entrar o arquivo pelo pipe (-Raw preserva o JSON inteiro)
-Get-Content -Raw evinha-deploy-test.json | gh secret set DEPLOY_SA_KEY --env test --repo jassg-to/e-vinha
 # As 6 VITE_FIREBASE_*: mesmos comandos do bloco bash acima (uma linha cada, sem `\`)
 gh secret set VITE_FIREBASE_API_KEY --env test --repo jassg-to/e-vinha
 ```
-Nomes **sem sufixo** — é o ambiente selecionado que resolve o valor. Depois apagar
-`evinha-deploy-test.json` do disco.
+Nomes **sem sufixo** — é o ambiente selecionado que resolve o valor.
 
-### Passo 12 — Variables do environment `test` (3 agora, +1 no Passo 14)
+### Passo 12 — Variables do environment `test` (5 agora, +1 no Passo 14)
 
 ```bash
 gh variable set FIREBASE_PROJECT_ID  --env test --repo jassg-to/e-vinha --body "<PROJECT>"
 gh variable set FRONTEND_ORIGINS     --env test --repo jassg-to/e-vinha --body "https://testinha.jassg.ca"
 gh variable set CORS_PREVIEW_PREFIX  --env test --repo jassg-to/e-vinha --body "https://<siteId>--"
+# Federação (WORKLOAD_IDENTITY.md Passo 4): GCP_WIF_PROVIDER e GCP_DEPLOY_SA
+gh variable set GCP_WIF_PROVIDER     --env test --repo jassg-to/e-vinha --body "projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/github/providers/e-vinha"
+gh variable set GCP_DEPLOY_SA        --env test --repo jassg-to/e-vinha --body "deploy@test-evinha.iam.gserviceaccount.com"
 ```
 `VITE_API_BASE_URL` fica para o Passo 14 (só conhecido após o 1º deploy).
 
@@ -345,16 +339,14 @@ Falhou algum → **não** prosseguir ao cutover; `evinha-dev` permanece.
 
 ### Passo 16 — SA `evinha-deploy@evinha-6fc89`
 
-Mesma sequência do Passo 8, trocando `<PROJECT>` por `evinha-6fc89` e o arquivo de
-chave por `evinha-deploy-prod.json`.
+Mesma sequência do Passo 8, trocando `<PROJECT>` por `evinha-6fc89`, e a federação de prod
+de [WORKLOAD_IDENTITY.md](WORKLOAD_IDENTITY.md) (condição com `ref == refs/heads/main`).
 
 ### Passo 17 — Environment `prod`
 
 ```bash
 gh api -X PUT /repos/jassg-to/e-vinha/environments/prod    # sem protection rules
 
-gh secret set DEPLOY_SA_KEY --env prod --repo jassg-to/e-vinha < evinha-deploy-prod.json
-# PowerShell: Get-Content -Raw evinha-deploy-prod.json | gh secret set DEPLOY_SA_KEY --env prod --repo jassg-to/e-vinha
 # 6× VITE_FIREBASE_* de PROD (valores que hoje vivem nos secrets PROD_VITE_*)
 gh secret set VITE_FIREBASE_API_KEY             --env prod --repo jassg-to/e-vinha
 # ... (as 5 restantes, idem Passo 11)
@@ -362,6 +354,8 @@ gh secret set VITE_FIREBASE_API_KEY             --env prod --repo jassg-to/e-vin
 gh variable set FIREBASE_PROJECT_ID --env prod --repo jassg-to/e-vinha --body "evinha-6fc89"
 gh variable set FRONTEND_ORIGINS    --env prod --repo jassg-to/e-vinha --body "https://evinha.jassg.ca"
 gh variable set VITE_API_BASE_URL   --env prod --repo jassg-to/e-vinha --body "<URL atual de prod>"
+gh variable set GCP_WIF_PROVIDER    --env prod --repo jassg-to/e-vinha --body "projects/463207212434/locations/global/workloadIdentityPools/github/providers/e-vinha"
+gh variable set GCP_DEPLOY_SA       --env prod --repo jassg-to/e-vinha --body "evinha-deploy@evinha-6fc89.iam.gserviceaccount.com"
 # CORS_PREVIEW_PREFIX NÃO é setado em prod (preview channels só em test).
 ```
 
@@ -383,8 +377,9 @@ Validação (a edição do `preview.yaml` é Coder, Passo 20):
       aparecem + preview channel `pr-N` sobe em `test-evinha`.
 - [ ] Fechar o PR → cleanup remove o channel.
 
-> Environment secrets são acessíveis em PRs do **mesmo repo**, não de forks.
-> Audiência interna (sem forks) ok.
+> A credencial federada (`id-token`) e os environment secrets só existem em PRs do **mesmo
+> repo**: o GitHub não os entrega a run de fork. Pré-condições (configurações de fork do repo
+> privado desligadas; nunca `pull_request_target`) em [WORKLOAD_IDENTITY.md](WORKLOAD_IDENTITY.md).
 
 > ⚠️ **`.env.development` é dependência de build do preview (L-002).** O job `build` do
 > `preview.yaml` roda `vite build --mode development` **sem `env:` block** — a config Firebase

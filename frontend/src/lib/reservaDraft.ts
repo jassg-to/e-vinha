@@ -1,4 +1,7 @@
 import type { ReservaItemPayload, ProductItemPayload } from "$lib/api";
+// Import só de tipo, obrigatório: sessao.ts é singleton que liga listeners do
+// Firebase no import (frontend-svelte.md §1).
+import type { Sessao } from "$lib/stores/sessao";
 
 // ReservaDraft representa o que a reserva PERSISTE (P11) — name/contact
 // deixaram de ser isso: identidade é derivada da Pessoa vinculada, não mais
@@ -54,4 +57,20 @@ export function reservaDraftDirty(
 // linha expandida (Architect.md §Risco 9).
 export function rascunhoIdentidadeSujo(nome: string, contato: string): boolean {
   return nome.trim() !== "" || contato.trim() !== "";
+}
+
+// saidaSemPerguntar decide se uma navegação deve passar sem o diálogo de
+// descarte (D7, BR-ALM-RSV-030). Navegações disparadas por guard/sessão não
+// podem ser canceladas, senão o usuário sem sessão ou sem acesso fica preso:
+// destino /login ou /espera, sessão não pronta, ou sem roles.almoco (o guard
+// do módulo faz goto("/") nesse caso, destino que não dá para liberar por URL).
+export function saidaSemPerguntar(
+  url: URL | null,
+  sessao: Pick<Sessao, "estado" | "roles">,
+): boolean {
+  if (url && (url.pathname === "/login" || url.pathname === "/espera")) {
+    return true;
+  }
+  if (sessao.estado !== "pronto") return true;
+  return !sessao.roles.almoco;
 }

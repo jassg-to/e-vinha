@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { goto } from "$app/navigation";
+  import { beforeNavigate, goto } from "$app/navigation";
   import { page } from "$app/stores";
   import { Button } from "m3-svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
@@ -18,9 +18,17 @@
   import OverrideConfirm from "$lib/components/OverrideConfirm.svelte";
   import VinculoPessoaControl from "$lib/components/pessoas/VinculoPessoaControl.svelte";
   import { patchPessoaId } from "$lib/vinculo";
+  import ConfirmarDescarteDialog from "$lib/components/ConfirmarDescarteDialog.svelte";
+  import {
+    reservaDraftDirty,
+    saidaSemPerguntar,
+    type ReservaDraft,
+  } from "$lib/reservaDraft";
+  import { sessaoStore } from "$lib/stores/sessao";
 
   const eventoId = $page.params.id ?? "";
   const reservaId = $page.params.reservaId ?? "";
+  const listaHref = `/almoco/eventos/${eventoId}/reservas`;
 
   let reserva = $state<Reserva | null>(null);
   let loaded = $state(false);
@@ -39,6 +47,53 @@
 
   // fluxo de override: motivo do 409, ou null quando sem confirmação pendente
   let overrideMotivo = $state<string | null>(null);
+
+  // Rascunho (Q5/Q6): seed = o que a reserva persiste, capturado no onMount
+  // (cópia profunda — o editor faz bind nos arrays). sujo = difere do seed.
+  let seed = $state<ReservaDraft | null>(null);
+  let sujo = $derived(
+    seed !== null &&
+      reservaDraftDirty({ items, productItems, extraCharge, pessoaId }, seed),
+  );
+  // Disponibilidade única dos dois "Salvar" (topo e pé).
+  let podeSalvar = $derived(
+    !submitting &&
+      pessoaId !== "" &&
+      (items.length > 0 || productItems.length > 0),
+  );
+
+  // Saída com confirmação (D7). `liberado` vira true imediatamente antes de
+  // qualquer saída intencional, para o beforeNavigate não interceptar o goto
+  // da própria tela.
+  let liberado = false;
+  let confirmandoDescarte = $state(false);
+  let destinoPendente: URL | string | null = null;
+
+  beforeNavigate((nav) => {
+    if (liberado || !sujo) return;
+    // Navegações de guard/sessão (logout, 401, /espera, perda de roles.almoco)
+    // não podem ser canceladas — senão o usuário fica preso aqui (R1-B1).
+    if (saidaSemPerguntar(nav.to?.url ?? null, $sessaoStore)) return;
+    nav.cancel();
+    // recarregar/fechar aba/link externo: cancel() dispara o aviso nativo.
+    if (nav.willUnload) return;
+    destinoPendente = nav.to?.url ?? null;
+    confirmandoDescarte = true;
+  });
+
+  function sair(destino: URL | string): void {
+    liberado = true;
+    void goto(destino);
+  }
+
+  function descartar(): void {
+    if (!sujo) {
+      sair(listaHref);
+      return;
+    }
+    destinoPendente = listaHref;
+    confirmandoDescarte = true;
+  }
 
   onMount(async () => {
     try {
@@ -72,6 +127,12 @@
       extraCharge = found.extraCharge;
       pessoaId = found.pessoaId;
       pessoaIdOriginal = found.pessoaId;
+      seed = {
+        items: items.map((i) => ({ ...i })),
+        productItems: productItems.map((pi) => ({ ...pi })),
+        extraCharge,
+        pessoaId,
+      };
       produtos = prods;
       eventoAtual = eventos.find((e) => e.id === eventoId) ?? null;
       loaded = true;
@@ -93,7 +154,7 @@
         pessoaId: patchPessoaId(pessoaIdOriginal, pessoaId),
       });
       snackbarStore.show({ text: "Reserva atualizada.", severity: "info" });
-      goto(`/almoco/eventos/${eventoId}/reservas`);
+      sair(listaHref);
     } catch (e: unknown) {
       const err = e as { status?: number; message?: string };
       // 409 na 1ª tentativa (force=false) → oferecer override com o motivo do backend
@@ -108,8 +169,7 @@
     }
   }
 
-  function onSubmit(e: SubmitEvent): void {
-    e.preventDefault();
+  function salvar(): void {
     // Guarda manual (defesa em profundidade — P11, vínculo obrigatório): o
     // botão já fica disabled com pessoaId === "", mas o PessoaPicker (dentro
     // de VinculoPessoaControl) zera pessoaId sempre que o operador digita em
@@ -122,16 +182,47 @@
       });
       return;
     }
+    // Q6: sem mudança não grava (sem updatedAt, sem audit, sem snackbar).
+    if (!sujo) {
+      sair(listaHref);
+      return;
+    }
     enviar(false);
   }
+
+  function onSubmit(e: SubmitEvent): void {
+    e.preventDefault();
+    salvar();
+  }
+  // Alvo de toque ≥44px (Analyst §Regras; frontend-svelte.md §8): o Button
+  // padrão do m3-svelte (size "s") tem 40px. `style` sobrescreve só a altura.
+  const alvoToque = "height: 44px;";
 </script>
 
 <section class="page">
-  <PageHeader
-    title="Reserva"
-    backHref={`/almoco/eventos/${eventoId}/reservas`}
-    backLabel="Reservas"
-  />
+  <!-- Sem backHref: a saída é "Descartar" (com confirmação se sujo). Descartar
+       fica sempre visível, inclusive com a carga falhada (R2-W1). -->
+  <PageHeader title="Reserva">
+    <Button
+      variant="text"
+      style={alvoToque}
+      disabled={submitting}
+      onclick={descartar}
+    >
+      Descartar
+    </Button>
+    {#if loaded && reserva}
+      <Button
+        variant="filled"
+        type="button"
+        style={alvoToque}
+        disabled={!podeSalvar}
+        onclick={salvar}
+      >
+        Salvar
+      </Button>
+    {/if}
+  </PageHeader>
 
   {#if loaded && reserva}
     <form class="form" onsubmit={onSubmit}>
@@ -159,19 +250,19 @@
         <Button
           variant="filled"
           type="submit"
-          disabled={submitting ||
-            pessoaId === "" ||
-            (items.length === 0 && productItems.length === 0)}
+          style={alvoToque}
+          disabled={!podeSalvar}
         >
           Salvar
         </Button>
         <Button
           variant="text"
           type="button"
+          style={alvoToque}
           disabled={submitting}
-          onclick={() => goto(`/almoco/eventos/${eventoId}/reservas`)}
+          onclick={descartar}
         >
-          Voltar
+          Descartar
         </Button>
       </div>
     </form>
@@ -186,6 +277,15 @@
       />
     {/if}
   {/if}
+
+  <ConfirmarDescarteDialog
+    bind:open={confirmandoDescarte}
+    onconfirmar={() => sair(destinoPendente ?? listaHref)}
+    oncontinuar={() => {
+      confirmandoDescarte = false;
+      destinoPendente = null;
+    }}
+  />
 </section>
 
 <style>

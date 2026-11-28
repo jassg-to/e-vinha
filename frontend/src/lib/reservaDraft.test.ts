@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { reservaDraftDirty, rascunhoIdentidadeSujo } from "./reservaDraft";
+import {
+  reservaDraftDirty,
+  rascunhoIdentidadeSujo,
+  saidaSemPerguntar,
+} from "./reservaDraft";
 import type { ReservaDraft } from "./reservaDraft";
 
 const ITEM_PADRAO = {
@@ -129,5 +133,47 @@ describe("rascunhoIdentidadeSujo", () => {
 
   it("os dois digitados → true", () => {
     expect(rascunhoIdentidadeSujo("Maria", "+14165551234")).toBe(true);
+  });
+});
+
+describe("saidaSemPerguntar", () => {
+  const pronta = { estado: "pronto" as const, roles: { almoco: "voluntario" } };
+  const u = (p: string) => new URL(p, "http://localhost");
+
+  it("/login, /login?redirect=… e /espera passam sem perguntar", () => {
+    expect(saidaSemPerguntar(u("/login"), pronta)).toBe(true);
+    expect(saidaSemPerguntar(u("/login?redirect=%2Falmoco"), pronta)).toBe(
+      true,
+    );
+    expect(saidaSemPerguntar(u("/espera"), pronta)).toBe(true);
+  });
+
+  it("destinos normais com sessão pronta e roles.almoco perguntam", () => {
+    expect(saidaSemPerguntar(u("/"), pronta)).toBe(false);
+    expect(saidaSemPerguntar(u("/almoco/eventos/x/reservas"), pronta)).toBe(
+      false,
+    );
+  });
+
+  it("sessão não pronta passa sem perguntar", () => {
+    for (const estado of [
+      "carregando",
+      "sem-pessoa",
+      "irrecuperavel",
+    ] as const) {
+      expect(
+        saidaSemPerguntar(u("/"), { estado, roles: { almoco: "voluntario" } }),
+      ).toBe(true);
+    }
+  });
+
+  it("sem roles.almoco passa sem perguntar (guard do módulo)", () => {
+    expect(saidaSemPerguntar(u("/"), { estado: "pronto", roles: {} })).toBe(
+      true,
+    );
+  });
+
+  it("url nulo com sessão válida pergunta", () => {
+    expect(saidaSemPerguntar(null, pronta)).toBe(false);
   });
 });

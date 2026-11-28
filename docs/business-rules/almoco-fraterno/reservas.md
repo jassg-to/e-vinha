@@ -192,3 +192,25 @@ A assimetria entre os dois caminhos é deliberada e decorre de **quando** cada u
 - **Divisão é operação do dia**, no balcão, com o grupo na frente do caixa. O grupo que chega em ondas é exatamente o cenário que a divisão existe para atender (`BR-ALM-RSV-019`); as duas metades pertencem legitimamente à mesma pessoa responsável. Um 409 aqui bloquearia o caso normal.
 
 **Esta BR existe para impedir uma "correção" bem-intencionada.** Quem ler só o `CreateReserva` vai ver a checagem, notar que o `SplitReserva` não a tem e concluir que é bug. O gate dessa regressão é `TestIntegration_SplitReserva_PessoaId_AmbosLadosHerdamOriginal_SemConflito409` (`backend/internal/almoco/split_integration_test.go`) — se ele quebrar, a mudança é que está errada.
+
+## Lista e edição de reservas (telas)
+
+Decisão da dona em 2026-11-26 (Q1–Q6), spec `reservas-ordenacao-salvar`. Regras de **tela** — só frontend, sem mudança de API nem de dados.
+
+**BR-ALM-RSV-029** — Ordenação da lista de reservas de um evento (`/almoco/eventos/{id}/reservas`):
+
+- Duas ordens, escolhidas por um controle "Ordenar:" acima da lista: **"Última atualização"** (padrão) e **"Nome (A–Z)"**. Com lista vazia o controle não aparece.
+- **Última atualização:** `updatedAt` decrescente, comparado como instante (nunca como texto). Empate → nome A–Z → `id`. `updatedAt` ausente, inválido ou zero vai para o fim.
+- **Nome (A–Z):** sem distinguir caixa nem acento ("Álvaro" e "alvaro" ficam juntos). Reserva cuja pessoa não foi encontrada vem primeiro. Empate → `updatedAt` decrescente → `id`.
+- A escolha é **lembrada por aparelho** (`localStorage`); sem escolha salva vale o padrão.
+- **A lista não se reordena sozinha** após uma ação feita nela (registrar/editar/revogar pagamento, cancelar): a reserva muda de dados, não de posição. Só reordenam: carregar a tela (inclusive voltar da edição, onde a reserva salva sobe), ressincronização após conflito (409) e a troca de ordem pelo controle.
+- O carimbo "Atualizada dd/MM HH:mm" (America/Toronto, 24h) aparece em cada reserva **somente** na ordem "Última atualização".
+- "Atualização" é qualquer escrita na reserva (criação, edição, pagamento, check-in, divisão, mesclagem): todas gravam `updatedAt`.
+
+**BR-ALM-RSV-030** — Edição de reserva (`/almoco/eventos/{id}/reservas/{reservaId}`):
+
+- **Salvar** e **Descartar** aparecem no topo e no pé da tela, com o mesmo comportamento e a mesma disponibilidade. A seta de voltar do cabeçalho deixa de existir; a saída é "Descartar". "Descartar" no topo aparece mesmo se a carga falhar.
+- **Salvar sem nenhuma mudança não grava**: volta à lista sem chamar a API, sem alterar `updatedAt`, sem audit e sem aviso.
+- **Qualquer saída com alterações não salvas pede confirmação** ("Descartar alterações?"): "Descartar" no topo ou no pé, voltar do navegador/celular, clicar em outro item do menu. "Continuar editando" (ou Esc) mantém a edição intacta. Recarregar a página ou fechar a aba mostra o aviso nativo do navegador.
+- **Nunca são bloqueadas** as saídas causadas pela sessão: ir para `/login` ou `/espera`, sessão não pronta, ou perda do acesso ao módulo Almoço. Nesses casos o rascunho é perdido sem perguntar, para ninguém ficar preso numa tela sem acesso.
+- Correção ou criação de `Pessoa` feita dentro da edição **já foi gravada no catálogo** e não é desfeita pelo "Descartar" (o texto do diálogo avisa).

@@ -318,7 +318,12 @@ test.describe("almoço — fluxo de caixa", () => {
     await page.getByRole("button", { name: "Registrar pagamento" }).click();
 
     // Área fecha automaticamente (onRegisterPayment seta expansao=null)
-    await expect(page.getByText("Pago")).toBeVisible({ timeout: 5000 });
+    // `exact`: sem ele "Pago" casa também com o filtro "Não pagos" (sempre visível) —
+    // a asserção passava sem conferir o selo, ou quebrava no modo estrito quando o selo
+    // já estava na tela (run 42553295393, tentativa 2).
+    await expect(page.getByText("Pago", { exact: true })).toBeVisible({
+      timeout: 5000,
+    });
 
     // Reabre a área de pagamento para ver o PaymentList atualizado
     await page.getByRole("button", { name: "Registrar pagamento" }).click();

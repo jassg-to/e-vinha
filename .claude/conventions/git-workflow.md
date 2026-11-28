@@ -35,15 +35,19 @@ firebase hosting:channel:delete pr-$PR_NUMBER --project test-evinha --force
 $PR_NUMBER = 123
 firebase hosting:channel:delete "pr-$PR_NUMBER" --project test-evinha --force
 ```
-Não usar `action-hosting-deploy@v0` com `expires: 0d` — workaround não-documentado.
+O canal sobe com `firebase hosting:channel:deploy pr-$PR_NUMBER --expires 7d` (CLI direta, AD-078). Não tentar apagar canal encurtando `--expires`: quem remove é o `hosting:channel:delete` do `cleanup`.
 
 ## 3. Deploy — autenticação única (uma SA por ambiente)
 
-Cada ambiente tem **uma** SA de deploy, `evinha-deploy@<project>`, com papéis mínimos (`run.admin`, `artifactregistry.writer`, `firebasehosting.admin`, `firebaserules.admin`, `datastore.indexAdmin`, `serviceusage.serviceUsageConsumer`, e `iam.serviceAccountUser` **só** na SA de runtime `evinha-api@`). O backend roda como `evinha-api@<project>` (só `datastore.user`), nunca como a SA default do Compute. Sem `firebase.admin` nem `serviceAccountTokenCreator` (AD-077; runbook em [GITHUB_ENVIRONMENTS.md](../procedures/GITHUB_ENVIRONMENTS.md) Passo 8). A mesma chave (secret `DEPLOY_SA_KEY` do environment) alimenta:
+Cada ambiente tem **uma** SA de deploy: `evinha-deploy@evinha-6fc89` em prod e `deploy@test-evinha` em test (nome histórico, ver nota do Passo 8 do runbook). Papéis mínimos: `run.admin`, `artifactregistry.writer`, `firebasehosting.admin`, `firebaserules.admin`, `datastore.indexAdmin`, `serviceusage.serviceUsageConsumer`, e `iam.serviceAccountUser` **só** na SA de runtime `evinha-api@`. O backend roda como `evinha-api@<project>` (só `datastore.user`), nunca como a SA default do Compute. Sem `firebase.admin` nem `serviceAccountTokenCreator` (AD-077; runbook em [GITHUB_ENVIRONMENTS.md](../procedures/GITHUB_ENVIRONMENTS.md) Passo 8).
 
-1. `google-github-actions/auth` → build/push Docker + `gcloud run deploy`
-2. `firebase deploy --only firestore:rules,firestore:indexes` (via ADC da mesma auth)
-3. `firebaseServiceAccount` do `action-hosting-deploy` (Hosting)
+**Sem chave de SA** (AD-078): o job entra no GCP por Workload Identity Federation. `google-github-actions/auth` recebe as variáveis `GCP_WIF_PROVIDER` e `GCP_DEPLOY_SA` do environment e troca o token OIDC do job (exige `permissions: id-token: write` no job) por uma credencial efêmera que age como a SA de deploy. O provedor de cada projeto só aceita este repositório (nome e IDs) no environment do próprio projeto, e prod só a partir da `main`. Setup e diagnóstico em [WORKLOAD_IDENTITY.md](../procedures/WORKLOAD_IDENTITY.md). A mesma credencial (arquivo exportado em `GOOGLE_APPLICATION_CREDENTIALS`) alimenta:
+
+1. `gcloud`/Docker → build/push da imagem + `gcloud run deploy`
+2. `firebase deploy --only firestore:rules,firestore:indexes` (ADC)
+3. `firebase deploy --only hosting` (`live`) e `firebase hosting:channel:deploy` (preview), via CLI direta: a action `FirebaseExtended/action-hosting-deploy` não aceita credencial federada
+
+Nunca reintroduzir `credentials_json`/chave JSON como fallback: a falha da federação deve quebrar no passo de auth (`token_format: access_token`).
 
 **Não há mais passo de re-autenticação.** A separação anterior em duas SAs (`evinha-cicd@` + `evinha-hosting@`) com re-auth no meio do job foi consolidada (AD-025) — as duas já coexistiam na mesma fronteira de confiança, então a divisão somava manutenção sem reduzir blast radius. Não é a SA de runtime do Cloud Run (Compute Engine default, fora de escopo).
 

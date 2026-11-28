@@ -181,7 +181,7 @@ Registrar cada item na seção desta rodada como *Herdado*, com onde foi corrigi
 - Listener `onSnapshot` no SPA tem cleanup (`unsubscribe`) planejado? Ordem do logout `unsubscribeUserDoc → signOut → goto` respeitada (AD-007)?
 
 **Deploy / CI**
-- Mudança requer secret/variable novo no GitHub Environment `test`/`prod` (`DEPLOY_SA_KEY`/`VITE_*`/`FIREBASE_PROJECT_ID`/…)?
+- Mudança requer secret/variable novo no GitHub Environment `test`/`prod` (`GCP_WIF_PROVIDER`/`GCP_DEPLOY_SA`/`VITE_*`/`FIREBASE_PROJECT_ID`/…)?
 - `CORS_PREVIEW_PREFIX` afetado (preview channels `https://test-evinha--`, [git-workflow.md](../../conventions/git-workflow.md))?
 - Mudança em `firestore.rules` precisa deploy manual antes do automático (primeiro deploy de uma coleção nova) — está documentado?
 
