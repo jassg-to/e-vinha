@@ -22,6 +22,8 @@ export interface FolhaReserva {
   name: string;
   contact: string;
   items: ReservaItem[];
+  /** Anotação da reserva ("" = sem anotação); mostrada sob o nome (D8). */
+  anotacao: string;
 }
 
 /** Totais de marmita por tipo de prato (cabeçalho, CXA-008). */
@@ -36,6 +38,7 @@ export interface LinhaFolha {
   id: string;
   name: string;
   contact: string;
+  anotacao: string;
   tradicional: string;
   simples: string;
   vegana: string;
@@ -69,10 +72,12 @@ export function totaisMarmita(reservas: FolhaReserva[]): TotaisMarmita {
 }
 
 /**
- * Resumo de célula (reserva × tipo) segundo o vocabulário CXA-010 — colchetes
- * literais na nota (decisão do user). Por (type, categoria) único (RSV-004) há no
- * máximo um `takeout-completo` e um `pote`. Ordem: takeout-completo antes de pote,
- * unidos por " + ". Sem item takeout do tipo → "".
+ * Resumo de célula (reserva × tipo) segundo o vocabulário CXA-010. Por (type,
+ * categoria) único (RSV-004) há no máximo um `takeout-completo` e um `pote`.
+ * Ordem: takeout-completo antes de pote, unidos por " + ". Sem item takeout do
+ * tipo → "". O takeout-completo mostra sempre `N completa`: a observação por
+ * item saiu (reservas-anotacao-vagas, D5) e a anotação da reserva aparece à
+ * parte, sob o nome.
  */
 export function celulaTakeout(reserva: FolhaReserva, type: TipoPrato): string {
   const doTipo = reserva.items.filter(
@@ -84,12 +89,7 @@ export function celulaTakeout(reserva: FolhaReserva, type: TipoPrato): string {
 
   const completo = doTipo.find((item) => item.categoria === "takeout-completo");
   if (completo) {
-    const nota = completo.notes.trim();
-    partes.push(
-      nota === ""
-        ? `${completo.quantidade} completa`
-        : `${completo.quantidade} [${nota}]`,
-    );
+    partes.push(`${completo.quantidade} completa`);
   }
 
   const pote = doTipo.find((item) => item.categoria === "pote");
@@ -112,6 +112,7 @@ export function linhasFolha(reservas: FolhaReserva[]): LinhaFolha[] {
       id: reserva.id,
       name: reserva.name,
       contact: reserva.contact,
+      anotacao: reserva.anotacao,
       tradicional: celulaTakeout(reserva, "tradicional"),
       simples: celulaTakeout(reserva, "simples"),
       vegana: celulaTakeout(reserva, "vegana"),

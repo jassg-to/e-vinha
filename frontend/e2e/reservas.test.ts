@@ -175,8 +175,11 @@ test.describe("almoço — fluxo de reservas", () => {
     await page.locator('input[type="text"]').first().fill("João E2E");
     await page.getByRole("button", { name: 'Criar "João E2E"' }).click();
 
-    // Item 1: o form nasce com 1 Simples Adulto semeado — mais um toque na
-    // célula da grade eleva a quantidade para 2.
+    // Item 1: o form nasce vazio (reservas-anotacao-vagas) — dois toques na
+    // célula Simples Adulto da grade dão quantidade 2.
+    await page
+      .getByRole("button", { name: "Adicionar Simples Adulto" })
+      .click();
     await page
       .getByRole("button", { name: "Adicionar Simples Adulto" })
       .click();
@@ -211,9 +214,7 @@ test.describe("almoço — fluxo de reservas", () => {
     await page.locator('input[type="text"]').first().fill("Infantil E2E");
     await page.getByRole("button", { name: 'Criar "Infantil E2E"' }).click();
 
-    // Único item infantil: remover o Simples Adulto do seed (célula-menos ou
-    // stepper do resumo — first() pega a célula) e adicionar 1 Simples Infantil.
-    await page.getByLabel("Remover um Simples Adulto").first().click();
+    // Único item infantil: o form nasce vazio, então basta adicionar 1 Simples Infantil.
     await page
       .getByRole("button", { name: "Adicionar Simples Infantil" })
       .click();
@@ -237,6 +238,9 @@ test.describe("almoço — fluxo de reservas", () => {
     await page.locator('input[type="text"]').first().fill("Visibilidade E2E");
     await page
       .getByRole("button", { name: 'Criar "Visibilidade E2E"' })
+      .click();
+    await page
+      .getByRole("button", { name: "Adicionar Simples Adulto" })
       .click();
     await page.getByRole("button", { name: "Criar reserva" }).click();
     await expect(page).toHaveURL(/\/reservas\/?$/);
@@ -265,6 +269,9 @@ test.describe("almoço — fluxo de reservas", () => {
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
     await page.locator('input[type="text"]').first().fill("Cancelar E2E");
     await page.getByRole("button", { name: 'Criar "Cancelar E2E"' }).click();
+    await page
+      .getByRole("button", { name: "Adicionar Simples Adulto" })
+      .click();
     await page.getByRole("button", { name: "Criar reserva" }).click();
     await expect(page).toHaveURL(/\/reservas\/?$/);
 
@@ -304,6 +311,9 @@ test.describe("almoço — fluxo de reservas", () => {
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
     await page.locator('input[type="text"]').first().fill("Totais E2E");
     await page.getByRole("button", { name: 'Criar "Totais E2E"' }).click();
+    await page
+      .getByRole("button", { name: "Adicionar Simples Adulto" })
+      .click();
     await page.getByRole("button", { name: "Criar reserva" }).click();
     await expect(page).toHaveURL(/\/reservas\/?$/);
 
@@ -338,8 +348,7 @@ test.describe("almoço — fluxo de reservas", () => {
       await page.locator('input[type="text"]').first().fill("Override E2E");
       await page.getByRole("button", { name: 'Criar "Override E2E"' }).click();
 
-      // Vegana no lugar do seed: remove o Simples Adulto e toca na célula Vegana Adulto.
-      await page.getByLabel("Remover um Simples Adulto").first().click();
+      // Vegana: o form nasce vazio, então basta tocar na célula Vegana Adulto.
       await page
         .getByRole("button", { name: "Adicionar Vegana Adulto" })
         .click();
@@ -399,7 +408,10 @@ test.describe("almoço — fluxo de reservas", () => {
       await criar.click();
       await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
 
-      // Submete com o seed padrão (1 Simples Adulto).
+      // Submete com 1 Simples Adulto (o form nasce vazio).
+      await page
+        .getByRole("button", { name: "Adicionar Simples Adulto" })
+        .click();
       await page.getByRole("button", { name: "Criar reserva" }).click();
 
       // Sucesso → lista de reservas; reserva com vínculo aparece normalmente.

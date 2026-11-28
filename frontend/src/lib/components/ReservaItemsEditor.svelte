@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { SvelteSet } from "svelte/reactivity";
   import type { ReservaItemPayload, ProductItemPayload } from "$lib/api";
   import type { Produto } from "$lib/types";
   import { formatCAD } from "$lib/format";
@@ -13,7 +12,6 @@
     incrementItem,
     decrementItem,
     quantidadeDeItem,
-    setItemNotes,
     precoCategoria,
     subtotalReserva,
     type ItemTipo,
@@ -60,18 +58,6 @@
   const chave = (t: ItemTipo, c: ItemCategoria): string => `${t}|${c}`;
   const labelDe = (t: ItemTipo, c: ItemCategoria): string =>
     `${TIPOS.find((x) => x.id === t)!.label} ${CATS.find((x) => x.id === c)!.label}`;
-
-  // Linhas com notes preexistentes nascem com o campo aberto — o operador
-  // precisa ver o que já foi anotado sem caçar o botão
-  const obsAbertas = new SvelteSet(
-    items.filter((i) => i.notes !== "").map((i) => chave(i.type, i.categoria)),
-  );
-
-  function toggleObs(t: ItemTipo, c: ItemCategoria): void {
-    const k = chave(t, c);
-    if (obsAbertas.has(k)) obsAbertas.delete(k);
-    else obsAbertas.add(k);
-  }
 
   function produtoDe(id: string): Produto | undefined {
     return produtos.find((p) => p.id === id);
@@ -246,29 +232,7 @@
                   )}</span
                 >
               {/if}
-              <button
-                type="button"
-                class="btn-obs"
-                onclick={() => toggleObs(item.type, item.categoria)}
-              >
-                {item.notes ? "Obs. ✓" : "Obs."}
-              </button>
             </div>
-            {#if obsAbertas.has(chave(item.type, item.categoria))}
-              <input
-                class="obs-input"
-                type="text"
-                placeholder="Observações (ex.: sem couve)"
-                value={item.notes}
-                oninput={(e) =>
-                  (items = setItemNotes(
-                    items,
-                    item.type,
-                    item.categoria,
-                    (e.target as HTMLInputElement).value,
-                  ))}
-              />
-            {/if}
           </div>
         {/each}
 
@@ -590,25 +554,6 @@
     text-align: center;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-  }
-  .btn-obs {
-    border: none;
-    background: transparent;
-    color: var(--m3c-primary);
-    font: var(--m3-label-medium);
-    cursor: pointer;
-    padding: 0.2rem 0.3rem;
-    text-decoration: underline;
-  }
-  .obs-input {
-    width: 100%;
-    margin-top: 0.3rem;
-    padding: 0.35rem 0.5rem;
-    border: 1px solid var(--m3c-outline);
-    border-radius: 0.35rem;
-    background: var(--m3c-surface);
-    color: var(--m3c-on-surface);
-    font: var(--m3-body-small);
   }
   .total {
     display: flex;

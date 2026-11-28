@@ -8,6 +8,7 @@
   import { formatCAD } from "$lib/format";
   import { snackbarStore } from "$lib/stores/snackbar";
   import PessoaPicker from "$lib/components/pessoas/PessoaPicker.svelte";
+  import AnotacaoField from "$lib/components/AnotacaoField.svelte";
   import {
     computeAPagar,
     aggregatePaymentsByMethod,
@@ -40,6 +41,11 @@
   // editar (nativo do PessoaPicker) — payload é autoritativo (D7-split).
   let leftPessoaId = $state("");
   let rightPessoaId = $state("");
+  // Anotação por lado (D3/D7): os dois lados nascem com a anotação da original
+  // (a herança mora aqui, na tela) e são editáveis; o servidor trata cada lado
+  // como autoritativo, sem herdar.
+  let leftAnotacao = $state("");
+  let rightAnotacao = $state("");
 
   // Para cada item: quanto vai para a direita (esquerda = orig - right)
   // key = type + "|" + categoria
@@ -86,6 +92,8 @@
       rightContact = found.contact;
       leftPessoaId = found.pessoaId ?? "";
       rightPessoaId = found.pessoaId ?? "";
+      leftAnotacao = found.anotacao;
+      rightAnotacao = found.anotacao;
 
       // Tudo começa na esquerda, direita=0
       const iqt: Record<string, number> = {};
@@ -144,7 +152,6 @@
               type: item.type,
               categoria: item.categoria,
               quantidade: lq,
-              notes: item.notes,
             };
           }),
           productItems: reserva.productItems.map((pi) => {
@@ -178,7 +185,6 @@
             quantidade: Number(
               rightItemQty[item.type + "|" + item.categoria] ?? 0,
             ),
-            notes: item.notes,
           })),
           productItems: reserva.productItems.map((pi) => ({
             produtoId: pi.produtoId,
@@ -269,7 +275,6 @@
             quantidade:
               item.quantidade -
               Number(rightItemQty[item.type + "|" + item.categoria] ?? 0),
-            notes: item.notes,
           })),
           productItems: reserva.productItems.map((pi) => ({
             produtoId: pi.produtoId,
@@ -281,6 +286,7 @@
             amount: (origPayAgg[m] ?? 0) - Number(rightPayAmt[m] ?? 0),
           })),
           pessoaId: leftPessoaId,
+          anotacao: leftAnotacao,
         },
         right: {
           items: reserva.items.map((item) => ({
@@ -289,7 +295,6 @@
             quantidade: Number(
               rightItemQty[item.type + "|" + item.categoria] ?? 0,
             ),
-            notes: item.notes,
           })),
           productItems: reserva.productItems.map((pi) => ({
             produtoId: pi.produtoId,
@@ -301,6 +306,7 @@
             amount: Number(rightPayAmt[m] ?? 0),
           })),
           pessoaId: rightPessoaId,
+          anotacao: rightAnotacao,
         },
         checkInNova: deCaixa, // true = nova recebe checkedInAt=agora (BR-RSV-022, divisão pelo caixa)
       } satisfies Parameters<typeof api.splitReserva>[2];
@@ -359,6 +365,11 @@
             contactLabel="Telefone ou usuário do WhatsApp"
             required
             requireVinculo
+          />
+
+          <AnotacaoField
+            bind:value={leftAnotacao}
+            label="Anotação (original)"
           />
 
           <!-- Itens de prato -->
@@ -489,6 +500,8 @@
             required
             requireVinculo
           />
+
+          <AnotacaoField bind:value={rightAnotacao} label="Anotação (nova)" />
 
           <!-- Itens de prato -->
           {#if reserva.items.length > 0}

@@ -53,14 +53,14 @@ export function incrementItem(
     (i) => i.type === type && i.categoria === categoria,
   );
   if (idx === -1) {
-    return [...items, { type, categoria, quantidade: 1, notes: "" }];
+    return [...items, { type, categoria, quantidade: 1 }];
   }
   return items.map((i, k) =>
     k === idx ? { ...i, quantidade: i.quantidade + 1 } : i,
   );
 }
 
-// decrementItem: quantidade 1 → item sai da lista (e as notes vão junto).
+// decrementItem: quantidade 1 → item sai da lista.
 export function decrementItem(
   items: ReservaItemPayload[],
   type: ItemTipo,
@@ -73,17 +73,6 @@ export function decrementItem(
         : i,
     )
     .filter((i) => i.quantidade > 0);
-}
-
-export function setItemNotes(
-  items: ReservaItemPayload[],
-  type: ItemTipo,
-  categoria: ItemCategoria,
-  notes: string,
-): ReservaItemPayload[] {
-  return items.map((i) =>
-    i.type === type && i.categoria === categoria ? { ...i, notes } : i,
-  );
 }
 
 // subtotalReserva: Σ quantidade×preço(categoria) + Σ produto.price×quantity

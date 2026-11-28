@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -715,5 +716,88 @@ func TestMsgPessoaDuplicadaNoEvento_ValorTextualExato(t *testing.T) {
 	const esperado = "já existe uma reserva vinculada a esta pessoa neste evento"
 	if MsgPessoaDuplicadaNoEvento != esperado {
 		t.Errorf("MsgPessoaDuplicadaNoEvento = %q, esperava %q — atualize o espelho em frontend/src/lib/vinculoMensagens.test.ts (MOTIVO_PESSOA_DUPLICADA)", MsgPessoaDuplicadaNoEvento, esperado)
+	}
+}
+
+// --- anotação da reserva (D2): normalização, limite e 400 pré-I/O ---
+
+func TestNormalizarAnotacao(t *testing.T) {
+	casos := []struct {
+		nome    string
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{"vazia", "", "", false},
+		{"só espaços e quebra", "   \n ", "", false},
+		{"corta as pontas", "  a  ", "a", false},
+		{"500 runas", strings.Repeat("a", 500), strings.Repeat("a", 500), false},
+		{"500 runas com espaços nas pontas", "  " + strings.Repeat("a", 500) + " \n", strings.Repeat("a", 500), false},
+		{"501 runas", strings.Repeat("a", 501), "", true},
+		{"500 runas multibyte", strings.Repeat("ç", 500), strings.Repeat("ç", 500), false},
+		{"501 runas multibyte", strings.Repeat("ç", 501), "", true},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			got, err := normalizarAnotacao(c.in)
+			if c.wantErr {
+				mustHTTPError(t, err, http.StatusBadRequest)
+				if he := err.(*HTTPError); he.Message != MsgAnotacaoLonga {
+					t.Fatalf("mensagem = %q, want %q", he.Message, MsgAnotacaoLonga)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("erro inesperado: %v", err)
+			}
+			if got != c.want {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func itemValidoPayload() []ReservaItemPayload {
+	return []ReservaItemPayload{{Type: "simples", Categoria: "adulto", Quantidade: 1}}
+}
+
+func TestCreateReserva_AnotacaoLonga_400SemIO(t *testing.T) {
+	svc := NewService(nil)
+	_, err := svc.CreateReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: reservaRoles()}, "ev-1",
+		ReservaPayload{PessoaID: json.RawMessage(`"pessoa-1"`), Items: itemValidoPayload(), Anotacao: strings.Repeat("a", 501)})
+	mustHTTPError(t, err, http.StatusBadRequest)
+	if he := err.(*HTTPError); he.Message != MsgAnotacaoLonga {
+		t.Fatalf("mensagem = %q", he.Message)
+	}
+}
+
+func TestUpdateReserva_AnotacaoLonga_400SemIO(t *testing.T) {
+	svc := NewService(nil)
+	_, err := svc.UpdateReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: reservaRoles()}, "ev-1", "rsv-1",
+		ReservaPayload{Items: itemValidoPayload(), Anotacao: strings.Repeat("a", 501)})
+	mustHTTPError(t, err, http.StatusBadRequest)
+	if he := err.(*HTTPError); he.Message != MsgAnotacaoLonga {
+		t.Fatalf("mensagem = %q", he.Message)
+	}
+}
+
+// Só anotação, sem item nem produto: continua MsgReservaSemItem (a anotação não conta como item).
+func TestCreateReserva_SoAnotacaoSemItem_MsgReservaSemItem(t *testing.T) {
+	svc := NewService(nil)
+	_, err := svc.CreateReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: reservaRoles()}, "ev-1",
+		ReservaPayload{PessoaID: json.RawMessage(`"pessoa-1"`), Anotacao: "chega às 13h"})
+	mustHTTPError(t, err, http.StatusBadRequest)
+	if he := err.(*HTTPError); he.Message != MsgReservaSemItem {
+		t.Fatalf("mensagem = %q, want %q", he.Message, MsgReservaSemItem)
+	}
+}
+
+func TestUpdateReserva_SoAnotacaoSemItem_MsgReservaSemItem(t *testing.T) {
+	svc := NewService(nil)
+	_, err := svc.UpdateReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: reservaRoles()}, "ev-1", "rsv-1",
+		ReservaPayload{Anotacao: "chega às 13h"})
+	mustHTTPError(t, err, http.StatusBadRequest)
+	if he := err.(*HTTPError); he.Message != MsgReservaSemItem {
+		t.Fatalf("mensagem = %q, want %q", he.Message, MsgReservaSemItem)
 	}
 }

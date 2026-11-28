@@ -405,13 +405,13 @@ describe("api", () => {
           type: "tradicional" as const,
           categoria: "adulto" as const,
           quantidade: 2,
-          notes: "",
         },
       ],
       productItems: [],
       extraCharge: 0,
       force: false,
       pessoaId: "pessoa-abc",
+      anotacao: "",
     };
     await api.createReserva("ev-1", payload);
 
@@ -437,6 +437,7 @@ describe("api", () => {
       extraCharge: 0,
       force: false,
       pessoaId: "pessoa-abc",
+      anotacao: "",
     };
     await api.createReserva("ev-1", payload);
 
@@ -458,12 +459,12 @@ describe("api", () => {
           type: "simples" as const,
           categoria: "adulto" as const,
           quantidade: 3,
-          notes: "",
         },
       ],
       productItems: [],
       extraCharge: 0,
       force: false,
+      anotacao: "",
     };
     await api.updateReserva("ev-2", "rsv-2", payload);
 
@@ -490,6 +491,7 @@ describe("api", () => {
         extraCharge: 0,
         payments: [],
         pessoaId: "pessoa-esquerda",
+        anotacao: "",
       },
       right: {
         items: [],
@@ -497,6 +499,7 @@ describe("api", () => {
         extraCharge: 0,
         payments: [],
         pessoaId: "pessoa-direita",
+        anotacao: "",
       },
     };
     await api.splitReserva("ev-2", "rsv-2", payload);

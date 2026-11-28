@@ -17,6 +17,7 @@
   import ReservaItemsEditor from "$lib/components/ReservaItemsEditor.svelte";
   import OverrideConfirm from "$lib/components/OverrideConfirm.svelte";
   import VinculoPessoaControl from "$lib/components/pessoas/VinculoPessoaControl.svelte";
+  import AnotacaoField from "$lib/components/AnotacaoField.svelte";
   import { patchPessoaId } from "$lib/vinculo";
   import ConfirmarDescarteDialog from "$lib/components/ConfirmarDescarteDialog.svelte";
   import {
@@ -44,6 +45,9 @@
   // servidor, comparado contra pessoaId por patchPessoaId no envio.
   let pessoaId = $state("");
   let pessoaIdOriginal = $state("");
+  // Anotação da reserva (D3/D7): semeada de found.anotacao; PATCH é full replace,
+  // então sempre reenviada.
+  let anotacao = $state("");
 
   // fluxo de override: motivo do 409, ou null quando sem confirmação pendente
   let overrideMotivo = $state<string | null>(null);
@@ -53,7 +57,10 @@
   let seed = $state<ReservaDraft | null>(null);
   let sujo = $derived(
     seed !== null &&
-      reservaDraftDirty({ items, productItems, extraCharge, pessoaId }, seed),
+      reservaDraftDirty(
+        { items, productItems, extraCharge, pessoaId, anotacao },
+        seed,
+      ),
   );
   // Disponibilidade única dos dois "Salvar" (topo e pé).
   let podeSalvar = $derived(
@@ -118,7 +125,6 @@
         type: i.type,
         categoria: i.categoria,
         quantidade: i.quantidade,
-        notes: i.notes,
       }));
       productItems = found.productItems.map((pi) => ({
         produtoId: pi.produtoId,
@@ -127,11 +133,13 @@
       extraCharge = found.extraCharge;
       pessoaId = found.pessoaId;
       pessoaIdOriginal = found.pessoaId;
+      anotacao = found.anotacao;
       seed = {
         items: items.map((i) => ({ ...i })),
         productItems: productItems.map((pi) => ({ ...pi })),
         extraCharge,
         pessoaId,
+        anotacao,
       };
       produtos = prods;
       eventoAtual = eventos.find((e) => e.id === eventoId) ?? null;
@@ -152,6 +160,7 @@
         extraCharge,
         force,
         pessoaId: patchPessoaId(pessoaIdOriginal, pessoaId),
+        anotacao,
       });
       snackbarStore.show({ text: "Reserva atualizada.", severity: "info" });
       sair(listaHref);
@@ -241,6 +250,8 @@
         bind:pessoaId
         pessoaIdPersistido={pessoaIdOriginal}
       />
+
+      <AnotacaoField bind:value={anotacao} />
 
       <p class="apagar">
         A pagar: <strong>{formatCAD(reserva.aPagar)}</strong>

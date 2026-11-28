@@ -381,6 +381,11 @@ BRs tocadas: modifica BR-ALM-CXA-015 (fórmula condicional); adiciona BR-ALM-CXA
 
 **Onde:** `backend/internal/almoco/types.go` + `service.go` + `reserva_service.go` + `reserva_integration_test.go` + `reserva_walkin_integration_test.go` + `service_integration_test.go`; `frontend/src/lib/types.ts` + `realtime/evento.ts` + `apagar.test.ts` + `split.test.ts` + `components/VagasRestantes.svelte` + `components/VagasRestantes.test.ts` + `routes/.../reservas/+page.svelte` + `routes/.../reservas/novo/+page.svelte` + `e2e/reservas.test.ts` (+ 9 outros seeds e2e); `docs/business-rules/almoco-fraterno/eventos.md`.
 
+> **Refinamento (`reservas-anotacao-vagas`, 2026-11-28; texto histórico acima intacto):**
+> - **Item 4, `VagasRestantes.svelte`:** além de `meatRemaining`/`veganRemaining`, recebe `meatCapacity`/`veganCapacity` (obrigatórias); o chip passa a `Carne N / M vagas` (`1 / 1 vaga` no singular) e ganha o estado **"acabando"** (restante > 0 e ≤ 10% da capacidade, inclusive; comparação `restante * 10 <= capacidade` para evitar ponto flutuante), entre normal e "esgotada". Negativo mostra o valor real com U+2212 (`−3 / 90 vagas`). A lógica pura mora em `$lib/vagas.ts` (`estadoVagas`, `formatRestante`, `rotuloVagas`). A conta do restante não mudou. Regras em BR-ALM-RSV-033.
+> - **Anotação da reserva (D1/D5):** campo de topo `anotacao` (string, até 500 runas depois do trim) em `eventos/{id}/reservas/{id}`, **substituindo `items[].notes`**, que deixou de ser lido e escrito (sem migração; docs antigos têm o campo ignorado e a próxima gravação o remove). PATCH é full replace; na divisão cada lado é autoritativo e a herança mora na tela; audit ganha o sufixo `"; anotação alterada"` sem o texto (mesma transação, AD-002). Regras em BR-ALM-RSV-031 e BR-ALM-CXA-027.
+> - **Também no mesmo hotfix:** Nova reserva abre vazia (BR-ALM-RSV-032), busca por nome/contato na lista de Reservas (BR-ALM-RSV-034, `$lib/reservasBusca.ts`), e na Folha de takeout os totais inline no cabeçalho e as linhas em branco com a altura das comuns (BR-ALM-CXA-008/011).
+
 ---
 
 ### AD-037: Biblioteca de primitivas UX mobile-first — identidade visual JASSG + 10 componentes

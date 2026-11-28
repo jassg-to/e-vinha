@@ -15,6 +15,7 @@ Prefixo: `BR-ALM-RSV`
 - `payments[]` — lista de pagamentos registrados
 - `checked_in_at` — timestamp da entrega do pedido (chegada presencial ou retirada de take-out — BR-ALM-RSV-013), ou `null`
 - `pessoa_id` — vínculo **obrigatório** com o catálogo de Pessoas desde a P11 (`vinculo-editavel-almoco-obrigatorio`) — ver BR-ALM-RSV-027
+- `anotacao` — texto livre opcional da reserva inteira (até 500 caracteres); ausente = `""` — ver BR-ALM-RSV-031
 
 **BR-ALM-RSV-002** — O campo `contact` é sempre string. String vazia representa ausência de contato — `null` nunca é usado. Reservas walk-in criadas na porta NÃO exigem número de **telefone** — isso não se confunde com exigir uma `Pessoa` (BR-ALM-RSV-027): o vínculo é obrigatório mesmo quando o telefone dessa `Pessoa` fica em branco. Se preenchido, o valor DEVE estar em formato E.164 completo (ex.: `+14165551234`). O backend valida e canoniza o número; a UI oferece uma heurística de país para facilitar a digitação (UI-only, resultado editável pelo usuário antes do envio).
 
@@ -22,14 +23,13 @@ Prefixo: `BR-ALM-RSV`
 
 ## Itens de Prato
 
-**BR-ALM-RSV-003** — Cada item de prato é definido por `(type, categoria, quantidade, notes)`:
+**BR-ALM-RSV-003** — Cada item de prato é definido por `(type, categoria, quantidade)`. _(2026-11-28, `reservas-anotacao-vagas`: o campo `notes` por item saiu, substituído pela anotação da reserva — BR-ALM-RSV-031. Documento antigo com `items[].notes` é lido sem erro, o campo é ignorado e a próxima gravação não o reescreve.)_
 
 | Campo | Valores possíveis |
 |---|---|
 | `type` | `tradicional \| simples \| vegana` |
 | `categoria` | `adulto \| infantil \| pote \| takeout-completo` |
 | `quantidade` | ≥ 1 |
-| `notes` | String opcional |
 
 **BR-ALM-RSV-004** — A combinação `(type, categoria)` é única dentro da lista de itens de uma reserva. A API rejeita reservas com itens duplicados de mesmo `(type, categoria)`.
 
@@ -214,3 +214,35 @@ Decisão da dona em 2026-11-26 (Q1–Q6), spec `reservas-ordenacao-salvar`. Regr
 - **Qualquer saída com alterações não salvas pede confirmação** ("Descartar alterações?"): "Descartar" no topo ou no pé, voltar do navegador/celular, clicar em outro item do menu. "Continuar editando" (ou Esc) mantém a edição intacta. Recarregar a página ou fechar a aba mostra o aviso nativo do navegador.
 - **Nunca são bloqueadas** as saídas causadas pela sessão: ir para `/login` ou `/espera`, sessão não pronta, ou perda do acesso ao módulo Almoço. Nesses casos o rascunho é perdido sem perguntar, para ninguém ficar preso numa tela sem acesso.
 - Correção ou criação de `Pessoa` feita dentro da edição **já foi gravada no catálogo** e não é desfeita pelo "Descartar" (o texto do diálogo avisa).
+
+## Anotação, Nova reserva vazia, vagas e busca
+
+Spec `reservas-anotacao-vagas` (decisões da dona em 2026-11-28).
+
+**BR-ALM-RSV-031** — Anotação da reserva:
+
+- Texto livre, opcional, de várias linhas, **até 500 caracteres**. Substitui a observação por linha de prato (`notes`), que foi removida (BR-ALM-RSV-003).
+- Espaços e quebras de linha nas pontas são descartados ao gravar; anotação só de espaços vira vazia. O limite conta **runas depois do corte**: acima de 500 o servidor recusa com 400 **"A anotação pode ter no máximo 500 caracteres."** (POST, PATCH e cada lado da divisão), sem gravar nada. A tela limita por `maxlength` e mostra o contador `N/500`; por contar antes do corte, a tela é igual ou mais restrita que o servidor.
+- Criar (Nova reserva e walk-in do Caixa) e editar (tela de edição e expansão de edição do Caixa) aceitam a anotação. O PATCH é **full replace**: chave ausente = `""` = apaga, então quem edita reenvia sempre o valor atual. Reserva antiga sem o campo vale como anotação vazia.
+- **Divisão:** os dois lados nascem na tela com a anotação da original, editáveis antes de confirmar. No servidor cada lado é **autoritativo**, sem herança (`""` = lado sem anotação); a herança mora na tela, senão apagar a anotação de um lado a faria voltar.
+- **Onde aparece:** card da lista de Reservas (inteira, com as quebras de linha), linha do Caixa (BR-ALM-CXA-027), Folha de takeout sob o nome (BR-ALM-CXA-009). Não aparece na Cozinha nem no Relatório financeiro.
+- **Texto puro:** é exibida sempre como texto (nunca HTML nem link).
+- **Não entra em conta nenhuma:** vagas, pools de walk-in, valor a pagar, totais da folha, cozinha.
+- Mudar a anotação conta como alteração não salva (BR-ALM-RSV-030 e as guardas do Caixa, BR-ALM-CXA-025); voltar ao texto original, ou só mexer nos espaços das pontas, deixa de estar sujo. Salvar só a anotação atualiza `updatedAt` como qualquer edição.
+- **Audit:** a edição ganha o sufixo `"; anotação alterada"` na mensagem existente, na mesma transação (AD-002). O **texto** nunca vai para o audit (pode conter dado pessoal).
+
+**BR-ALM-RSV-032** — Nova reserva abre **vazia**: nenhum prato nem produto marcado, e o resumo mostra "Nenhum item ainda…". "Criar reserva" continua exigindo pelo menos um prato ou produto (e a pessoa vinculada); a anotação sozinha não habilita, e o servidor devolve 400 `MsgReservaSemItem` para reserva só com anotação.
+
+**BR-ALM-RSV-033** — Chips de vagas (lista de Reservas e Nova reserva) mostram `Carne N / M vagas` e `Vegana N / M vagas` (N = restantes, M = capacidade do grupo no evento; `1 / 1 vaga` no singular). N fracionário mostra uma casa com ponto (`12.5 / 90 vagas`). A conta do restante não mudou (take-out pesa 1, infantil 0,5). Três estados, sempre com etiqueta de texto além da cor:
+
+- **normal:** restante acima de 10% da capacidade;
+- **acabando:** restante > 0 e **≤ 10% da capacidade, inclusive** (9 de 90 é acabando; 10 de 90 é normal);
+- **esgotada:** restante ≤ 0. Restante negativo (reserva forçada) mostra o valor real com U+2212: `Carne −3 / 90 vagas`. Capacidade 0 com restante 0 é esgotada.
+
+**BR-ALM-RSV-034** — Busca na lista de Reservas (`/almoco/eventos/{id}/reservas`):
+
+- Campo acima da lista, junto do "Ordenar:", filtrando **no cliente** (sem nova chamada). A lista não é realtime; o filtro é reavaliado a cada mudança que a lista recebe (pagamento, cancelamento, recarga após 409).
+- Casa por **nome** e **contato**, ignorando caixa e acentos, por trecho em qualquer posição ("mar" acha "Maria" e "Omar"). Termo só com dígitos casa também pelos dígitos do contato ("555-0142" e "416 555" acham "(416) 555-0142"); termo com letra não casa por dígito. Vários termos separados por espaço: todos precisam casar, em qualquer ordem. Só espaços = busca vazia (lista completa). Contato vazio: só o nome conta.
+- Não reordena: a ordem escolhida (BR-ALM-RSV-029) vale sobre o resultado filtrado.
+- Sem resultado: estado vazio **"Nenhuma reserva encontrada para “texto”."** com a ação "Limpar busca", distinto do "Nenhuma reserva" de evento sem reservas (que não mostra a barra).
+- Campo com rótulo acessível, botão de limpar e alvo ≥ 44px. **Zera ao sair da tela** (inclusive ao voltar de uma reserva aberta pela lista) e ao trocar de evento; não persiste.

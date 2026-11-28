@@ -132,7 +132,6 @@ export interface ReservaItem {
   type: "tradicional" | "simples" | "vegana";
   categoria: "adulto" | "infantil" | "pote" | "takeout-completo";
   quantidade: number;
-  notes: string;
 }
 
 // ProductItem espelha o struct Go almoco.ProductItem.
@@ -172,6 +171,9 @@ export interface Reserva {
   createdBy: string;
   updatedAt: string;
   pessoaId: string; // vínculo com o catálogo de Pessoas; "" = sem vínculo — mutável via PATCH (P10)
+  // Texto livre opcional (até 500 caracteres depois do trim); "" = sem anotação.
+  // Substitui o antigo items[].notes (reservas-anotacao-vagas, D1/D5).
+  anotacao: string;
 }
 
 // SplitReservaResult espelha o struct Go almoco.SplitReservaResult.

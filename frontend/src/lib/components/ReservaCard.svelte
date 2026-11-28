@@ -26,6 +26,12 @@
     {#if atualizadaEm}
       <span class="resumo">Atualizada {atualizadaEm}</span>
     {/if}
+    <!-- Anotação (D8): sempre interpolação de texto, nunca {@html} — texto puro.
+         <span> e não <p> porque o card vive dentro de um <button> (só conteúdo
+         fraseado). Mostra tudo, com as quebras de linha. -->
+    {#if reserva.anotacao}
+      <span class="anotacao">{reserva.anotacao}</span>
+    {/if}
   </div>
   <div class="card-badges">
     <PaymentBadge
@@ -62,6 +68,14 @@
   .resumo {
     font: var(--m3-body-small);
     color: var(--m3c-on-surface-variant);
+  }
+  .anotacao {
+    display: block;
+    margin-top: 0.25rem;
+    font: var(--m3-body-small);
+    color: var(--m3c-on-surface);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .card-badges {
     display: flex;

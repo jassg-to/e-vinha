@@ -35,6 +35,7 @@
     salvarOrdem,
     type OrdemReservas,
   } from "$lib/reservasOrdenacao";
+  import { filtrarReservas } from "$lib/reservasBusca";
 
   const eventoId = $page.params.id ?? "";
 
@@ -43,6 +44,11 @@
   // pagar/editar na lista não pode fazer a reserva pular de lugar (Q4).
   let reservas = $state<Reserva[]>([]);
   let ordem = $state<OrdemReservas>(ORDEM_PADRAO);
+  // Busca por nome/contato (D11): só no cliente, sem persistência — sair da tela
+  // ou trocar de evento remonta a página e zera. A ordem de `reservas` não muda:
+  // `visiveis` só filtra, então uma reserva entra/sai conforme casa, sem pular.
+  let busca = $state("");
+  let visiveis = $derived(filtrarReservas(reservas, busca));
   let loading = $state(true);
   let eventoAtual = $state<Evento | null>(null);
   let eventoAtivo = $state<Evento | null>(null);
@@ -265,6 +271,8 @@
       <VagasRestantes
         meatRemaining={eventoAtual.meatRemaining}
         veganRemaining={eventoAtual.veganRemaining}
+        meatCapacity={eventoAtual.meatCapacity}
+        veganCapacity={eventoAtual.veganCapacity}
       />
     {/if}
     {#if !naoEncontrado}
@@ -319,29 +327,66 @@
       description="Ainda não há reservas para este evento."
     />
   {:else}
-    <div class="ordem" role="group" aria-label="Ordenar reservas">
-      <span class="ordem-rotulo">Ordenar:</span>
-      <button
-        type="button"
-        class="ordem-btn"
-        class:ordem-btn--ativo={ordem === "atualizacao"}
-        aria-pressed={ordem === "atualizacao"}
-        onclick={() => escolherOrdem("atualizacao")}
-      >
-        Última atualização
-      </button>
-      <button
-        type="button"
-        class="ordem-btn"
-        class:ordem-btn--ativo={ordem === "nome"}
-        aria-pressed={ordem === "nome"}
-        onclick={() => escolherOrdem("nome")}
-      >
-        Nome (A–Z)
-      </button>
+    <div class="barra">
+      <div class="busca">
+        <input
+          type="search"
+          class="busca-input"
+          bind:value={busca}
+          placeholder="Buscar por nome ou contato"
+          aria-label="Buscar reservas por nome ou contato"
+        />
+        {#if busca !== ""}
+          <button
+            type="button"
+            class="busca-limpar"
+            aria-label="Limpar busca"
+            onclick={() => (busca = "")}
+          >
+            <span class="material-symbols-outlined" aria-hidden="true"
+              >close</span
+            >
+          </button>
+        {/if}
+      </div>
+      <div class="ordem" role="group" aria-label="Ordenar reservas">
+        <span class="ordem-rotulo">Ordenar:</span>
+        <button
+          type="button"
+          class="ordem-btn"
+          class:ordem-btn--ativo={ordem === "atualizacao"}
+          aria-pressed={ordem === "atualizacao"}
+          onclick={() => escolherOrdem("atualizacao")}
+        >
+          Última atualização
+        </button>
+        <button
+          type="button"
+          class="ordem-btn"
+          class:ordem-btn--ativo={ordem === "nome"}
+          aria-pressed={ordem === "nome"}
+          onclick={() => escolherOrdem("nome")}
+        >
+          Nome (A–Z)
+        </button>
+      </div>
     </div>
+    {#if visiveis.length === 0}
+      <EmptyState
+        icon="search_off"
+        title={`Nenhuma reserva encontrada para “${busca.trim()}”.`}
+      >
+        <Button
+          variant="outlined"
+          style="height: 44px;"
+          onclick={() => (busca = "")}
+        >
+          Limpar busca
+        </Button>
+      </EmptyState>
+    {/if}
     <ul class="lista">
-      {#each reservas as r (r.id)}
+      {#each visiveis as r (r.id)}
         <li class="item">
           <!-- Linha principal: navegação e ações inline como irmãos (R1-W2) -->
           <div class="item-row">
@@ -502,6 +547,46 @@
     font: var(--m3-body-medium);
     color: var(--m3c-on-secondary-container);
     text-decoration: underline;
+  }
+  .barra {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+  }
+  .busca {
+    position: relative;
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+  .busca-input {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 0.5rem 2.75rem 0.5rem 0.75rem;
+    border: 1px solid var(--m3c-outline);
+    border-radius: 0.5rem;
+    background: var(--m3c-surface);
+    color: var(--m3c-on-surface);
+    font: var(--m3-body-medium);
+  }
+  /* O "x" nativo do WebKit some: o botão próprio (44×44) é o único. */
+  .busca-input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .busca-limpar {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--m3c-on-surface-variant);
+    cursor: pointer;
   }
   .ordem {
     display: flex;

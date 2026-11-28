@@ -177,6 +177,10 @@ export interface SplitSidePayload {
   // HERDA o pessoaId da reserva original (P11, revoga D7-split — nunca mais
   // desvincula); "<id>" = autoritativo.
   pessoaId?: string;
+  // Anotação do lado: autoritativa, sem herança no servidor (D3) — "" = lado sem
+  // anotação. OBRIGATÓRIA no tipo: ausente o servidor trata como "" e apagaria
+  // a anotação em silêncio, então o compilador recusa o esquecimento (R1-W3).
+  anotacao: string;
 }
 
 export interface SplitReservaPayload {
@@ -189,7 +193,6 @@ export interface ReservaItemPayload {
   type: "tradicional" | "simples" | "vegana";
   categoria: "adulto" | "infantil" | "pote" | "takeout-completo";
   quantidade: number;
-  notes: string;
 }
 
 export interface ProductItemPayload {
@@ -210,6 +213,8 @@ export interface CreateReservaPayload {
   // (checkedInAt = agora). Só createReserva respeita.
   walkIn?: boolean;
   pessoaId: string;
+  // Obrigatória no tipo (R1-W3): ver SplitSidePayload.anotacao. Até 500 caracteres.
+  anotacao: string;
 }
 
 // UpdateReservaPayload é o corpo de PATCH /almoco/eventos/{id}/reservas/{reservaId}.
@@ -229,6 +234,9 @@ export interface UpdateReservaPayload {
   // que devolve `string | null | undefined` — `npm run check` derrubaria. O
   // cliente NUNCA deve mandar null aqui; o guard fica na tela.
   pessoaId?: string | null;
+  // Full replace (D3): obrigatória no tipo para que ninguém apague a anotação por
+  // esquecimento; quem edita reenvia a anotação atual (R1-W3).
+  anotacao: string;
 }
 
 // CreateAgendamentoPayload é o corpo de POST /atendimento/agendamentos.

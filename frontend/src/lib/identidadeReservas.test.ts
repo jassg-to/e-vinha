@@ -18,9 +18,7 @@ function makeReserva(overrides: Partial<Reserva> = {}): Reserva {
     id: "r1",
     name: "Ana Silva",
     contact: "+14165551234",
-    items: [
-      { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-    ],
+    items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
     productItems: [],
     extraCharge: 0,
     payments: [],
@@ -30,6 +28,7 @@ function makeReserva(overrides: Partial<Reserva> = {}): Reserva {
     createdBy: "uid1",
     updatedAt: "2026-06-01T00:00:00Z",
     pessoaId: "pessoa-1",
+    anotacao: "",
     ...overrides,
   };
 }
@@ -37,9 +36,7 @@ function makeReserva(overrides: Partial<Reserva> = {}): Reserva {
 function makeRawReserva(overrides: Partial<RawReserva> = {}): RawReserva {
   return {
     id: "r1",
-    items: [
-      { type: "tradicional", categoria: "adulto", quantidade: 1, notes: "" },
-    ],
+    items: [{ type: "tradicional", categoria: "adulto", quantidade: 1 }],
     productItems: [],
     extraCharge: 0,
     payments: [],
@@ -48,6 +45,7 @@ function makeRawReserva(overrides: Partial<RawReserva> = {}): RawReserva {
     createdBy: "uid1",
     updatedAt: "2026-06-01T00:00:00Z",
     pessoaId: "pessoa-1",
+    anotacao: "",
     ...overrides,
   };
 }

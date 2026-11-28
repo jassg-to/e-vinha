@@ -35,6 +35,7 @@ func aggregatePaymentsByMethod(payments []Payment) map[string]int {
 //   - produtoId duplicado dentro do mesmo lado → rejeitado (R1-W2)
 //   - type ∈ validTypes; categoria ∈ validCategorias
 //   - method ∈ validPaymentMethods; amount ≥ 0 (R1-W2 — método inválido escapa da agregação)
+//   - anotação ≤ 500 runas depois do trim (normalizarAnotacao; mesma mensagem nos dois lados)
 //
 // P11: as validações de nome vazio/contato inválido por lado saíram — o
 // payload não carrega mais name/contact (derivados por join). pessoaId é
@@ -85,6 +86,9 @@ func validateSplitStructural(p SplitReservaPayload) error {
 			if pay.Amount < 0 {
 				return &HTTPError{Code: http.StatusBadRequest, Message: fmt.Sprintf("valor de pagamento não pode ser negativo no lado %s", label)}
 			}
+		}
+		if _, err := normalizarAnotacao(side.Anotacao); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -321,7 +325,6 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 					Type:       item.Type,
 					Categoria:  item.Categoria,
 					Quantidade: item.Quantidade,
-					Notes:      item.Notes,
 				})
 			}
 		}
@@ -352,6 +355,9 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 			}
 		}
 
+		// Já validada em validateSplitStructural (pré-tx); a função é pura, então o
+		// erro aqui é inalcançável e só o valor normalizado interessa (R1-N2).
+		leftAnotacao, _ := normalizarAnotacao(p.Left.Anotacao)
 		leftIdentName, leftIdentContact := pessoaIdentity(pessoaSnaps[leftPessoaID])
 		leftReserva := &Reserva{
 			ID:           reservaID,
@@ -366,6 +372,7 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 			CreatedBy:    orig.CreatedBy,
 			UpdatedAt:    now,
 			PessoaID:     leftPessoaID, // herda o da original se ausente/"" (P11 — nunca desvincula)
+			Anotacao:     leftAnotacao, // autoritativa por lado, sem herança no servidor (D3)
 		}
 		if leftReserva.Items == nil {
 			leftReserva.Items = []ReservaItem{}
@@ -385,7 +392,6 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 					Type:       item.Type,
 					Categoria:  item.Categoria,
 					Quantidade: item.Quantidade,
-					Notes:      item.Notes,
 				})
 			}
 		}
@@ -414,6 +420,7 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 		}
 
 		novaRef := eventoRef.Collection(reservasSub).NewDoc()
+		rightAnotacao, _ := normalizarAnotacao(p.Right.Anotacao) // ver leftAnotacao
 		rightIdentName, rightIdentContact := pessoaIdentity(pessoaSnaps[rightPessoaID])
 		rightReserva := &Reserva{
 			ID:           novaRef.ID,
@@ -433,6 +440,7 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 			CreatedBy: pr.PessoaID,
 			UpdatedAt: now,
 			PessoaID:  rightPessoaID, // herda o da original se ausente/"" (P11 — nunca desvincula)
+			Anotacao:  rightAnotacao, // autoritativa por lado (D3)
 		}
 		if rightReserva.Items == nil {
 			rightReserva.Items = []ReservaItem{}

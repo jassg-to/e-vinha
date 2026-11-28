@@ -67,6 +67,7 @@ function reserva(p: Partial<Reserva> & { id: string }): Reserva {
     createdBy: "",
     updatedAt: "",
     pessoaId: "",
+    anotacao: "",
     ...p,
   };
 }

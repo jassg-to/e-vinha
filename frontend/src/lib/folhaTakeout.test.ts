@@ -16,7 +16,6 @@ function item(overrides: Partial<ReservaItem> = {}): ReservaItem {
     type: "tradicional",
     categoria: "adulto",
     quantidade: 1,
-    notes: "",
     ...overrides,
   };
 }
@@ -26,8 +25,9 @@ function reserva(
   items: ReservaItem[],
   id = name,
   contact = "",
+  anotacao = "",
 ): FolhaReserva {
-  return { id, name, contact, items };
+  return { id, name, contact, items, anotacao };
 }
 
 // ─── isTakeoutItem / hasTakeout (CXA-007, RSV-005) ─────────────────────────────
@@ -97,10 +97,10 @@ describe("totaisMarmita", () => {
   });
 });
 
-// ─── celulaTakeout (CXA-010, colchetes literais) ───────────────────────────────
+// ─── celulaTakeout (CXA-010) ───────────────────────────────
 
 describe("celulaTakeout", () => {
-  it("takeout-completo sem nota → 'N completa'", () => {
+  it("takeout-completo → sempre 'N completa'", () => {
     const r = reserva("Ana", [
       item({
         type: "tradicional",
@@ -109,18 +109,6 @@ describe("celulaTakeout", () => {
       }),
     ]);
     expect(celulaTakeout(r, "tradicional")).toBe("2 completa");
-  });
-
-  it("takeout-completo com nota → 'N [nota]' (colchetes literais)", () => {
-    const r = reserva("Ana", [
-      item({
-        type: "tradicional",
-        categoria: "takeout-completo",
-        quantidade: 1,
-        notes: "sem arroz",
-      }),
-    ]);
-    expect(celulaTakeout(r, "tradicional")).toBe("1 [sem arroz]");
   });
 
   it("pote → 'N só pote'", () => {
@@ -136,11 +124,10 @@ describe("celulaTakeout", () => {
         type: "tradicional",
         categoria: "takeout-completo",
         quantidade: 1,
-        notes: "sem arroz",
       }),
       item({ type: "tradicional", categoria: "pote", quantidade: 2 }),
     ]);
-    expect(celulaTakeout(r, "tradicional")).toBe("1 [sem arroz] + 2 só pote");
+    expect(celulaTakeout(r, "tradicional")).toBe("1 completa + 2 só pote");
   });
 
   it("célula sem item takeout do tipo → ''", () => {
@@ -201,6 +188,29 @@ describe("linhasFolha", () => {
     );
     const [linha] = linhasFolha([r]);
     expect(linha.contact).toBe("+14165551234");
+  });
+
+  it("copia a anotação da reserva para a linha (D8)", () => {
+    const r = reserva(
+      "Ana",
+      [item({ type: "vegana", categoria: "pote", quantidade: 1 })],
+      "ana-1",
+      "",
+      "chega às 13h\npaga o da mãe",
+    );
+    const [linha] = linhasFolha([r]);
+    expect(linha.anotacao).toBe("chega às 13h\npaga o da mãe");
+  });
+
+  it("reserva só dine-in com anotação não entra na folha", () => {
+    const r = reserva(
+      "Bruno",
+      [item({ categoria: "adulto", quantidade: 2 })],
+      "bruno-1",
+      "",
+      "alergia a amendoim",
+    );
+    expect(linhasFolha([r])).toEqual([]);
   });
 
   it("telefone ausente → string vazia na linha", () => {

@@ -25,7 +25,6 @@ export interface SplitSideState {
     type: string;
     categoria: string;
     quantidade: number;
-    notes: string;
   }>;
   /** Produtos com quantity alocada a este lado (inclui price do snapshot). */
   productItems: Array<{

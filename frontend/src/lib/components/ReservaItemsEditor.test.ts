@@ -80,7 +80,7 @@ describe("ReservaItemsEditor — grade de pratos", () => {
   });
 });
 
-// ─── Resumo unificado: total e observações ──────────────────────────────────
+// ─── Resumo unificado: total ──────────────────────────────────
 
 describe("ReservaItemsEditor — resumo", () => {
   it("soma pratos por categoria no Total dos itens quando evento tem preços", async () => {
@@ -101,34 +101,12 @@ describe("ReservaItemsEditor — resumo", () => {
     expect(screen.queryByText("Total dos itens")).toBeNull();
   });
 
-  it("botão Obs. abre o campo e grava nas notes do item", async () => {
+  it("não existe mais o botão Obs. nem o campo de observação por item", async () => {
     render(ReservaItemsEditor, { props: { ...baseProps } });
 
     await fireEvent.click(screen.getByLabelText("Adicionar Simples Adulto"));
-    await fireEvent.click(screen.getByText("Obs."));
 
-    const input = screen.getByPlaceholderText(/Observações/);
-    await fireEvent.input(input, { target: { value: "sem couve" } });
-
-    expect(screen.getByText("Obs. ✓")).toBeTruthy();
-  });
-
-  it("item que chega com notes preexistentes nasce com o campo aberto", () => {
-    render(ReservaItemsEditor, {
-      props: {
-        ...baseProps,
-        items: [
-          {
-            type: "simples" as const,
-            categoria: "adulto" as const,
-            quantidade: 1,
-            notes: "sem couve",
-          },
-        ],
-      },
-    });
-
-    const input = screen.getByPlaceholderText(/Observações/);
-    expect((input as HTMLInputElement).value).toBe("sem couve");
+    expect(screen.queryByText(/^Obs\./)).toBeNull();
+    expect(screen.queryByPlaceholderText(/Observações/)).toBeNull();
   });
 });

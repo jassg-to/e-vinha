@@ -10,7 +10,6 @@ const ITEM_PADRAO = {
   type: "tradicional" as const,
   categoria: "adulto" as const,
   quantidade: 1,
-  notes: "",
 };
 
 const SEED_WALKIN_VAZIO: ReservaDraft = {
@@ -18,6 +17,7 @@ const SEED_WALKIN_VAZIO: ReservaDraft = {
   productItems: [],
   extraCharge: 0,
   pessoaId: "",
+  anotacao: "",
 };
 
 describe("reservaDraftDirty", () => {
@@ -27,6 +27,7 @@ describe("reservaDraftDirty", () => {
       productItems: [],
       extraCharge: 0,
       pessoaId: "",
+      anotacao: "",
     };
     expect(reservaDraftDirty(seed, seed)).toBe(false);
   });
@@ -37,6 +38,7 @@ describe("reservaDraftDirty", () => {
       productItems: [],
       extraCharge: 0,
       pessoaId: "",
+      anotacao: "",
     };
     expect(reservaDraftDirty({ ...seed, extraCharge: 100 }, seed)).toBe(true);
   });
@@ -47,6 +49,7 @@ describe("reservaDraftDirty", () => {
       productItems: [],
       extraCharge: 0,
       pessoaId: "",
+      anotacao: "",
     };
     const draft: ReservaDraft = {
       ...seed,
@@ -61,6 +64,7 @@ describe("reservaDraftDirty", () => {
       productItems: [{ produtoId: "p1", quantity: 1 }],
       extraCharge: 0,
       pessoaId: "",
+      anotacao: "",
     };
     const draft: ReservaDraft = {
       ...seed,
@@ -75,6 +79,7 @@ describe("reservaDraftDirty", () => {
       productItems: [],
       extraCharge: 0,
       pessoaId: "",
+      anotacao: "",
     };
     const draft: ReservaDraft = {
       ...seed,
@@ -89,6 +94,7 @@ describe("reservaDraftDirty", () => {
       productItems: [{ produtoId: "p1", quantity: 1 }],
       extraCharge: 0,
       pessoaId: "",
+      anotacao: "",
     };
     expect(reservaDraftDirty(seed, seed)).toBe(false);
   });
@@ -103,10 +109,46 @@ describe("reservaDraftDirty", () => {
       productItems: [],
       extraCharge: 0,
       pessoaId: "",
+      anotacao: "",
     };
     expect(reservaDraftDirty({ ...seed, pessoaId: "pessoa-1" }, seed)).toBe(
       true,
     );
+  });
+
+  describe("anotacao (D6)", () => {
+    const seed: ReservaDraft = {
+      items: [],
+      productItems: [],
+      extraCharge: 0,
+      pessoaId: "p1",
+      anotacao: "chega às 13h",
+    };
+
+    it("anotação diferente → true", () => {
+      expect(
+        reservaDraftDirty({ ...seed, anotacao: "chega às 14h" }, seed),
+      ).toBe(true);
+    });
+
+    it("só espaços nas pontas diferentes → false (o servidor grava cortado)", () => {
+      expect(
+        reservaDraftDirty({ ...seed, anotacao: "  chega às 13h \n" }, seed),
+      ).toBe(false);
+    });
+
+    it("editar e voltar ao original → false", () => {
+      const editado = { ...seed, anotacao: "outra coisa" };
+      expect(reservaDraftDirty(editado, seed)).toBe(true);
+      expect(
+        reservaDraftDirty({ ...editado, anotacao: "chega às 13h" }, seed),
+      ).toBe(false);
+    });
+
+    it("apagar a anotação existente → true; digitar numa vazia → true", () => {
+      expect(reservaDraftDirty({ ...seed, anotacao: "" }, seed)).toBe(true);
+      expect(reservaDraftDirty(seed, { ...seed, anotacao: "" })).toBe(true);
+    });
   });
 });
 

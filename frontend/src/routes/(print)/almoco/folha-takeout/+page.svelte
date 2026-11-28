@@ -148,11 +148,6 @@
   <header class="folha-head">
     <h1>Folha de preparo de takeout</h1>
     <p class="data">{formatDateBR(evento.date)}</p>
-    <ul class="totais">
-      <li><span>Tradicional</span><strong>{totais.tradicional}</strong></li>
-      <li><span>Simples</span><strong>{totais.simples}</strong></li>
-      <li><span>Vegana</span><strong>{totais.vegana}</strong></li>
-    </ul>
   </header>
 
   <table>
@@ -160,15 +155,20 @@
       <tr>
         <th class="col-nome">Nome</th>
         <th class="col-telefone">Contato</th>
-        <th>Tradicional</th>
-        <th>Simples</th>
-        <th>Vegana</th>
+        <!-- Totais por tipo inline no cabeçalho (BR-ALM-CXA-008). -->
+        <th>Tradicional <span class="qtd">×{totais.tradicional}</span></th>
+        <th>Simples <span class="qtd">×{totais.simples}</span></th>
+        <th>Vegana <span class="qtd">×{totais.vegana}</span></th>
       </tr>
     </thead>
     <tbody>
       {#each linhas as linha (linha.id)}
         <tr>
-          <td class="col-nome">{linha.name}</td>
+          <td class="col-nome"
+            >{linha.name}{#if linha.anotacao}<span class="anotacao"
+                >{linha.anotacao}</span
+              >{/if}</td
+          >
           <td class="col-telefone">{linha.contact}</td>
           <td>{linha.tradicional}</td>
           <td>{linha.simples}</td>
@@ -177,11 +177,12 @@
       {/each}
       {#each linhasBranco as i (i)}
         <tr class="branco">
-          <td class="col-nome"></td>
-          <td class="col-telefone"></td>
-          <td></td>
-          <td></td>
-          <td></td>
+          <!-- &nbsp; dá a mesma altura de linha das linhas preenchidas -->
+          <td class="col-nome">&nbsp;</td>
+          <td class="col-telefone">&nbsp;</td>
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
         </tr>
       {/each}
     </tbody>
@@ -228,25 +229,6 @@
     margin: 0.25rem 0 0.75rem;
     font: var(--m3-title-medium);
   }
-  .totais {
-    display: flex;
-    gap: 1.5rem;
-    list-style: none;
-    margin: 0 0 1rem;
-    padding: 0;
-  }
-  .totais li {
-    display: flex;
-    flex-direction: column;
-  }
-  .totais span {
-    font: var(--m3-label-medium);
-    color: var(--m3c-on-surface-variant);
-  }
-  .totais strong {
-    font: var(--m3-headline-medium);
-  }
-
   table {
     width: 100%;
     border-collapse: collapse;
@@ -265,8 +247,22 @@
     width: 18%;
     white-space: nowrap;
   }
-  .branco td {
-    height: 1.75rem;
+  .qtd {
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  /* Anotação da reserva sob o nome (D8): bloco, menor e em itálico, com as
+     quebras de linha. Texto puro (interpolação, sem {@html}). */
+  .anotacao {
+    display: block;
+    font-size: 0.85em;
+    font-style: italic;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* A linha com anotação fica mais alta; não deixar a página quebrar no meio. */
+  tr {
+    break-inside: avoid;
   }
 
   @media print {

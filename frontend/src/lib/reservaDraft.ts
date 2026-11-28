@@ -18,6 +18,9 @@ export type ReservaDraft = {
   // literal de ReservaDraft que esqueça o campo compilaria e o rascunho
   // passaria a mentir sobre estar sujo.
   pessoaId: string;
+  // anotacao (D6): OBRIGATÓRIA pelo mesmo motivo do pessoaId — um literal que
+  // esqueça o campo não pode compilar, senão o "sujo" deixaria de ver a anotação.
+  anotacao: string;
 };
 
 export function reservaDraftDirty(
@@ -26,6 +29,9 @@ export function reservaDraftDirty(
 ): boolean {
   if (draft.extraCharge !== seed.extraCharge) return true;
   if (draft.pessoaId !== seed.pessoaId) return true;
+  // trim: coerente com o servidor, que grava a anotação cortada — voltar ao texto
+  // original ou só mexer nos espaços das pontas não suja o rascunho.
+  if (draft.anotacao.trim() !== seed.anotacao.trim()) return true;
 
   if (draft.items.length !== seed.items.length) return true;
   for (let i = 0; i < draft.items.length; i++) {
@@ -34,8 +40,7 @@ export function reservaDraftDirty(
     if (
       d.type !== s.type ||
       d.categoria !== s.categoria ||
-      d.quantidade !== s.quantidade ||
-      d.notes !== s.notes
+      d.quantidade !== s.quantidade
     )
       return true;
   }
