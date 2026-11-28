@@ -2,6 +2,48 @@
 
 > Fase 3 — Stress-test do plano, em rodadas. Rodada mais recente primeiro.
 
+## Round 2 — 2026-11-28
+
+**Resumo:** As correções da rodada 1 se sustentam contra o código. B1: o grep de `"Criar reserva"` em `e2e/` bate com a lista do §Smoke. `catalogo-pessoas-consistencia`, `vinculo-obrigatorio-almoco` e `vinculo-editavel` já adicionam um item antes de submeter e não assertam quantidade. B2: Maria fica com 2 unidades, e o lado esquerdo continua efetivo. W1: a ordem de validação de `CreateReserva`/`UpdateReserva` confere. W2: na Edição, o `VinculoPessoaControl` fica depois do `ReservaItemsEditor`. W5: o G2-1 lê `.vagas .chip` → `.valor`. O risco residual de `checkEditWindow` da rodada 1 está resolvido: a janela só recusa eventos com mais de 90 dias **no passado**, então o evento em +7 dias passa (`produto_service.go:293`). Achados novos: um blocker de compilação no `AnotacaoField` (B1). O critério de done dos testes de handler deixaria passar uma suíte que só deu skip (W1). Faltavam menções a "nota" por item na jornada do Reservador (W2). Lentes sem achado: Integridade de dados (todas as mutações passam por `snapToReserva` → `reservaData`; `pessoasmerge` só faz `Update` de `pessoaId`; nenhum outro pacote escreve em `reservas`), Segurança, Tooling/env, Deploy/CI, Escopo, Contradição com decisões (AD-036 descreve o `VagasRestantes` atual, mas a mudança tem aprovação da Liz; só falta registrar, N3).
+
+### Herdado da Round 1
+| Item | Resposta do user | Onde corrigido |
+|------|------------------|----------------|
+| — | Nenhuma decisão pendente | — |
+
+### Blockers (aplicados)
+| ID | Lente | Finding | Onde corrigido |
+|----|-------|---------|----------------|
+| R2-B1 | Verificação contra o codebase | D7/Passo 20 mandavam `id = $props.id()` como valor padrão na desestruturação de `$props()`. O Svelte 5.55 recusa isso com `props_id_invalid_placement` (o rune só vale como inicializador de uma declaração de variável no topo do componente; `CallExpression.js` exige `parent.type === 'VariableDeclarator'` com `Identifier`). O `AnotacaoField` não compilaria. | Architect D7 (`const uid = $props.id()` em declaração própria + `id ?? uid`), tasks Passo 20 (instrução + teste de dois campos sem `id` com ids distintos) |
+
+### Warnings
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R2-W1 | Testes | Passo 8: POST/PATCH com papel `almoco` passam pelo `InjectPrincipal`, que lê `users`/`pessoas` no Firestore. Os testes vizinhos do arquivo usam `newTestClient` → `testsupport.NewClient`, que dá `t.Skip` sem emulador. Com o done "`just test` verde", os testes novos passariam sem rodar (o falso conforto da testing.md). | tasks Passo 8 (done = `just test-emu` com os testes executados, não `SKIP`), Architect tabela de arquivos |
+| R2-W2 | Completude (item 11, docs) | `docs/journeys-reservador-feijoada.yaml` também fala de nota por item em ~L119, ~L121, ~L417 e ~L482, como "nota", e não como `notes`. Por isso a validação do Passo 32b (grep só por `notes`) não as pegaria. | tasks Passo 32b (linhas + grep `notes\|\bnota\b`), Architect tabela de arquivos |
+
+### Notes
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R2-N1 | Testes | Passo 6, caso "só anotação, sem itens → `MsgReservaSemItem`": no `CreateReserva`, sem `pessoaId` quem responde é "pessoa é obrigatória" (mesmo motivo da R1-W1, que só cobria o caso de 501). | tasks Passo 6 |
+| R2-N2 | Paralelização | O Passo 19 varre `frontend/src/**/*.test.ts`, o que inclui `ReservaItemsEditor.test.ts` (Passo 22) e `VagasRestantes.test.ts` (Passo 21), que podem correr em paralelo. Além disso, a varredura só falava de literais `Reserva`/`RawReserva`, mas `api.test.ts` monta `CreateReservaPayload`/`UpdateReservaPayload`/`SplitSidePayload`, que passam a exigir `anotacao`. | tasks Passo 19, Architect §Paralelização |
+| R2-N3 | Contradição com decisões | AD-036 (item 4) em `specs/STATE.md` descreve o contrato atual do `VagasRestantes` (só `meatRemaining`/`veganRemaining`, estado único "esgotada"). Não há contradição (a mudança tem aprovação da Liz), mas o AD fica desatualizado sem uma nota. A crítica não edita o STATE.md. | tasks Passo 32c novo (nota de refinamento + registro da anotação), Architect tabela de arquivos e §Dependências |
+| R2-N4 | Encaixe arquitetural | Nenhum `<textarea>` no frontend hoje. O m3-svelte tem `TextFieldMultiline` (aceita `maxlength` via `HTMLTextareaAttributes`), e o Atendimento usa `TextField` para "Observação". | Pulado: D7 (textarea própria, com placeholder e contador) foi aprovada pela Liz. O `TextFieldMultiline` força `placeholder=" "` para o rótulo flutuante e mudaria a UX aprovada. O Coder pode usá-lo se mantiver label, placeholder e contador, mas não é exigido |
+
+### Decisões (para o user)
+Nenhuma.
+
+### Sobrescreve rodadas anteriores
+- nenhuma (a R1-N1 a R1-N7 e a R1-W1 a R1-W5 continuam válidas; o R2-N1 estende a R1-W1 a um caso que ela não cobria)
+
+### Riscos residuais (não verificáveis offline)
+- Risco 5 do Architect (ellipsis numa `<td>`): continua dependendo da conferência visual.
+- Smoke cenário 2: a Pessoa criada pelo picker tem id automático, e a limpeza por prefixo `e2e-anotacao-` não a apaga. Os testes vizinhos (`vinculo-obrigatorio-almoco`) já recriam Pessoas com o mesmo nome a cada execução sem problema (o "Criar …" do picker sempre aparece). Confirmar no "verde 2× seguidas" do Passo 34.
+- Removido: o `checkEditWindow` com o evento em +7 dias (verificado: a janela só barra o passado).
+
+### Veredito
+Blockers corrigidos, verificar na próxima rodada
+
 ## Round 1 — 2026-11-28
 
 **Resumo:** O plano é sólido no backend. Conferi no código: todas as mutações de reserva (criar, editar, dividir, pagamentos, check-in) regravam via `tx.Set(reservaData(r))` a partir de `snapToReserva`. A mesclagem de pessoas só faz `Update` de `pessoaId`. O handler não usa `DisallowUnknownFields`. O `+layout.svelte` com `{#key}` remonta a lista ao trocar de evento. Também conferi `foldNome`, `EmptyState` com `children` e `$props.id()` (Svelte 5.55.9). Os riscos reais estão no **e2e**. Primeiro, o levantamento de regressões da "Nova reserva vazia" pegou 2 dos 7 testes de `reservas.test.ts` que submetem contando com o item semeado (B1). Segundo, o cenário de divisão do smoke novo esbarraria na regra de efetividade RSV-020 (B2). No resto, ajustei textos que afirmavam uma ordem de validação que não existe no `CreateReserva` (W1) e uma posição do campo que a tela de Edição não tem (W2). Também tornei a `anotacao` obrigatória nos tipos dos payloads TS, porque o servidor trata ausente como apagar (W3). Lentes sem achado: Segurança (rota, papel e permissão inalterados, permissão antes de I/O, texto fora do audit e de log, nenhum `{@html}`). Tooling/env (nenhuma env var). Deploy/CI (sem rules, indexes nem secrets). Escopo (nada além do Analyst). Contradição com decisões (nenhum AD/B ativo contraria; AD-002 respeitado pelo sufixo no mesmo `tx.Create`).

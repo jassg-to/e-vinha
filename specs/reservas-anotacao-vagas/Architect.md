@@ -44,7 +44,7 @@ Nenhum tipo novo de audit (Analyst: regras). Em `UpdateReserva`, quando a anota�
 
 ### D7 — Componente `AnotacaoField.svelte`
 
-- Componente novo em `$lib/components/`, usado nas 6 superfícies de escrita: Nova reserva, Edição, Divisão (×2), expansão de edição do Caixa e walk-in. Props: `value` (bindable), `label?` (padrão `"Anotação"`), `id?` (padrão `$props.id()`, Svelte 5.55, para que dois campos na Divisão não colidam).
+- Componente novo em `$lib/components/`, usado nas 6 superfícies de escrita: Nova reserva, Edição, Divisão (×2), expansão de edição do Caixa e walk-in. Props: `value` (bindable), `label?` (padrão `"Anotação"`), `id?` (opcional). O id efetivo é `id ?? uid`, com `const uid = $props.id();` numa declaração **própria** no topo do `<script>`, para que dois campos na Divisão não colidam. **Não** usar `$props.id()` como valor padrão na desestruturação de `$props()` (`let { id = $props.id() } = $props()`): o compilador do Svelte recusa com `props_id_invalid_placement` ("só no topo do componente, como inicializador de declaração de variável", conferido em `svelte/src/compiler/phases/2-analyze/visitors/CallExpression.js`) (R2-B1).
 - Conteúdo: `<label for>` + `<textarea maxlength={500} rows={2}>` com `min-height: 44px` (Alvo tocável), `resize: vertical`, placeholder `"Ex.: chega às 13h"` e contador `"{value.length}/500"` abaixo, à direita. Para não anunciar cada tecla, o anúncio só acontece acima de 450: a região com `aria-live="polite"` existe **sempre** no DOM (um atributo `aria-live` acrescentado depois que o elemento já existe é ignorado por vários leitores de tela), e só o texto anunciado é preenchido acima de 450 (R1-N4). A mensagem do limite fica no contador; o `maxlength` impede digitar além.
 - **Posição:** logo depois do controle de pessoa (`PessoaPicker` ou `VinculoPessoaControl`), em todas as telas (confirmado pela Liz, 2026-11-28). Em Nova reserva, Divisão, expansão do Caixa e walk-in, o controle de pessoa vem antes da grade, então o campo fica entre a pessoa e a grade. Na expansão do Caixa isso é necessário, porque o "Salvar" mora no `rodape` do `ReservaItemsEditor`. **Na Edição** (`[reservaId]/+page.svelte`) o `VinculoPessoaControl` já fica **depois** do `ReservaItemsEditor`; o campo vai logo depois dele (abaixo da grade, antes do "A pagar"), sem mover o controle de pessoa, que está fora do escopo (R1-W2).
 
@@ -161,7 +161,7 @@ Nenhuma rota nova. Três rotas existentes ganham o campo `anotacao` e perdem `it
 | `backend/internal/almoco/split_service.go` | `validateSplitStructural` valida a anotação de cada lado; `leftReserva`/`rightReserva` recebem a anotação normalizada; saem as cópias de `Notes` |
 | `backend/internal/almoco/reserva_service_test.go` | Unit de `normalizarAnotacao`; 400 pré-I/O em Create/Update com `NewService(nil)` |
 | `backend/internal/almoco/split_service_test.go` | 400 de anotação longa em `validateSplitStructural` (cada lado) |
-| `backend/internal/almoco/reserva_handler_test.go` | POST e PATCH com anotação de 501 → 400 com a mensagem pt-BR, no padrão do arquivo |
+| `backend/internal/almoco/reserva_handler_test.go` | POST e PATCH com anotação de 501 → 400 com a mensagem pt-BR, no padrão do arquivo. Com papel `almoco`, o `InjectPrincipal` lê o Firestore: esses testes rodam sob emulador (`just test-emu`), como os vizinhos do arquivo (R2-W1) |
 | `backend/internal/almoco/reserva_integration_test.go` | Criar com espaços nas pontas → gravado cortado; PATCH muda → `updatedAt` sobe + audit com `"; anotação alterada"`; PATCH sem a chave → `""`; doc legado com `items[].notes` lê sem erro e perde o campo após PATCH; anotação sobrevive a `RegisterPayment`, `SetCheckin` e `UnsetCheckin` |
 | `backend/internal/almoco/split_integration_test.go` | Lados com anotações distintas e `""` gravados como enviados |
 | outros `*_test.go` do pacote `almoco` (e `importacao`) que usam `Notes:` | Remover o campo (o compilador aponta; `reserva_vinculo_integration_test.go:148` grava `notes` por mapa cru, e fica como dado legado) |
@@ -185,7 +185,8 @@ Nenhuma rota nova. Três rotas existentes ganham o campo `anotacao` e perdem `it
 | `frontend/e2e/reservas.test.ts`, `contato-whatsapp.test.ts`, `caixa-produtos-inline.test.ts` (+ conferir `catalogo-pessoas-consistencia`, `vinculo-obrigatorio-almoco`, `vinculo-editavel`) | Regressões da Nova reserva vazia (§Smoke) |
 | `docs/business-rules/almoco-fraterno/reservas.md` | RSV-003 sem `notes`; BRs novas: anotação (texto, limite, trim, divisão, onde aparece), Nova reserva vazia, chips `N / M` com estados, busca da lista |
 | `docs/business-rules/almoco-fraterno/caixa.md` | CXA-008 (totais inline no cabeçalho), CXA-009 (colunas atuais: Nome com anotação, Contato, três tipos), CXA-010 (saem as linhas "com nota"; exemplo do ` + ` sem nota), CXA-011 (mesma altura), nova BR-ALM-CXA-027 (a última existente é a 026) da anotação na linha do Caixa e nas expansões |
-| `docs/design.md`, `docs/journeys-reservador-feijoada.yaml` | Menções ao `notes` por item (design.md ~L127 e ~L447; journeys ~L24, ~L120, ~L488) passam a apontar a anotação da reserva (R1-W4) |
+| `docs/design.md`, `docs/journeys-reservador-feijoada.yaml` | Menções ao `notes`/nota por item (design.md ~L127 e ~L447; journeys ~L24, ~L119–121, ~L417, ~L482–488) passam a apontar a anotação da reserva (R1-W4, R2-W2) |
+| `specs/STATE.md` | Nota de refinamento sob AD-036 item 4 (contrato do `VagasRestantes`) e registro da anotação substituindo `items[].notes` (Passo 32c, R2-N3) |
 
 ## Dependências entre passos
 
@@ -195,15 +196,15 @@ Nenhuma rota nova. Três rotas existentes ganham o campo `anotacao` e perdem `it
 - **Rotas:** 24 depende de 18 e 21; 25 de 20 e 21; 26 de 14 e 20; 27 de 15 e 20; 28 de 12, 14 e 20; 29 de 16.
 - **Gate do frontend (30):** depois de 11–29. **`npm run check` só precisa estar limpo a partir do Passo 30.** Remover `notes` do contrato (11) quebra a checagem de tipos em arquivos que só passos posteriores tocam. Antes disso, o "done" de cada passo é o Vitest do módulo e o `svelte-check` sem erro **no arquivo do passo**.
 - **Frontend × backend:** as rotas (24–29) e os e2e (33–34) precisam do backend com `anotacao` (3–4) para o fluxo real. Os testes unitários do frontend não precisam.
-- **Docs (31–32b):** independem do código; fazer depois do 30, para descrever o que foi entregue.
+- **Docs (31–32c):** independem do código; fazer depois do 30, para descrever o que foi entregue.
 - **E2E (33–34) e gate final (35):** depois de tudo.
 
 ## Paralelização
 
-- **Trilhas independentes:** backend (1–10) ‖ frontend `$lib` novos (17, 18) ‖ docs (31–32).
+- **Trilhas independentes:** backend (1–10) ‖ frontend `$lib` novos (17, 18) ‖ docs (31–32c).
 - Depois do 11, são paralelizáveis entre si: 12, 13, 14, 15, 16, 20, 21, 23. Cada um toca só o próprio arquivo e o seu teste.
 - **Locks de arquivo:**
-  - 19 (varredura de fixtures) toca vários `*.test.ts`. Não rodar em paralelo com 13–16, que editam `reservaItens.test.ts`, `reservaDraft.test.ts`, `split.test.ts` e `folhaTakeout.test.ts`. O 19 vem **depois** deles e pula esses quatro arquivos.
+  - 19 (varredura de fixtures) toca vários `*.test.ts`. Não rodar em paralelo com 13–16, que editam `reservaItens.test.ts`, `reservaDraft.test.ts`, `split.test.ts` e `folhaTakeout.test.ts`. O 19 vem **depois** deles e pula esses quatro arquivos, e pula também `ReservaItemsEditor.test.ts` e `VagasRestantes.test.ts`, que são dos Passos 22 e 21 e podem estar em edição em paralelo (R2-N2).
   - 22 e 13: o 22 remove o import de `setItemNotes` que o 13 apaga; fazer em sequência (13 → 22).
   - 5 toca `*_test.go` do pacote; não paralelizar com 6–10, que editam `reserva_service_test.go`, `split_service_test.go`, `reserva_handler_test.go` e `*_integration_test.go`.
   - 28 (`caixa/+page.svelte`, 1866 linhas) é um passo só, nunca dividido entre agentes.

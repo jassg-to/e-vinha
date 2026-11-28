@@ -5,8 +5,8 @@
   "scope": "Large",
   "branch": "develop",
   "current_step": 0,
-  "total_steps": 36,
+  "total_steps": 37,
   "completed_steps": [],
   "errors": [],
-  "notes": "Fase 1 aprovada (Liz, 2026-11-28; decisões finais via ask-all-questions: anotação na Folha sob o nome; Caixa em 1 linha com reticências + tooltip; busca confirmada e zera ao sair; negativo real '−3 / 90'). Fase 2 escrita em 2026-11-28: backend só estende almoco (campo anotacao, normalizarAnotacao, sufixo de audit), sem rules/indexes/env. Working tree já contém a mudança da Folha de takeout (totais inline + altura das linhas em branco), a preservar (D12). Próximo: sdd-critico (opus, mín. 2 rodadas). Plano aprovado pela Liz em 2026-11-28, depois de ask-all-questions sobre o plano: PATCH simples (Risco 1), campo logo após a pessoa (D7), audit sem o texto (D4), lista sem tempo real (Risco 4), maxlength nativo (Risco 3). Critic round 1 (2026-11-28): 2B/5W/7N aplicados, 0 decisões abertas, veredito Blockers corrigidos, verificar na próxima rodada."
+  "notes": "Fase 1 aprovada (Liz, 2026-11-28; decisões finais via ask-all-questions: anotação na Folha sob o nome; Caixa em 1 linha com reticências + tooltip; busca confirmada e zera ao sair; negativo real '−3 / 90'). Fase 2 escrita em 2026-11-28: backend só estende almoco (campo anotacao, normalizarAnotacao, sufixo de audit), sem rules/indexes/env. Working tree já contém a mudança da Folha de takeout (totais inline + altura das linhas em branco), a preservar (D12). Próximo: sdd-critico (opus, mín. 2 rodadas). Plano aprovado pela Liz em 2026-11-28, depois de ask-all-questions sobre o plano: PATCH simples (Risco 1), campo logo após a pessoa (D7), audit sem o texto (D4), lista sem tempo real (Risco 4), maxlength nativo (Risco 3). Critic round 1 (2026-11-28): 2B/5W/7N aplicados, 0 decisões abertas, veredito Blockers corrigidos, verificar na próxima rodada. Critic round 2 (2026-11-28): 1B/2W/3N aplicados (1N pulada), 0 decisões abertas, veredito Blockers corrigidos, verificar na próxima rodada."
 }
