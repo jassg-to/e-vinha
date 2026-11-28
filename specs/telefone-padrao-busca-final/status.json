@@ -1,0 +1,11 @@
+{
+  "feature": "telefone-padrao-busca-final",
+  "status": "ready",
+  "current_step": 0,
+  "total_steps": 63,
+  "completed_steps": [],
+  "errors": [],
+  "notes": [
+    "Critic round 1 (2026-11-28): 3B/10W/8N aplicados (1N pulada, fora do escopo de escrita), 1 decisão aberta (R1-D1, rótulo da omnibar na Auditoria), veredito Blockers corrigidos, verificar na próxima rodada."
+  ]
+}
