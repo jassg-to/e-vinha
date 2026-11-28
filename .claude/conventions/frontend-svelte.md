@@ -199,6 +199,7 @@ Adicionada na feature `ux-ui-mobile-first` (2026-06-17). Componentes em `src/lib
 
 - Mínimo geral: **44px** (`min-height: 44px; min-width: 44px`). Usar `TouchTarget.svelte` quando o filho não controla seu próprio tamanho.
 - Controles de incremento/decremento (Cozinha): **48px**.
+- **`Button` do m3-svelte no tamanho padrão (`s`) tem 40px** (`2.5rem`), abaixo do mínimo. Onde o 44px vale (ações de topo/rodapé no celular), passar `style="height: 44px;"`: o `Button` repassa `style` ao `<button>` e ele vence a classe. **Não** passar `class` — substitui a classe inteira do componente (ver `MergePessoasPanel`). Referência: página de edição de reserva (`reservas-ordenacao-salvar`).
 
 ### Material Symbols — self-hosted (AD-075)
 

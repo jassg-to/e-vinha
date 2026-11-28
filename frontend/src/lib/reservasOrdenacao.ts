@@ -1,6 +1,6 @@
 /**
  * reservasOrdenacao.ts — ordenação da lista de reservas do Almoço
- * (specs/reservas-ordenacao-salvar, D1; BR-ALM-RSV-029).
+ * (specs/archive/2026-11-26-reservas-ordenacao-salvar, D1; BR-ALM-RSV-029).
  *
  * Módulo puro (exceto leitura/escrita da preferência em localStorage) para
  * entrar na coverage de src/lib/**.
