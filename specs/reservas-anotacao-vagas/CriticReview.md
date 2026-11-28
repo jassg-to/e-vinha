@@ -2,6 +2,45 @@
 
 > Fase 3 — Stress-test do plano, em rodadas. Rodada mais recente primeiro.
 
+## Round 3 — 2026-11-28
+
+**Resumo:** A correção da R2-B1 confere. D7 e o Passo 20 mandam `const uid = $props.id();` em declaração própria e `id ?? uid`, e proíbem explicitamente o default na desestruturação. Re-verifiquei contra o código o que as rodadas anteriores não cobriram. Todas as escritas em `reservas` passam por `reservaData`, inclusive `RevokePayment`, `EditPayment` e `SetCheckinEm`, que o Passo 9 não lista, mas que usam o mesmo `snapToReserva` → `tx.Set(reservaData(r))`. Nenhum outro pacote grava reserva (`pessoasmerge` só faz `Update` de `pessoaId`; o `importacao` só chama `CreateReserva`). O `UpdateReserva` monta `&Reserva{...}` campo a campo (L1467), como o Passo 3 já diz. A linha do Caixa é `Linha = Reserva`, e `identidadeReservas` faz spread (`...r`), então a `anotacao` chega à `td-nome` sem código extra. O `resetInteracao` da troca de evento no Caixa chama `fecharExpansao` e `resetWalkIn`, os dois cobertos no Passo 28. Os e2e que digitam no form usam `input[type="text"]`, e o `textarea` novo não os desloca. Nenhum e2e usa "Obs.". O `columnheader` "Tradicional" do `folha-takeout.test.ts` continua casando por substring com `Tradicional ×N`. A `BR-ALM-RSV-031` e a `BR-ALM-CXA-027` estão livres. O `status.json` (37 passos) confere. Achados novos: dois botões "Limpar busca" coexistem no estado vazio da busca, o que derruba o cenário 5 do smoke por strict mode (W1); o botão do `EmptyState` ficaria com 40px (W2); e duas notas baratas de teste. Lentes sem achado: Correção, Integridade de dados, Segurança, Tooling/env, Deploy/CI, Escopo, Paralelização, Contradição com decisões.
+
+### Herdado da Round 2
+| Item | Resposta do user | Onde corrigido |
+|------|------------------|----------------|
+| — | Nenhuma decisão pendente | — |
+
+### Blockers (aplicados)
+Nenhum. A R2-B1 foi confirmada (Architect D7, tasks Passo 20).
+
+### Warnings
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R3-W1 | Testes (e2e) | Com busca sem resultado, a barra continua visível (D11) com o "x" `aria-label="Limpar busca"`, e o `EmptyState` traz o `Button` "Limpar busca". São dois botões com o mesmo nome acessível. No cenário 5, um `getByRole("button", { name: "Limpar busca" })` global falharia em strict mode. | Architect D11 (coexistência aceita + locator escopado ao `role="status"` do `EmptyState`), Architect §Smoke cenário 5 (locator escopado + caso extra limpando pelo "x"), tasks Passo 24 |
+| R3-W2 | Encaixe arquitetural (Alvo tocável) | O `Button` "Limpar busca" do estado vazio é um controle novo, e o `Button` padrão do m3-svelte tem 40px (frontend-svelte.md §Alvo tocável). O Analyst exige ≥44px em todo controle novo. | Architect D11 e tasks Passo 24 (`style="height: 44px;"`) |
+
+### Notes
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R3-N1 | Testes | O Passo 9(b) só prova que o sufixo `"; anotação alterada"` aparece. Um bug que acrescentasse o sufixo sempre (por exemplo, comparando com o valor não normalizado) passaria. | tasks Passo 9(b): caso negativo (PATCH só de itens, mesma anotação com espaços nas pontas → sem sufixo) |
+| R3-N2 | Testes | Testar `bind:value` de um `$bindable` e dois campos juntos com `@testing-library/svelte` pede um harness `.svelte`. Há precedente no repo (`FundoCaixaPanelHarness.svelte`). | tasks Passo 20 |
+| R3-N3 | Testes (e2e) | Criar um walk-in com anotação no Caixa não tem cenário e2e. | Pulado: o payload é garantido pelo tipo (`CreateReservaPayload.anotacao` obrigatório, R1-W3), e a exibição na linha e o "sujo" do walk-in já são exercitados pelos cenários 7 (linha, expansão) e pelos testes de `reservaDraftDirty`. O custo de mais um fluxo de Caixa no smoke não compensa |
+
+### Decisões (para o user)
+Nenhuma.
+
+### Sobrescreve rodadas anteriores
+- nenhuma
+
+### Riscos residuais (não verificáveis offline)
+- Risco 5 do Architect (ellipsis numa `<td>`): continua dependendo da conferência visual.
+- Pessoas criadas pelo picker no cenário 2 do smoke não são limpas pelo prefixo (já registrado na Round 2; confirmar no "verde 2× seguidas").
+- Ordem de deploy: se o SPA novo subir antes do backend, a `anotacao` enviada na janela é ignorada pelo backend antigo (sem `DisallowUnknownFields`). Como não há anotação antes do deploy, o efeito é nulo na prática, igual ao Risco 1.
+
+### Veredito
+Aprovado
+
 ## Round 2 — 2026-11-28
 
 **Resumo:** As correções da rodada 1 se sustentam contra o código. B1: o grep de `"Criar reserva"` em `e2e/` bate com a lista do §Smoke. `catalogo-pessoas-consistencia`, `vinculo-obrigatorio-almoco` e `vinculo-editavel` já adicionam um item antes de submeter e não assertam quantidade. B2: Maria fica com 2 unidades, e o lado esquerdo continua efetivo. W1: a ordem de validação de `CreateReserva`/`UpdateReserva` confere. W2: na Edição, o `VinculoPessoaControl` fica depois do `ReservaItemsEditor`. W5: o G2-1 lê `.vagas .chip` → `.valor`. O risco residual de `checkEditWindow` da rodada 1 está resolvido: a janela só recusa eventos com mais de 90 dias **no passado**, então o evento em +7 dias passa (`produto_service.go:293`). Achados novos: um blocker de compilação no `AnotacaoField` (B1). O critério de done dos testes de handler deixaria passar uma suíte que só deu skip (W1). Faltavam menções a "nota" por item na jornada do Reservador (W2). Lentes sem achado: Integridade de dados (todas as mutações passam por `snapToReserva` → `reservaData`; `pessoasmerge` só faz `Update` de `pessoaId`; nenhum outro pacote escreve em `reservas`), Segurança, Tooling/env, Deploy/CI, Escopo, Contradição com decisões (AD-036 descreve o `VagasRestantes` atual, mas a mudança tem aprovação da Liz; só falta registrar, N3).
