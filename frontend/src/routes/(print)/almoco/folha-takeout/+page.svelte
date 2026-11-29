@@ -14,6 +14,7 @@
   import { onMount } from "svelte";
   import { replaceState } from "$app/navigation";
   import { api } from "$lib/api";
+  import { formatarContato } from "$lib/contato";
   import { tituloAba } from "$lib/ambiente";
   import type { Evento, Reserva } from "$lib/types";
   import { todayTorontoISO, formatDateBR } from "$lib/format";
@@ -169,7 +170,7 @@
                 >{linha.anotacao}</span
               >{/if}</td
           >
-          <td class="col-telefone">{linha.contact}</td>
+          <td class="col-telefone">{formatarContato(linha.contact)}</td>
           <td>{linha.tradicional}</td>
           <td>{linha.simples}</td>
           <td>{linha.vegana}</td>

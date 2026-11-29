@@ -1,4 +1,5 @@
 import { test, expect } from "./fixtures/index.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
 import { clearNonFixturePessoas } from "./global-setup.ts";
 
@@ -71,14 +72,9 @@ test.describe("#8b — emergencial trava, atendente edita, voluntário previsto 
         .getByRole("button", { name: "Emergencial", exact: true })
         .click();
 
-      // 1º input de texto é o campo "Nome" do PessoaPicker (mesmo padrão do
-      // smoke reconciliado da #8a) — pessoaId é obrigatório desde a P7.
-      await page
-        .locator('input[type="text"]')
-        .first()
-        .fill("Emergencial Teste AF");
-      await page.getByRole("button", { name: /^Criar/ }).click();
-      await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+      // Omnibar do PessoaPicker: digita o nome, "Criar pessoa" e confirma em
+      // "Criar" — pessoaId é obrigatório desde a P7.
+      await criarPessoaNoPicker(page, { nome: "Emergencial Teste AF" });
 
       // Voluntário efetivo = atendente semeada (Teste Atendente).
       await page.locator("select").selectOption({ label: "Teste Atendente" });
@@ -182,14 +178,7 @@ test.describe("#8b — emergencial trava, atendente edita, voluntário previsto 
         .getByRole("button", { name: "Novo agendamento", exact: true })
         .click();
 
-      await page
-        .locator('input[type="text"]')
-        .first()
-        .fill("Regular Planejado AF");
-      await page
-        .getByRole("button", { name: 'Criar "Regular Planejado AF"' })
-        .click();
-      await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+      await criarPessoaNoPicker(page, { nome: "Regular Planejado AF" });
 
       // Próxima quarta-feira (hoje, se hoje já for quarta) — BR-AF-AGD-001.
       const d = new Date();

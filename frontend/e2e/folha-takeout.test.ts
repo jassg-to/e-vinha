@@ -235,7 +235,8 @@ test.describe("folha-takeout — fluxo almoco", () => {
     // da reserva, já que name/contact não são persistidos ali (P11).
     const linha = page.getByRole("row", { name: new RegExp(SEED_PESSOA_NOME) });
     await expect(linha).toBeVisible({ timeout: 10000 });
-    await expect(linha).toContainText(SEED_PESSOA_TELEFONE);
+    // A folha mostra o contato formatado (telefone-padrao-busca-final).
+    await expect(linha).toContainText("+1 (514) 555-0199");
     // 2 potes de tradicional (categoria "pote", quantidade 2) → célula "2 só pote".
     await expect(linha).toContainText("2 só pote");
   });

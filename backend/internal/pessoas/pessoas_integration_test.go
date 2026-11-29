@@ -130,7 +130,7 @@ func TestIntegration_Contact_RoundTrip(t *testing.T) {
 	}
 }
 
-func TestIntegration_SearchByNome_PrefixMatchesAccent(t *testing.T) {
+func TestIntegration_BuscaPorNome_PrefixMatchesAccent(t *testing.T) {
 	client := newTestClient(t)
 	defer client.Close()
 	clearCollection(t, client, Collection)
@@ -152,18 +152,18 @@ func TestIntegration_SearchByNome_PrefixMatchesAccent(t *testing.T) {
 	}
 
 	// Digitar "jose" (sem acento) deve casar "José Antônio" via nameFold prefixo.
-	res, err := svc.SearchByNome(ctx, atendimentoRoles(), "jose")
+	res, err := svc.SearchOmnibar(ctx, atendimentoRoles(), "jose")
 	if err != nil {
-		t.Fatalf("SearchByNome jose: %v", err)
+		t.Fatalf("SearchOmnibar(nome) jose: %v", err)
 	}
 	if len(res) != 1 || res[0].Name != "José Antônio" {
 		t.Fatalf("esperava [José Antônio], veio %d itens (%v)", len(res), namesOf(res))
 	}
 
 	// Prefixo "jo" casa José e Joana (ordenados por Name pt-BR).
-	res2, err := svc.SearchByNome(ctx, atendimentoRoles(), "Jo")
+	res2, err := svc.SearchOmnibar(ctx, atendimentoRoles(), "Jo")
 	if err != nil {
-		t.Fatalf("SearchByNome Jo: %v", err)
+		t.Fatalf("SearchOmnibar(nome) Jo: %v", err)
 	}
 	if len(res2) != 2 {
 		t.Fatalf("esperava 2 (José, Joana), veio %d (%v)", len(res2), namesOf(res2))
@@ -173,7 +173,7 @@ func TestIntegration_SearchByNome_PrefixMatchesAccent(t *testing.T) {
 	}
 }
 
-func TestIntegration_SearchByContato_EqualityOnPhoneKey(t *testing.T) {
+func TestIntegration_BuscaPorContato_EqualityOnPhoneKey(t *testing.T) {
 	client := newTestClient(t)
 	defer client.Close()
 	clearCollection(t, client, Collection)
@@ -191,20 +191,20 @@ func TestIntegration_SearchByContato_EqualityOnPhoneKey(t *testing.T) {
 	}
 
 	// Busca com formatação diferente mas mesmo número canônico.
-	res, err := svc.SearchByContato(ctx, atendimentoRoles(), "+1 416 555 1234")
+	res, err := svc.SearchOmnibar(ctx, atendimentoRoles(), "+1 416 555 1234")
 	if err != nil {
-		t.Fatalf("SearchByContato: %v", err)
+		t.Fatalf("SearchOmnibar(contato): %v", err)
 	}
 	if len(res) != 1 || res[0].Name != "Com Telefone" {
 		t.Fatalf("esperava [Com Telefone], veio %d (%v)", len(res), namesOf(res))
 	}
 }
 
-// TestIntegration_SearchByContato_Username_FindsRealRecord é o ramo NOVO da
+// TestIntegration_BuscaPorContato_Username_FindsRealRecord é o ramo NOVO da
 // busca (Q3 do Analyst.md, ampliação decidida no gate): uma Pessoa cujo
 // contato é username de WhatsApp precisa ser achável pela busca de contato,
 // hoje inencontrável antes desta feature (achado 3 do Analyst.md).
-func TestIntegration_SearchByContato_Username_FindsRealRecord(t *testing.T) {
+func TestIntegration_BuscaPorContato_Username_FindsRealRecord(t *testing.T) {
 	client := newTestClient(t)
 	defer client.Close()
 	clearCollection(t, client, Collection)
@@ -221,21 +221,21 @@ func TestIntegration_SearchByContato_Username_FindsRealRecord(t *testing.T) {
 		t.Fatalf("create outra: %v", err)
 	}
 
-	res, err := svc.SearchByContato(ctx, atendimentoRoles(), "@maria.silva")
+	res, err := svc.SearchOmnibar(ctx, atendimentoRoles(), "@maria.silva")
 	if err != nil {
-		t.Fatalf("SearchByContato: %v", err)
+		t.Fatalf("SearchOmnibar(contato): %v", err)
 	}
 	if len(res) != 1 || res[0].Name != "Maria Silva" {
 		t.Fatalf("esperava [Maria Silva], veio %d (%v)", len(res), namesOf(res))
 	}
 }
 
-// TestIntegration_SearchByContato_Username_NormalizacaoCaixaEArroba cobre a
+// TestIntegration_BuscaPorContato_Username_NormalizacaoCaixaEArroba cobre a
 // normalização exigida pelo Analyst.md: "@maria.silva", "maria.silva",
 // "@Maria.Silva" e "Maria.Silva" digitados na BUSCA precisam achar a MESMA
 // Pessoa, gravada com contato "@maria.silva" — com ou sem "@", sem depender
 // de diferença de maiúsculas.
-func TestIntegration_SearchByContato_Username_NormalizacaoCaixaEArroba(t *testing.T) {
+func TestIntegration_BuscaPorContato_Username_NormalizacaoCaixaEArroba(t *testing.T) {
 	client := newTestClient(t)
 	defer client.Close()
 	clearCollection(t, client, Collection)
@@ -250,12 +250,12 @@ func TestIntegration_SearchByContato_Username_NormalizacaoCaixaEArroba(t *testin
 
 	for _, entrada := range []string{"@maria.silva", "maria.silva", "@Maria.Silva", "Maria.Silva"} {
 		t.Run(entrada, func(t *testing.T) {
-			res, err := svc.SearchByContato(ctx, atendimentoRoles(), entrada)
+			res, err := svc.SearchOmnibar(ctx, atendimentoRoles(), entrada)
 			if err != nil {
-				t.Fatalf("SearchByContato(%q): %v", entrada, err)
+				t.Fatalf("SearchOmnibar(contato)(%q): %v", entrada, err)
 			}
 			if len(res) != 1 || res[0].Name != "Maria Silva" {
-				t.Fatalf("SearchByContato(%q) esperava [Maria Silva], veio %d (%v)", entrada, len(res), namesOf(res))
+				t.Fatalf("SearchOmnibar(contato)(%q) esperava [Maria Silva], veio %d (%v)", entrada, len(res), namesOf(res))
 			}
 		})
 	}
@@ -278,19 +278,24 @@ func TestIntegration_CreatePessoa_SemMais_FoundByPhone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreatePessoa: %v", err)
 	}
-	if p.Contact != "4165551234" {
-		t.Errorf("Contact = %q, esperava '4165551234' (cru — a inferência só vale para a chave)", p.Contact)
+	// telefone-padrao-busca-final: a inferência de país agora vale também para
+	// o valor gravado (supersede o "cru" do quick fix de 2026-09-23).
+	if p.Contact != "+14165551234" {
+		t.Errorf("Contact = %q, esperava '+14165551234' (normalizado E.164)", p.Contact)
+	}
+	if p.PhoneKeyRev != "43215556141" {
+		t.Errorf("PhoneKeyRev = %q, esperava '43215556141'", p.PhoneKeyRev)
 	}
 	if p.PhoneKey != "+14165551234" {
 		t.Errorf("PhoneKey = %q, esperava '+14165551234'", p.PhoneKey)
 	}
 	for _, entrada := range []string{"+14165551234", "4165551234", "(416) 555-1234"} {
-		res, err := svc.SearchByContato(ctx, atendimentoRoles(), entrada)
+		res, err := svc.SearchOmnibar(ctx, atendimentoRoles(), entrada)
 		if err != nil {
-			t.Fatalf("SearchByContato(%q): %v", entrada, err)
+			t.Fatalf("SearchOmnibar(contato)(%q): %v", entrada, err)
 		}
 		if len(res) != 1 || res[0].Name != "Sem Mais" {
-			t.Fatalf("SearchByContato(%q) esperava [Sem Mais], veio %d (%v)", entrada, len(res), namesOf(res))
+			t.Fatalf("SearchOmnibar(contato)(%q) esperava [Sem Mais], veio %d (%v)", entrada, len(res), namesOf(res))
 		}
 	}
 }
@@ -319,9 +324,9 @@ func TestIntegration_CreatePessoa_NonCanonizablePhone_NotFoundByPhone(t *testing
 	}
 
 	// Busca por telefone não-canonizável → [] (curto-circuito), não encontra nada.
-	res, err := svc.SearchByContato(ctx, atendimentoRoles(), "555-1234")
+	res, err := svc.SearchOmnibar(ctx, atendimentoRoles(), "555-1234")
 	if err != nil {
-		t.Fatalf("SearchByContato: %v", err)
+		t.Fatalf("SearchOmnibar(contato): %v", err)
 	}
 	if len(res) != 0 {
 		t.Fatalf("esperava [], veio %d (%v)", len(res), namesOf(res))
@@ -333,22 +338,22 @@ func TestIntegration_CreatePessoa_NonCanonizablePhone_NotFoundByPhone(t *testing
 		CreatePessoaPayload{Name: "Sem Telefone"}); err != nil {
 		t.Fatalf("create sem telefone: %v", err)
 	}
-	res2, err := svc.SearchByContato(ctx, atendimentoRoles(), "")
+	res2, err := svc.buscarContato(ctx, "")
 	if err != nil {
-		t.Fatalf("SearchByContato vazio: %v", err)
+		t.Fatalf("buscarContato vazio: %v", err)
 	}
 	if len(res2) != 0 {
 		t.Fatalf("busca por telefone vazio deve retornar [], veio %d", len(res2))
 	}
 }
 
-// TestIntegration_SearchByNome_ExcludesTombstoned e
-// TestIntegration_SearchByContato_ExcludesTombstoned cobrem o filtro de
+// TestIntegration_BuscaPorNome_ExcludesTombstoned e
+// TestIntegration_BuscaPorContato_ExcludesTombstoned cobrem o filtro de
 // tombstoned (Step 24). Divergência técnica do Architect.md: o filtro precisa
 // de docs reais com mergedInto preenchido — vive aqui, no arquivo de
 // integration (emulator), não em service_test.go (cliente nil, testing.md
 // §1) — mesma separação unit/integration já usada no resto do repo.
-func TestIntegration_SearchByNome_ExcludesTombstoned(t *testing.T) {
+func TestIntegration_BuscaPorNome_ExcludesTombstoned(t *testing.T) {
 	client := newTestClient(t)
 	defer client.Close()
 	clearCollection(t, client, Collection)
@@ -370,16 +375,16 @@ func TestIntegration_SearchByNome_ExcludesTombstoned(t *testing.T) {
 		t.Fatalf("tombstoning: %v", err)
 	}
 
-	res, err := svc.SearchByNome(ctx, atendimentoRoles(), "Zelda")
+	res, err := svc.SearchOmnibar(ctx, atendimentoRoles(), "Zelda")
 	if err != nil {
-		t.Fatalf("SearchByNome: %v", err)
+		t.Fatalf("SearchOmnibar(nome): %v", err)
 	}
 	if len(res) != 1 || res[0].ID != viva.ID {
 		t.Fatalf("esperava só [Zelda Viva], veio %d itens (%v)", len(res), namesOf(res))
 	}
 }
 
-func TestIntegration_SearchByContato_ExcludesTombstoned(t *testing.T) {
+func TestIntegration_BuscaPorContato_ExcludesTombstoned(t *testing.T) {
 	client := newTestClient(t)
 	defer client.Close()
 	clearCollection(t, client, Collection)
@@ -398,9 +403,9 @@ func TestIntegration_SearchByContato_ExcludesTombstoned(t *testing.T) {
 		t.Fatalf("tombstoning: %v", err)
 	}
 
-	res, err := svc.SearchByContato(ctx, atendimentoRoles(), "+14165557777")
+	res, err := svc.SearchOmnibar(ctx, atendimentoRoles(), "+14165557777")
 	if err != nil {
-		t.Fatalf("SearchByContato: %v", err)
+		t.Fatalf("SearchOmnibar(contato): %v", err)
 	}
 	if len(res) != 0 {
 		t.Fatalf("esperava [] (mesclada excluída), veio %d (%v)", len(res), namesOf(res))
@@ -764,9 +769,9 @@ func TestIntegration_UpdatePessoa_Recanonizacao(t *testing.T) {
 		t.Fatalf("CreatePessoa: %v", err)
 	}
 	// A busca pelo nome errado a acha — é o estado de partida.
-	antes, err := svc.SearchByNome(ctx, membrosRoles(), "Maira")
+	antes, err := svc.SearchOmnibar(ctx, membrosRoles(), "Maira")
 	if err != nil {
-		t.Fatalf("SearchByNome antes: %v", err)
+		t.Fatalf("SearchOmnibar(nome) antes: %v", err)
 	}
 	if len(antes) != 1 {
 		t.Fatalf("antes da edição, busca por 'Maira' devia achar 1, veio %d", len(antes))
@@ -778,18 +783,18 @@ func TestIntegration_UpdatePessoa_Recanonizacao(t *testing.T) {
 	}
 
 	// Acha pelo nome NOVO (inclusive sem acento — o fold é o mesmo da criação).
-	depois, err := svc.SearchByNome(ctx, membrosRoles(), "maria goncalves")
+	depois, err := svc.SearchOmnibar(ctx, membrosRoles(), "maria goncalves")
 	if err != nil {
-		t.Fatalf("SearchByNome depois: %v", err)
+		t.Fatalf("SearchOmnibar(nome) depois: %v", err)
 	}
 	if len(depois) != 1 || depois[0].ID != p.ID {
 		t.Fatalf("busca pelo nome novo devia achar a Pessoa editada, veio %d (%v)", len(depois), namesOf(depois))
 	}
 
 	// E NÃO acha mais pelo nome antigo — senão a chave velha ficou para trás.
-	orfa, err := svc.SearchByNome(ctx, membrosRoles(), "Maira")
+	orfa, err := svc.SearchOmnibar(ctx, membrosRoles(), "Maira")
 	if err != nil {
-		t.Fatalf("SearchByNome nome antigo: %v", err)
+		t.Fatalf("SearchOmnibar(nome) nome antigo: %v", err)
 	}
 	if len(orfa) != 0 {
 		t.Fatalf("busca pelo nome ANTIGO ainda acha %d — nameFold não foi recanonizado", len(orfa))

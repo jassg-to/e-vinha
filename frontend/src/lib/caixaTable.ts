@@ -16,6 +16,7 @@
  */
 
 import type { Reserva } from "$lib/types";
+import { casaNomeOuContato } from "$lib/buscaContato";
 
 /**
  * Linha agrega RawReserva (doc cru sem aPagar persistido) com aPagar derivado.
@@ -81,14 +82,22 @@ function normalize(s: string): string {
 }
 
 /**
- * filterBySearch filtra linhas por termo de busca (substring) sobre name e contact.
+ * filterBySearch filtra linhas por termo de busca sobre name e contact.
  * Case e acento-insensível. Termo vazio → todas as linhas.
+ *
+ * telefone-padrao-busca-final: termo só de dígitos (separadores ignorados)
+ * casa pelos DÍGITOS do contato, qualquer que seja a formatação gravada
+ * ("555-1234" acha "+14165551234"). MANTÉM o casamento por substring do TEXTO
+ * do contato que já existia (ex.: "@maria" acha o username — R1-N3), que
+ * os dígitos sozinhos não cobrem.
  */
 export function filterBySearch(rows: Linha[], termo: string): Linha[] {
   const t = normalize(termo.trim());
   if (!t) return rows;
   return rows.filter(
-    (r) => normalize(r.name).includes(t) || normalize(r.contact).includes(t),
+    (r) =>
+      casaNomeOuContato(r.name, termo, r.contact) ||
+      normalize(r.contact).includes(t),
   );
 }
 

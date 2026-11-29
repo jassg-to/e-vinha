@@ -315,7 +315,7 @@ func MembroData(m *Membro) map[string]interface{} {
 // estrutural: nenhum caminho de resposta pode esquecê-lo.
 //
 // `contact` é incondicional desde a P8 (2026-08-07). O contato é lido da
-// Pessoa, e `GET /pessoas?nome=|contato=` já o entrega a qualquer chamador
+// Pessoa, e `GET /pessoas?q=` já o entrega a qualquer chamador
 // autenticado — o gate antigo era teatro que só produzia inconsistência
 // entre os dois catálogos. A postura de cada um é deliberadamente
 // diferente: Pessoas é operacional (nome e contato são dado de trabalho,
@@ -389,10 +389,7 @@ func (s *Service) CreateMembro(ctx context.Context, pr pessoas.Principal, p Crea
 	if p.Endereco != nil {
 		endereco = strings.TrimSpace(*p.Endereco)
 	}
-	telefone := ""
-	if p.Telefone != nil {
-		telefone = strings.TrimSpace(*p.Telefone)
-	}
+	telefone := telefoneParaGravar(p.Telefone)
 	autorizaImagem := false
 	if p.AutorizaImagem != nil {
 		autorizaImagem = *p.AutorizaImagem
@@ -678,11 +675,7 @@ func (s *Service) UpdateMembro(ctx context.Context, pr pessoas.Principal, id str
 		}
 	}
 	if telefonePresent {
-		if telefoneValue == nil {
-			m.Telefone = ""
-		} else {
-			m.Telefone = strings.TrimSpace(*telefoneValue)
-		}
+		m.Telefone = telefoneParaGravar(telefoneValue)
 	}
 	if p.AutorizaImagem != nil {
 		m.AutorizaImagem = *p.AutorizaImagem
@@ -735,4 +728,15 @@ func (s *Service) DeleteMembro(ctx context.Context, pr pessoas.Principal, id str
 		audit.Data(pr.PessoaID, pr.Nome, "membro", id, "membro excluído: "+info.Name))
 	_, err = batch.Commit(ctx)
 	return err
+}
+
+// telefoneParaGravar é o valor de `membros.telefone` a persistir: mesma regra
+// de normalização de pessoas.contact (E.164 quando é telefone canonizável,
+// senão só trim; nil/vazio -> ""). Função pura, testável sem emulador
+// (telefone-padrao-busca-final D2).
+func telefoneParaGravar(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return pessoas.NormalizarContato(*v)
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button } from "m3-svelte";
   import type { Agendamento, AgendamentoStatus } from "$lib/types";
-  import { contactLink } from "$lib/contato";
+  import { contactLink, formatarContato } from "$lib/contato";
   import { formatDateBR } from "$lib/format";
   import StatusBadge from "../StatusBadge.svelte";
 
@@ -202,7 +202,7 @@
           >
         {/if}
       {:else}
-        <span class="contato-text">{agendamento.contact}</span>
+        <span class="contato-text">{formatarContato(agendamento.contact)}</span>
       {/if}
     </div>
   {/if}

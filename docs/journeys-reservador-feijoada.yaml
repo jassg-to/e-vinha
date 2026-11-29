@@ -62,7 +62,7 @@ jornadas:
       - passo: 3
         acao_do_usuario: Digita o nome do convidado e número de contato (opcional); pode selecionar sugestão do catálogo ou criar pessoa nova
         expectativa: Dropdown de autocomplete aparece com pessoas do catálogo que casam o prefixo do nome; contato não obrigatório
-        feature_necessaria: PessoaPicker (autocomplete do catálogo de pessoas via GET /pessoas?nome=|contato=) embutido no formulário de reserva — catalogo-pessoas-almoco
+        feature_necessaria: PessoaPicker (autocomplete do catálogo de pessoas via GET /pessoas?q=) embutido no formulário de reserva — catalogo-pessoas-almoco
       - passo: 4
         acao_do_usuario: Seleciona tipo de prato (ex.: tradicional), modo presencial e quantidade de adultos = 1
         expectativa: Item adicionado ao carrinho; preço calculado como evento.preco_presencial × 1

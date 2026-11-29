@@ -21,7 +21,9 @@ export const CA_EXCEPTIONS = new Set([
 
 // guessE164 é UI-only (AGD-020): palpite editável, nunca validado pelo backend.
 // Vazio → "". Com + → respeita e só remove separadores.
-// 11 dígitos → +55 (celular BR, não-ambíguo).
+// 11 dígitos → +55 (celular BR), SALVO começando com 1 e 3º dígito ≠ 9 → +1
+// (US/CA com o 1 do país) — telefone-padrao-busca-final (2026-11-28), espelho
+// de CanonPhone em backend/internal/pessoas/service.go.
 // 10 dígitos: area ∈ CA_EXCEPTIONS → +1; d3 ∈ {8,9} → +55; senão → +1 (CA/US).
 // Outro tamanho → devolve como veio (usuário corrige no campo).
 export function guessE164(raw: string): string {
@@ -36,6 +38,7 @@ export function guessE164(raw: string): string {
   const digits = trimmed.replace(/\D/g, "");
 
   if (digits.length === 11) {
+    if (digits[0] === "1" && digits[2] !== "9") return "+" + digits;
     return "+55" + digits;
   }
 
@@ -48,6 +51,56 @@ export function guessE164(raw: string): string {
   }
 
   return trimmed;
+}
+
+// E164_RE espelha e164Re do backend (^\+[1-9]\d{7,14}$).
+const E164_RE = /^\+[1-9]\d{7,14}$/;
+
+// canonPhone espelha CanonPhone (backend/internal/pessoas/service.go): o E.164
+// canônico do texto, ou null quando não canoniza (vazio, parcial, formato
+// estranho). Reusa guessE164, que já carrega a inferência de país, e valida a
+// regex E.164. A tabela de vetores de contato.test.ts é a mesma de
+// service_test.go (R6).
+export function canonPhone(raw: string): string | null {
+  const g = guessE164(raw);
+  return g.startsWith("+") && E164_RE.test(g) ? g : null;
+}
+
+// normalizarContato espelha NormalizarContato (Go): telefone que canoniza →
+// E.164; qualquer outro caso → o texto aparado como veio. Nunca recusa. Serve
+// para comparar "sujo" em formulários (R1-W5) — o backend normaliza de novo.
+export function normalizarContato(raw: string): string {
+  const trimmed = raw.trim();
+  if (classificarContato(trimmed) === "telefone") {
+    const key = canonPhone(trimmed);
+    if (key) return key;
+  }
+  return trimmed;
+}
+
+// formatarTelefone formata UM E.164 para exibição (só tela; o dado é E.164):
+//   +1 (AAA) PPP-NNNN · +55 (DD) 9NNNN-NNNN (11 dígitos nacionais) ·
+//   +55 (DD) NNNN-NNNN (10). Qualquer outro E.164 → como veio.
+export function formatarTelefone(e164: string): string {
+  let m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164);
+  if (m) return `+1 (${m[1]}) ${m[2]}-${m[3]}`;
+  m = /^\+55(\d{2})(\d{5})(\d{4})$/.exec(e164);
+  if (m) return `+55 (${m[1]}) ${m[2]}-${m[3]}`;
+  m = /^\+55(\d{2})(\d{4})(\d{4})$/.exec(e164);
+  if (m) return `+55 (${m[1]}) ${m[2]}-${m[3]}`;
+  return e164;
+}
+
+// formatarContato é o que as telas mostram do contato: telefone que canoniza →
+// formatado (canoniza ANTES de formatar, então dado ainda não migrado também
+// aparece formatado); username, Instagram, texto livre e telefone não
+// canonizável → como estão.
+export function formatarContato(raw: string): string {
+  if (classificarContato(raw) === "telefone") {
+    const key = canonPhone(raw);
+    if (key) return formatarTelefone(key);
+  }
+  return raw;
 }
 
 // waMeUrl monta o link WhatsApp por NÚMERO (https://wa.me/<dígitos>) a partir
@@ -150,10 +203,9 @@ export type ContactLinkKind = "whatsapp" | "instagram";
 export interface ContactLink {
   href: string;
   kind: ContactLinkKind;
-  // display: o valor a exibir — para telefone é o E.164 inferido (com código de
-  // país via guessE164); para username, o handle como digitado (sem "@"); para
-  // Instagram, o "@handle". A heurística de país é UI-only (BR-AF-AGD-020): o
-  // backend guarda a string crua.
+  // display: o valor a exibir — para telefone é o E.164 inferido (via
+  // guessE164) FORMATADO (formatarTelefone: "+1 (416) 555-1234"); para
+  // username, o handle como digitado (sem "@"); para Instagram, o "@handle".
   display: string;
   // warn: "+" explícito com código de país que não é +1 nem +55 (BR-AF-AGD-020).
   warn?: boolean;
@@ -200,10 +252,11 @@ export function contactLink(raw: string): ContactLink | null {
       const e164 = guessE164(trimmed);
       const wa = waMeUrl(e164);
       if (!wa) return null;
+      const display = formatarTelefone(e164);
       if (e164.startsWith("+1") || e164.startsWith("+55")) {
-        return { href: wa, kind: "whatsapp", display: e164 };
+        return { href: wa, kind: "whatsapp", display };
       }
-      return { href: wa, kind: "whatsapp", display: e164, warn: true };
+      return { href: wa, kind: "whatsapp", display, warn: true };
     }
     case "livre":
     default:

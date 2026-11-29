@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { clearNonFixturePessoas } from "./global-setup.ts";
 
 /**
@@ -77,11 +78,7 @@ test.describe("catálogo de pessoas — correção de identidade", () => {
     await page.goto("/atendimento/recepcao");
     await page.getByRole("button", { name: "Encaixe", exact: true }).click();
     const form = page.locator('form:has-text("Registrar encaixe")');
-    await form.locator('input[type="text"]').nth(0).fill(NOME_ERRADO);
-    await form.locator('input[type="text"]').nth(1).fill(TELEFONE);
-    const criar = page.getByRole("button", { name: /^Criar/ });
-    await expect(criar).toBeVisible();
-    await criar.click();
+    await criarPessoaNoPicker(form, { nome: NOME_ERRADO, contato: TELEFONE });
     await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
 
     // ── Buscar na tela de catálogo e abrir o detalhe ──

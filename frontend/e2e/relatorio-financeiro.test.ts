@@ -348,11 +348,11 @@ test.describe("relatorio-financeiro — fluxo almoco", () => {
     const linhas = pendencias.locator("tbody tr");
     await expect(linhas).toHaveCount(2);
     await expect(linhas.nth(0)).toContainText(NOME_BRUNO);
-    await expect(linhas.nth(0)).toContainText(TEL_BRUNO);
+    await expect(linhas.nth(0)).toContainText("+1 (514) 555-0177");
     await expect(linhas.nth(0)).toContainText("$25.00");
     await expect(linhas.nth(0)).toContainText("Não");
     await expect(linhas.nth(1)).toContainText(NOME_CARLA);
-    await expect(linhas.nth(1)).toContainText(TEL_CARLA);
+    await expect(linhas.nth(1)).toContainText("+1 (514) 555-0178");
     await expect(linhas.nth(1)).toContainText("$15.00");
     await expect(linhas.nth(1)).toContainText("Sim");
     await expect(pendencias.getByText(NOME_ANA)).toHaveCount(0);

@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { clearNonFixturePessoas } from "./global-setup.ts";
 
 /**
@@ -172,8 +173,7 @@ test.describe("almoço — fluxo de reservas", () => {
 
     // Preenche nome (primeiro input[type="text"] da página) e resolve o
     // vínculo — P11: pessoaId passou a ser obrigatório na criação.
-    await page.locator('input[type="text"]').first().fill("João E2E");
-    await page.getByRole("button", { name: 'Criar "João E2E"' }).click();
+    await criarPessoaNoPicker(page, { nome: "João E2E" });
 
     // Item 1: o form nasce vazio (reservas-anotacao-vagas) — dois toques na
     // célula Simples Adulto da grade dão quantidade 2.
@@ -211,8 +211,7 @@ test.describe("almoço — fluxo de reservas", () => {
     await page.getByRole("button", { name: "Nova reserva" }).click();
     await expect(page).toHaveURL(/\/reservas\/novo\/?$/);
 
-    await page.locator('input[type="text"]').first().fill("Infantil E2E");
-    await page.getByRole("button", { name: 'Criar "Infantil E2E"' }).click();
+    await criarPessoaNoPicker(page, { nome: "Infantil E2E" });
 
     // Único item infantil: o form nasce vazio, então basta adicionar 1 Simples Infantil.
     await page
@@ -235,10 +234,7 @@ test.describe("almoço — fluxo de reservas", () => {
   }) => {
     // Criar reserva para garantir que a lista não está vazia neste teste isolado.
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
-    await page.locator('input[type="text"]').first().fill("Visibilidade E2E");
-    await page
-      .getByRole("button", { name: 'Criar "Visibilidade E2E"' })
-      .click();
+    await criarPessoaNoPicker(page, { nome: "Visibilidade E2E" });
     await page
       .getByRole("button", { name: "Adicionar Simples Adulto" })
       .click();
@@ -267,8 +263,7 @@ test.describe("almoço — fluxo de reservas", () => {
   }) => {
     // Criar reserva para cancelar neste teste.
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
-    await page.locator('input[type="text"]').first().fill("Cancelar E2E");
-    await page.getByRole("button", { name: 'Criar "Cancelar E2E"' }).click();
+    await criarPessoaNoPicker(page, { nome: "Cancelar E2E" });
     await page
       .getByRole("button", { name: "Adicionar Simples Adulto" })
       .click();
@@ -309,8 +304,7 @@ test.describe("almoço — fluxo de reservas", () => {
 
     // Criar reserva (1 prato adulto, tipo default) → consome capacidade de carne.
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
-    await page.locator('input[type="text"]').first().fill("Totais E2E");
-    await page.getByRole("button", { name: 'Criar "Totais E2E"' }).click();
+    await criarPessoaNoPicker(page, { nome: "Totais E2E" });
     await page
       .getByRole("button", { name: "Adicionar Simples Adulto" })
       .click();
@@ -345,8 +339,7 @@ test.describe("almoço — fluxo de reservas", () => {
       await page.goto(
         `/almoco/eventos/${SEED_OVERRIDE_EVENTO_ID}/reservas/novo`,
       );
-      await page.locator('input[type="text"]').first().fill("Override E2E");
-      await page.getByRole("button", { name: 'Criar "Override E2E"' }).click();
+      await criarPessoaNoPicker(page, { nome: "Override E2E" });
 
       // Vegana: o form nasce vazio, então basta tocar na célula Vegana Adulto.
       await page
@@ -399,14 +392,8 @@ test.describe("almoço — fluxo de reservas", () => {
 
       // 1º/2º inputs de texto do form são nome/telefone do PessoaPicker
       // (a substituição do TextField livre pelo picker é o que esta feature muda).
-      await page.locator('input[type="text"]').first().fill("Catálogo E2E");
-
-      // Sem match no catálogo (coleção limpa) → aparece "Criar" do picker.
-      // Nome exato (não /^Criar/): a página também tem o botão "Criar reserva".
-      const criar = page.getByRole("button", { name: 'Criar "Catálogo E2E"' });
-      await expect(criar).toBeVisible();
-      await criar.click();
-      await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
+      // Sem match no catálogo (coleção limpa) → "Criar pessoa" na omnibar.
+      await criarPessoaNoPicker(page, { nome: "Catálogo E2E" });
 
       // Submete com 1 Simples Adulto (o form nasce vazio).
       await page

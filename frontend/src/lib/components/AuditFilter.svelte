@@ -45,7 +45,7 @@
       bind:name={atorNome}
       bind:contact={atorContact}
       bind:pessoaId={atorPessoaId}
-      nameLabel="Autor"
+      label="Autor"
       allowCreate={false}
     />
   </div>

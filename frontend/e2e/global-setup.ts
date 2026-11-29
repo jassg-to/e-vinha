@@ -74,7 +74,7 @@ async function getOrCreateGoogleUser(
 // (Step 47) não encontraria as pessoas seedadas aqui por prefixo de nome.
 // Exportada (af-passes-prescricoes, Passo 36) para os testes que seedam via
 // seedPessoa (deliberadamente SEM nameFold, ver o docstring dela) e depois
-// precisam achar a pessoa pelo PessoaPicker — sem isto, GET /pessoas?nome=
+// precisam achar a pessoa pelo PessoaPicker — sem isto, GET /pessoas?q=
 // devolve [] porque a busca do backend filtra por nameFold, não por name.
 export function foldName(s: string): string {
   return s

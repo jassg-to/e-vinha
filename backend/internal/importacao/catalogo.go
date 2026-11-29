@@ -177,7 +177,7 @@ func resolverCadeiaEmMemoria(porID map[string]PessoaCatalogo, id string) (string
 // CarregarCatalogo lê pessoas/membros/ator e monta o índice de
 // correspondência (Architect.md §D4). O ator sintético (§D11) fica fora do
 // índice — nem pelo id de importacaoControle/ator, nem pelos legados
-// name==nomeAtorSintetico && createdBy=="" (harden R1-N3) — para não
+// ehNomeAtorSintetico(name) && createdBy=="" (harden R1-N3) — para não
 // desalinhar o Plano entre o ensaio (onde o ator ainda não foi
 // resolvido/criado) e a execução real.
 func CarregarCatalogo(ctx context.Context, leitor LeitorDeCatalogo) (Catalogo, error) {
@@ -204,7 +204,7 @@ func CarregarCatalogo(ctx context.Context, leitor LeitorDeCatalogo) (Catalogo, e
 		excluidos[atorID] = true
 	}
 	for _, p := range pessoasRaw {
-		if p.Name == nomeAtorSintetico && p.CreatedBy == "" {
+		if ehNomeAtorSintetico(p.Name) && p.CreatedBy == "" {
 			excluidos[p.ID] = true
 		}
 	}

@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { clearNonFixturePessoas } from "./global-setup.ts";
 
 /**
@@ -217,10 +218,7 @@ test.describe("almoço — troca de vínculo na reserva", () => {
 
     // ── Criar reserva COM vínculo (P11: pessoaId obrigatório no picker) ──
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas/novo`);
-    await page.locator('input[type="text"]').first().fill(nomePessoaOriginal);
-    await page
-      .getByRole("button", { name: `Criar "${nomePessoaOriginal}"` })
-      .click();
+    await criarPessoaNoPicker(page, { nome: nomePessoaOriginal });
     await page
       .getByRole("button", { name: "Adicionar Simples Adulto" })
       .click();
@@ -247,12 +245,9 @@ test.describe("almoço — troca de vínculo na reserva", () => {
     // vem ANTES do controle de vínculo no DOM — .first() sem escopo pegaria
     // esse campo por engano. getByRole por label é o locator seguro aqui.
     const pickerArea = page.locator(".picker-area");
-    await pickerArea
-      .getByRole("textbox", { name: "Nome da pessoa" })
-      .fill(nomePessoaTrocada);
-    await pickerArea
-      .getByRole("button", { name: `Criar "${nomePessoaTrocada}"` })
-      .click();
+    await criarPessoaNoPicker(pickerArea, { nome: nomePessoaTrocada }, 0, {
+      esperarVinculo: false,
+    });
     // Troca pendente: a nova identidade já aparece antes de salvar.
     await expect(
       page.locator(".identidade-nome", { hasText: nomePessoaTrocada }),
@@ -298,10 +293,7 @@ test.describe("atendimento — correção inline da Pessoa a partir do agendamen
     await page.goto("/atendimento/agendamentos");
     await page.getByRole("button", { name: "Encaixe", exact: true }).click();
     const walkinForm = page.locator('form:has-text("Registrar encaixe")');
-    await walkinForm.locator('input[type="text"]').first().fill(nomeErrado);
-    await walkinForm
-      .getByRole("button", { name: `Criar "${nomeErrado}"` })
-      .click();
+    await criarPessoaNoPicker(walkinForm, { nome: nomeErrado });
     await expect(walkinForm.getByText("Vinculado ao catálogo")).toBeVisible();
     await walkinForm.getByRole("button", { name: "Registrar" }).click();
     // Estado PERSISTIDO, não o snackbar transitório (testing.md: o auto-close

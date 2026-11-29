@@ -27,6 +27,7 @@
 - [GITHUB_ENVIRONMENTS.md](GITHUB_ENVIRONMENTS.md) — migração CI/CD `cicd-environments`
 - [IMPORTACAO_DADOS_REAIS.md](IMPORTACAO_DADOS_REAIS.md) — carga de dados reais (Almoço/Atendimento Fraterno/Membros) para Firestore, **por fonte, com recarga**, nos três destinos (emulador/nuvem/produção)
 - [LOCAL_DEV.md](LOCAL_DEV.md) — setup completo de ambiente de desenvolvimento local (Linux/NixOS primário; seção secundária de Windows nativo/PowerShell 7)
+- [MIGRACAO_CONTATOS.md](MIGRACAO_CONTATOS.md) — migração one-time dos contatos/telefones já gravados para E.164 + chave de busca pelo final (`cmd/migrar-contatos`), simulação por padrão, nos três destinos
 - [VERIFICACAO_WINDOWS.md](VERIFICACAO_WINDOWS.md) — checklist de regressão, sob demanda, para manter o suporte a Windows nativo (PowerShell 7)
 - [WORKLOAD_IDENTITY.md](WORKLOAD_IDENTITY.md) — deploy do GitHub Actions sem chave de SA (Workload Identity Federation por projeto, remoção do `DEPLOY_SA_KEY`)
 

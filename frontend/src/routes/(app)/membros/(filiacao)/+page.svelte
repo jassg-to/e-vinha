@@ -9,14 +9,15 @@
   import StatusBadge from "$lib/components/StatusBadge.svelte";
   import PessoaPicker from "$lib/components/pessoas/PessoaPicker.svelte";
   import DatePicker from "$lib/components/DatePicker.svelte";
-  import { filterMembrosByNome, membroStatusBadge } from "$lib/membros";
+  import { filterMembros, membroStatusBadge } from "$lib/membros";
+  import { formatarContato } from "$lib/contato";
   import { todayLocalISO } from "$lib/format";
   import { snackbarStore } from "$lib/stores/snackbar";
 
   let membros = $state<Membro[]>([]);
   let loaded = $state(false);
   let searchTerm = $state("");
-  let filtered = $derived(filterMembrosByNome(membros, searchTerm));
+  let filtered = $derived(filterMembros(membros, searchTerm));
 
   async function refetch(): Promise<void> {
     try {
@@ -98,7 +99,11 @@
   <PageHeader title="Membros" backHref="/" backLabel="Início" />
 
   <div class="toolbar">
-    <TextField label="Buscar por nome" type="text" bind:value={searchTerm} />
+    <TextField
+      label="Buscar por nome ou telefone"
+      type="text"
+      bind:value={searchTerm}
+    />
     <Button variant="tonal" type="button" onclick={openForm}>
       <span class="material-symbols-outlined" aria-hidden="true">add</span>
       Novo membro
@@ -163,7 +168,9 @@
             <div class="membro-info">
               <span class="membro-nome">{m.name}</span>
               {#if m.contact !== undefined}
-                <span class="membro-detalhe">{m.contact || "sem contato"}</span>
+                <span class="membro-detalhe"
+                  >{formatarContato(m.contact) || "sem contato"}</span
+                >
               {/if}
               {#if m.endereco !== undefined && m.endereco !== ""}
                 <span class="membro-detalhe">{m.endereco}</span>

@@ -295,6 +295,82 @@ func AbrirProducaoParaSimular(ctx context.Context, o OpcoesProducaoSimular) (*fi
 	return client, autorizacao{d: destinoProducao}, nil
 }
 
+// FraseDesafioMigracao é a frase fixa que a operadora digita para autorizar
+// `migrar-contatos --producao --aplicar` (telefone-padrao-busca-final, passo
+// 14). Fixa — não calculada de um plano — porque esta ferramenta não tem
+// conferência de planilha; o que protege a escrita é a leitura prévia do
+// relatório da simulação, o backup declarado e esta digitação deliberada.
+const FraseDesafioMigracao = "migrar contatos em producao"
+
+// OpcoesProducaoMigracao configura AbrirProducaoParaMigracao.
+type OpcoesProducaoMigracao struct {
+	// Aplicar é true para --aplicar. Só com ele valem as barreiras de escrita
+	// (backup e desafio digitado); a simulação só LÊ.
+	Aplicar bool
+	// Backup é a URI declarada via --backup (export do Firestore). Obrigatória
+	// com Aplicar; registrada, NUNCA verificada por esta ferramenta.
+	Backup string
+	// Desafio é o que a operadora digitou; conferido contra FraseDesafioMigracao
+	// (comparação exata, ConferirDesafio). Obrigatório com Aplicar.
+	Desafio string
+}
+
+// AbrirProducaoParaMigracao conecta a produção para o binário migrar-contatos.
+// Barreiras 1 e 2 (ambiente coerente, credencial deliberada, sem fallback para
+// ADC) valem SEMPRE, inclusive na simulação. Com Aplicar, também o backup
+// declarado e o desafio digitado (frase fixa própria). As barreiras de
+// conferência de planilha do importador não se aplicam: aqui não há planilha.
+//
+// Duplica de propósito as Barreiras 1-2 (mesmo raciocínio de
+// AbrirProducaoParaSimular: cada função de conexão a produção é lida inteira,
+// sem indireção, na revisão de diff que toca produção). Todo erro de barreira
+// retorna ANTES de firestore.NewClient: nenhum client nasce num caminho de recusa.
+func AbrirProducaoParaMigracao(ctx context.Context, o OpcoesProducaoMigracao) (*firestore.Client, error) {
+	if host := os.Getenv(emuladorHostEnv); host != "" {
+		return nil, fmt.Errorf(
+			"carga: %s está setada (%q) — --producao exige que ela esteja AUSENTE. "+
+				"Com ela setada, a operadora acreditaria estar migrando produção "+
+				"enquanto fala com o emulador. Rode este comando num shell que não passou "+
+				"pelo `export` global do justfile",
+			emuladorHostEnv, host,
+		)
+	}
+
+	credPath := os.Getenv(CredencialEnv)
+	if credPath == "" {
+		return nil, fmt.Errorf(
+			"carga: %s ausente — --producao exige uma credencial de service account "+
+				"apontada explicitamente. Esta ferramenta NUNCA cai em Application Default "+
+				"Credentials", CredencialEnv,
+		)
+	}
+	if info, err := os.Stat(credPath); err != nil || info.IsDir() {
+		return nil, fmt.Errorf(
+			"carga: %s aponta para %q, que não é um arquivo legível: %v",
+			CredencialEnv, credPath, err,
+		)
+	}
+
+	if o.Aplicar {
+		if o.Backup == "" {
+			return nil, fmt.Errorf(
+				"carga: --backup é obrigatória em --producao --aplicar — rode `gcloud firestore export` " +
+					"(com --project explícito) antes e passe a URI aqui; ela é registrada e NÃO verificada " +
+					"por esta ferramenta. O backup é o único rollback desta migração",
+			)
+		}
+		if err := ConferirDesafio(FraseDesafioMigracao, o.Desafio); err != nil {
+			return nil, fmt.Errorf("carga: para aplicar em produção, digite exatamente %q — %w", FraseDesafioMigracao, err)
+		}
+	}
+
+	client, err := firestore.NewClient(ctx, projetoProducao, option.WithCredentialsFile(credPath))
+	if err != nil {
+		return nil, fmt.Errorf("carga: falha ao conectar em produção: %w", err)
+	}
+	return client, nil
+}
+
 // ConferirDesafio implementa a Barreira 4: comparação EXATA, sem normalização
 // generosa (sem trim, sem case-fold). Chamada pelo orquestrador depois das
 // Barreiras 5 e 6 — é o último ato antes da fase de escrita.

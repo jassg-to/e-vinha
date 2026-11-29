@@ -4,8 +4,7 @@ import type { Pessoa } from "$lib/types";
 
 vi.mock("$lib/api", () => ({
   api: {
-    searchPessoasByNome: vi.fn().mockResolvedValue([]),
-    searchPessoasByContato: vi.fn().mockResolvedValue([]),
+    searchPessoas: vi.fn().mockResolvedValue([]),
     createPessoa: vi.fn(),
   },
 }));
@@ -44,8 +43,7 @@ function makePessoa(overrides: Partial<Pessoa> = {}): Pessoa {
 describe("AuditFilter", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.searchPessoasByNome).mockResolvedValue([]);
-    vi.mocked(api.searchPessoasByContato).mockResolvedValue([]);
+    vi.mocked(api.searchPessoas).mockResolvedValue([]);
   });
 
   it("não tem campo de UID", () => {
@@ -75,7 +73,7 @@ describe("AuditFilter", () => {
   // SELECIONADA no catálogo — não o texto que o operador digitou.
   it("emite actorPessoaId da pessoa selecionada no catálogo", async () => {
     const onFilter = vi.fn();
-    vi.mocked(api.searchPessoasByNome).mockResolvedValue([
+    vi.mocked(api.searchPessoas).mockResolvedValue([
       makePessoa({ id: "pessoa-ator", name: "Joana Autora" }),
     ]);
 

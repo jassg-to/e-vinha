@@ -71,6 +71,12 @@ func snapToPessoa(snap *firestore.DocumentSnapshot) *pessoas.Pessoa {
 	if v, ok := data["phoneKey"].(string); ok {
 		p.PhoneKey = v
 	}
+	// phoneKeyRev: o tombstone da duplicata é gravado com PessoaData inteiro
+	// (tx.Set abaixo); sem ler o campo aqui, toda mesclagem o zeraria em
+	// silêncio (mesmo modo de falha do harden R1-B1 com usernameKey).
+	if v, ok := data["phoneKeyRev"].(string); ok {
+		p.PhoneKeyRev = v
+	}
 	if v, ok := data["usernameKey"].(string); ok {
 		p.UsernameKey = v
 	}
@@ -864,14 +870,17 @@ func (s *Service) Merge(ctx context.Context, pr pessoas.Principal, p MergePessoa
 		// --- ESCRITAS ---
 		target.Name = resolvedName
 		target.NameFold = pessoas.FoldName(resolvedName)
-		target.Contact = resolvedPhone
-		// DerivarChavesContato é a ÚNICA fonte das duas chaves (Architect D3,
-		// harden R1-B1) — chamada aqui em vez do CanonPhone inline de antes
-		// desta feature, que só recalculava phoneKey e deixava usernameKey
-		// (que snapToPessoa agora lê, abaixo) intocada no target: toda
-		// mesclagem apagaria em silêncio a usernameKey de uma Pessoa que
-		// tivesse username, tornando-a inencontrável pela busca de contato.
-		target.PhoneKey, target.UsernameKey = pessoas.DerivarChavesContato(resolvedPhone)
+		// DerivarContato é a ÚNICA fonte do valor gravado e das três chaves
+		// (telefone-padrao-busca-final D1/D2; sucede a antiga função de duas chaves,
+		// Architect D3 / harden R1-B1 de contato-whatsapp-pessoa): o contato
+		// escolhido vai normalizado (E.164 se telefone canonizável) e
+		// phoneKey/phoneKeyRev/usernameKey saem do mesmo ponto — esquecer uma
+		// apagaria a chave do alvo em silêncio e o tornaria inencontrável.
+		contatoDerivado := pessoas.DerivarContato(resolvedPhone)
+		target.Contact = contatoDerivado.Contato
+		target.PhoneKey = contatoDerivado.PhoneKey
+		target.PhoneKeyRev = contatoDerivado.PhoneKeyRev
+		target.UsernameKey = contatoDerivado.UsernameKey
 		// D9: une também os uids dos userSnaps re-apontados abaixo — se um
 		// users/{uid} apontava pra duplicata SEM que o uid estivesse em
 		// duplicate.uids (drift já possível hoje), o merge não pode deixá-lo
@@ -938,7 +947,7 @@ func (s *Service) Merge(ctx context.Context, pr pessoas.Principal, p MergePessoa
 			if err != nil {
 				return err
 			}
-			consolidado.Telefone = telefoneMembro
+			consolidado.Telefone = pessoas.NormalizarContato(telefoneMembro)
 			autorizaImagem, err := resolveOrigemBool(p.AutorizaImagem, membroTarget.AutorizaImagem, membroDuplicate.AutorizaImagem)
 			if err != nil {
 				return err

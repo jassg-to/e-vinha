@@ -9,6 +9,7 @@
     type InscricaoView,
   } from "$lib/api";
   import { sessaoStore } from "$lib/stores/sessao";
+  import { formatarContato } from "$lib/contato";
   import {
     rotuloTipo,
     formatarPeriodo,
@@ -343,7 +344,7 @@
                                 </span>
                                 {#if inscricao.contact}
                                   <span class="inscrito-telefone">
-                                    {inscricao.contact}
+                                    {formatarContato(inscricao.contact)}
                                   </span>
                                 {/if}
                               </div>

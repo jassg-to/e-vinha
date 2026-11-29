@@ -10,8 +10,7 @@ vi.mock("$lib/api", () => ({
   api: {
     vincularLogin: vi.fn(),
     desvincularLogin: vi.fn(),
-    searchPessoasByNome: vi.fn().mockResolvedValue([]),
-    searchPessoasByContato: vi.fn().mockResolvedValue([]),
+    searchPessoas: vi.fn().mockResolvedValue([]),
     createPessoa: vi.fn(),
   },
 }));

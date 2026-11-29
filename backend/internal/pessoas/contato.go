@@ -121,30 +121,71 @@ func ClassificarContato(raw string) TipoContato {
 	return ContatoLivre
 }
 
-// DerivarChavesContato é a ÚNICA fonte das duas chaves derivadas de
-// pessoas/{id} — phoneKey e usernameKey (Architect D3, harden R1-B1).
-// Chamada por TODO caminho que grava `contact`: CreatePessoa, UpdatePessoa
-// e pessoasmerge.Merge (que hoje recalcula phoneKey inline com CanonPhone —
-// o furo que o harden achou: sem esta função central, mesclagem apagava a
-// usernameKey do alvo em silêncio).
+// ContatoDerivado é o resultado único de DerivarContato: o valor a GRAVAR em
+// `contact` e as três chaves de busca derivadas dele. Struct (não tupla) de
+// propósito (telefone-padrao-busca-final D1): um chamador que esquecesse um
+// campo novo é o modo de falha que o harden R1-B1 de contato-whatsapp-pessoa
+// achou na mesclagem (usernameKey apagada em silêncio).
+type ContatoDerivado struct {
+	// Contato é NormalizarContato(raw): E.164 quando telefone canonizável,
+	// senão o texto aparado como veio.
+	Contato string
+	// PhoneKey é o E.164 canônico (igualdade); "" fora do ramo telefone ou
+	// quando não canoniza.
+	PhoneKey string
+	// PhoneKeyRev são os dígitos de PhoneKey invertidos, sem "+": a busca
+	// pelo FINAL do número vira prefixo nesta chave (D4).
+	PhoneKeyRev string
+	// UsernameKey é a chave de username (sem @, minúscula); "" fora do ramo.
+	UsernameKey string
+}
+
+// DerivarContato é a ÚNICA fonte do valor gravado em `contact` e das chaves
+// derivadas de pessoas/{id} — phoneKey, phoneKeyRev e usernameKey (Architect
+// D1; sucede a antiga função de duas chaves, D3 do contato-whatsapp-pessoa).
+// Chamada por TODO caminho que grava `contact`: CreatePessoa, UpdatePessoa,
+// PreencherContatoSeVazio e pessoasmerge.Merge.
 //
-// Mutuamente exclusivas por construção (Architect Riscos §R8): um contato
+// PhoneKey e UsernameKey são mutuamente exclusivas por construção (um contato
 // classifica como telefone OU como username, nunca os dois — a gramática de
 // username exige ao menos uma letra; a forma de telefone não admite letra
-// nenhuma. Os dois espaços de valor não se sobrepõem.
-func DerivarChavesContato(raw string) (phoneKey, usernameKey string) {
+// nenhuma). PhoneKeyRev só existe quando PhoneKey existe.
+func DerivarContato(raw string) ContatoDerivado {
 	trimmed := strings.TrimSpace(raw)
+	d := ContatoDerivado{Contato: trimmed}
 	switch ClassificarContato(raw) {
 	case ContatoTelefone:
 		if key, ok := CanonPhone(trimmed); ok {
-			return key, ""
+			d.Contato = key
+			d.PhoneKey = key
+			d.PhoneKeyRev = reverterDigitos(key)
 		}
-		return "", ""
 	case ContatoUsername:
-		return "", normalizeUsernameKey(trimmed)
-	default:
-		return "", ""
+		d.UsernameKey = normalizeUsernameKey(trimmed)
 	}
+	return d
+}
+
+// NormalizarContato devolve o valor a gravar em `contact` (ou em
+// `membros.telefone`): E.164 quando o texto é telefone E canoniza; em
+// qualquer outro caso, o texto aparado como veio. Nunca recusa — a API segue
+// aceitando qualquer string (BR-AF-AGD-020).
+func NormalizarContato(raw string) string {
+	return DerivarContato(raw).Contato
+}
+
+// reverterDigitos inverte os dígitos de um phoneKey, descartando o "+".
+// "" → "". Opera em bytes: phoneKey só tem "+" e dígitos ASCII.
+func reverterDigitos(phoneKey string) string {
+	digits := strings.TrimPrefix(phoneKey, "+")
+	if digits == "" {
+		return ""
+	}
+	b := []byte(digits)
+	for i, j := 0, len(b)-1; i < j; i, j = i+1, j-1 {
+		b[i], b[j] = b[j], b[i]
+	}
+	return string(b)
 }
 
 // normalizeUsernameKey normaliza a chave de username: `@` líder removido,
@@ -152,7 +193,7 @@ func DerivarChavesContato(raw string) (phoneKey, usernameKey string) {
 // o operador digita como vier (ramo `@`, ou uma busca digitada com
 // maiúscula) — normalizar É a mesma assimetria que CanonPhone já aplica ao
 // telefone (entrada crua vs. chave canônica). Chamada tanto na GRAVAÇÃO
-// (DerivarChavesContato) quanto na CONSULTA (SearchByContato, Passo 8) — é
+// (DerivarContato) quanto na CONSULTA (buscarContato) — é
 // isso que faz "@Maria.Silva", "maria.silva" e "@maria.silva" acharem o
 // mesmo registro (Architect §Normalização de usernameKey).
 func normalizeUsernameKey(trimmed string) string {

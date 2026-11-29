@@ -7,6 +7,7 @@
   import { api, type PessoaDetail, type UpdatePessoaPayload } from "$lib/api";
   import { sessaoStore } from "$lib/stores/sessao";
   import { snackbarStore } from "$lib/stores/snackbar";
+  import { formatarContato, normalizarContato } from "$lib/contato";
 
   // Tela do catálogo de Pessoas (catalogo-pessoas-crud): buscar → detalhe →
   // corrigir identidade, com a mesclagem de duplicatas embutida.
@@ -36,10 +37,13 @@
 
   // Sujo = há algo a salvar. Comparado contra o detalhe carregado, não contra
   // o estado inicial: recarregar depois de salvar volta a limpar o botão.
+  // O contato é comparado por normalizarContato nos dois lados (R1-W5): o campo
+  // abre FORMATADO, e uma Pessoa ainda não migrada (gravada "416 555 1234")
+  // não pode abrir suja nem enviar `contact` quando só a formatação mudou.
   let sujo = $derived(
     detalhe !== null &&
       (editName.trim() !== detalhe.name ||
-        editContact.trim() !== detalhe.contact),
+        normalizarContato(editContact) !== normalizarContato(detalhe.contact)),
   );
 
   function descartarDetalhe(): void {
@@ -54,7 +58,7 @@
       const d = await api.getPessoa(id);
       detalhe = d;
       editName = d.name;
-      editContact = d.contact;
+      editContact = formatarContato(d.contact);
     } catch (e: unknown) {
       descartarDetalhe();
       snackbarStore.show({ text: (e as Error).message, severity: "error" });
@@ -94,15 +98,16 @@
     // sempre geraria audit de campo que ninguém tocou.
     const payload: UpdatePessoaPayload = {};
     if (nome !== detalhe.name) payload.name = nome;
-    const fone = editContact.trim();
-    if (fone !== detalhe.contact) payload.contact = fone === "" ? null : fone;
+    const fone = normalizarContato(editContact);
+    if (fone !== normalizarContato(detalhe.contact))
+      payload.contact = fone === "" ? null : fone;
 
     salvando = true;
     try {
       const atualizada = await api.updatePessoa(detalhe.id, payload);
       detalhe = atualizada;
       editName = atualizada.name;
-      editContact = atualizada.contact;
+      editContact = formatarContato(atualizada.contact);
       // O picker guarda o nome digitado; sem isto ele continuaria exibindo o
       // nome ANTIGO ao lado de um detalhe já corrigido.
       buscaName = atualizada.name;

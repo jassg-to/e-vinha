@@ -32,7 +32,7 @@ func TestHandler_CreatePessoa_MalformedBody_Returns400(t *testing.T) {
 	}
 }
 
-// GET sem nome nem contato → 400 (validação no handler, antes do service/gate).
+// GET sem q → 400 (validação no handler, antes do service/gate).
 func TestHandler_SearchPessoas_NoParams_Returns400(t *testing.T) {
 	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -42,13 +42,14 @@ func TestHandler_SearchPessoas_NoParams_Returns400(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("esperava 400, veio %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "informe nome ou contato para buscar") {
+	if !strings.Contains(rec.Body.String(), "informe um texto para buscar") {
 		t.Errorf("mensagem pt-BR esperada, veio: %s", rec.Body.String())
 	}
 }
 
-// GET com nome E contato juntos → 400 (exatamente um).
-func TestHandler_SearchPessoas_BothParams_Returns400(t *testing.T) {
+// Os parâmetros ANTIGOS ?nome= e ?contato= não existem mais (telefone-padrao-
+// busca-final): mesmo juntos, sem q cai no 400 de "sem q".
+func TestHandler_SearchPessoas_OldParams_Returns400(t *testing.T) {
 	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
 	req := httptest.NewRequest(http.MethodGet, "/?nome=maria&contato=%2B14165551234", nil)
 	req = req.WithContext(WithPrincipal(req.Context(), testPrincipal))
@@ -61,8 +62,8 @@ func TestHandler_SearchPessoas_BothParams_Returns400(t *testing.T) {
 
 // GET com o parâmetro ANTIGO `?telefone=` (pré-D1) é tratado como ausente —
 // sem alias, o rename é breaking de propósito (Architect §Mudanças de
-// contrato 1: SPA é o único consumidor, deploy junto). Sozinho, sem `nome`
-// nem `contato`, cai no mesmo 400 de "nenhum parâmetro".
+// contrato 1: SPA é o único consumidor, deploy junto). Sozinho, sem `q`, cai
+// no mesmo 400 de "nenhum parâmetro".
 func TestHandler_SearchPessoas_OldTelefoneParam_TreatedAsAbsent_Returns400(t *testing.T) {
 	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
 	req := httptest.NewRequest(http.MethodGet, "/?telefone=%2B14165551234", nil)
@@ -74,11 +75,11 @@ func TestHandler_SearchPessoas_OldTelefoneParam_TreatedAsAbsent_Returns400(t *te
 	}
 }
 
-// GET só com nome, sem Principal → 403 (RequirePrincipal barra antes de
+// GET só com q, sem Principal → 403 (RequirePrincipal barra antes de
 // qualquer validação de handler — D11).
 func TestHandler_SearchPessoas_NoPrincipal_Returns403(t *testing.T) {
 	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
-	req := httptest.NewRequest(http.MethodGet, "/?nome=maria", nil)
+	req := httptest.NewRequest(http.MethodGet, "/?q=maria", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
@@ -142,5 +143,50 @@ func TestHandler_CreatePessoa_PrincipalSemPapel_Returns403(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("esperava 403, veio %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// q presente mas só espaços → 400 (mesma mensagem de q ausente).
+func TestHandler_SearchPessoas_QVazio_Returns400(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	req := httptest.NewRequest(http.MethodGet, "/?q=%20%20", nil)
+	req = req.WithContext(WithPrincipal(req.Context(), testPrincipal))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400, veio %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "informe um texto para buscar") {
+		t.Errorf("mensagem pt-BR esperada, veio: %s", rec.Body.String())
+	}
+}
+
+// Principal sem papel de catálogo → 403 vindo do service, antes de qualquer I/O.
+func TestHandler_SearchPessoas_SemPapel_Returns403(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	req := httptest.NewRequest(http.MethodGet, "/?q=maria", nil)
+	req = req.WithContext(WithPrincipal(req.Context(), Principal{PessoaID: "x", Roles: map[string]string{}}))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("esperava 403, veio %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Entrada que a estratégia não casa (curto-circuito, sem I/O) → 200 com [].
+// O corpo precisa ser `[]`, nunca `null` (o SPA itera a lista).
+func TestHandler_SearchPessoas_SemResultado_Returns200Vazio(t *testing.T) {
+	router := NewHandler(NewService(nil)).Router(http.NotFoundHandler(), http.NotFound)
+	for _, q := range []string{"123", "%2B1%20416", "a"} {
+		req := httptest.NewRequest(http.MethodGet, "/?q="+q, nil)
+		req = req.WithContext(WithPrincipal(req.Context(), testPrincipal))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("q=%s: esperava 200, veio %d: %s", q, rec.Code, rec.Body.String())
+		}
+		if strings.TrimSpace(rec.Body.String()) != "[]" {
+			t.Errorf("q=%s: esperava corpo [], veio %s", q, rec.Body.String())
+		}
 	}
 }

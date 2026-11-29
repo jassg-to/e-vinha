@@ -24,7 +24,7 @@
     textoAvisoReservas,
   } from "$lib/eventoSelecao";
   import { snackbarStore } from "$lib/stores/snackbar";
-  import { contactLink } from "$lib/contato";
+  import { contactLink, formatarContato } from "$lib/contato";
   import PaymentForm from "$lib/components/PaymentForm.svelte";
   import PaymentList from "$lib/components/PaymentList.svelte";
   import VagasRestantes from "$lib/components/VagasRestantes.svelte";
@@ -459,7 +459,7 @@
                   {link.display}
                 </a>
               {:else}
-                <span class="contato-text">{r.contact}</span>
+                <span class="contato-text">{formatarContato(r.contact)}</span>
               {/if}
             </div>
           {/if}

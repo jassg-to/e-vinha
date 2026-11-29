@@ -755,3 +755,83 @@ func TestIntegration_RegistrarRenovacao_NotFound_Returns404(t *testing.T) {
 	_, err := svc.RegistrarRenovacao(ctx, pessoas.Principal{PessoaID: "uid-1", Roles: voluntarioRoles()}, "id-inexistente", RenovacaoPayload{Ano: 2026})
 	expectHTTPError(t, err, 404)
 }
+
+// TestIntegration_Membro_Telefone_GravadoENormalizado cobre o passo 6 do
+// telefone-padrao-busca-final: criar e atualizar gravam `telefone` em E.164
+// (mesma regra de pessoas.NormalizarContato) e a resposta já devolve o valor
+// normalizado; o que não é telefone canonizável fica como veio (só trim).
+func TestIntegration_Membro_Telefone_GravadoENormalizado(t *testing.T) {
+	client, svc := setup(t)
+	defer client.Close()
+	ctx := context.Background()
+	secretario := pessoas.Principal{PessoaID: "uid-sec", Roles: secretarioRoles()}
+
+	pid := createTestPessoa(t, client, "Telefone Normalizado", nil)
+	m, err := svc.CreateMembro(ctx, secretario, CreateMembroPayload{PessoaID: pid, Telefone: strPtr(" (514) 555-1111 ")})
+	if err != nil {
+		t.Fatalf("CreateMembro: %v", err)
+	}
+	if m.Telefone == nil || *m.Telefone != "+15145551111" {
+		t.Fatalf("telefone na criação = %v, esperava '+15145551111'", m.Telefone)
+	}
+	snap, err := client.Collection(Collection).Doc(m.ID).Get(ctx)
+	if err != nil {
+		t.Fatalf("get membro: %v", err)
+	}
+	if snap.Data()["telefone"] != "+15145551111" {
+		t.Errorf("telefone persistido = %v, esperava '+15145551111'", snap.Data()["telefone"])
+	}
+
+	updated, err := svc.UpdateMembro(ctx, secretario, m.ID, UpdateMembroPayload{Telefone: json.RawMessage(`"514 555 2222"`)})
+	if err != nil {
+		t.Fatalf("UpdateMembro: %v", err)
+	}
+	if updated.Telefone == nil || *updated.Telefone != "+15145552222" {
+		t.Fatalf("telefone na atualização = %v, esperava '+15145552222'", updated.Telefone)
+	}
+
+	naoCanonico, err := svc.UpdateMembro(ctx, secretario, m.ID, UpdateMembroPayload{Telefone: json.RawMessage(`"  Recado  "`)})
+	if err != nil {
+		t.Fatalf("UpdateMembro (livre): %v", err)
+	}
+	if naoCanonico.Telefone == nil || *naoCanonico.Telefone != "Recado" {
+		t.Fatalf("telefone livre = %v, esperava 'Recado' (só trim)", naoCanonico.Telefone)
+	}
+}
+
+// TestIntegration_Telefone_FormatadoVoluntarioNuncaRecebe (passo 10 do
+// telefone-padrao-busca-final): o telefone de filiação digitado formatado é
+// gravado E.164 e devolvido ao secretário nessa forma; o voluntário nunca o
+// recebe, nem na criação, nem em Get, nem em List (BR-MBR-007/009).
+func TestIntegration_Telefone_FormatadoVoluntarioNuncaRecebe(t *testing.T) {
+	client, svc := setup(t)
+	defer client.Close()
+	ctx := context.Background()
+
+	pid := createTestPessoaComTelefone(t, client, "Filiacao Formatada", "+14165551234")
+	created, err := svc.CreateMembro(ctx, pessoas.Principal{PessoaID: "uid-sec", Roles: secretarioRoles()},
+		CreateMembroPayload{PessoaID: pid, Telefone: strPtr("+1 (514) 555-0042")})
+	if err != nil {
+		t.Fatalf("CreateMembro: %v", err)
+	}
+	if created.Telefone == nil || *created.Telefone != "+15145550042" {
+		t.Fatalf("secretário: telefone = %v, esperava '+15145550042'", created.Telefone)
+	}
+
+	got, err := svc.GetMembro(ctx, voluntarioRoles(), created.ID)
+	if err != nil {
+		t.Fatalf("GetMembro (voluntario): %v", err)
+	}
+	if got.Telefone != nil {
+		t.Errorf("voluntário recebeu telefone de filiação em Get: %q", *got.Telefone)
+	}
+	list, err := svc.ListMembros(ctx, voluntarioRoles())
+	if err != nil {
+		t.Fatalf("ListMembros (voluntario): %v", err)
+	}
+	for _, v := range list {
+		if v.Telefone != nil {
+			t.Errorf("voluntário recebeu telefone de filiação em List: %q", *v.Telefone)
+		}
+	}
+}

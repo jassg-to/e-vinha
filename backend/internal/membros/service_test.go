@@ -340,7 +340,7 @@ func TestToView_Secretario_ContactETelefoneSaoDistintos(t *testing.T) {
 	}
 }
 
-// O contact é incondicional desde a P8: ele vem da Pessoa e `GET /pessoas?nome=`
+// O contact é incondicional desde a P8: ele vem da Pessoa e `GET /pessoas?q=`
 // já o entrega a qualquer chamador autenticado, então filtrá-lo aqui só criava
 // inconsistência entre os dois catálogos. Ambos os papéis são exercitados para
 // que uma reintrodução do gate quebre o teste em vez de passar despercebida.
@@ -401,5 +401,29 @@ func TestPessoaInfoFromSnap_Nil_UsaPlaceholder(t *testing.T) {
 	info := pessoaInfoFromSnap(nil)
 	if info.Name != orfaoPlaceholder {
 		t.Fatalf("esperava placeholder %q, veio %q", orfaoPlaceholder, info.Name)
+	}
+}
+
+// telefone-padrao-busca-final passo 6: normalização do payload de telefone,
+// sem emulador (a mesma função alimenta CreateMembro e UpdateMembro).
+func TestTelefoneParaGravar(t *testing.T) {
+	casos := []struct {
+		nome string
+		in   *string
+		want string
+	}{
+		{"nil vira vazio", nil, ""},
+		{"vazio", strPtr(""), ""},
+		{"só espaços vira vazio", strPtr("   "), ""},
+		{"canonizável NANP", strPtr("(416) 555-7392"), "+14165557392"},
+		{"canonizável com +", strPtr("+1 416 555 7392"), "+14165557392"},
+		{"não canonizável só trim", strPtr("  Recado  "), "Recado"},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			if got := telefoneParaGravar(c.in); got != c.want {
+				t.Errorf("telefoneParaGravar = %q, esperava %q", got, c.want)
+			}
+		})
 	}
 }

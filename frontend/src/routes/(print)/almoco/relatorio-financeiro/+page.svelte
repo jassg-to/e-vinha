@@ -12,6 +12,7 @@
   import { onMount } from "svelte";
   import { replaceState } from "$app/navigation";
   import { api } from "$lib/api";
+  import { formatarContato } from "$lib/contato";
   import { tituloAba } from "$lib/ambiente";
   import type { Evento, Reserva } from "$lib/types";
   import {
@@ -238,7 +239,8 @@
               {#each pend.linhas as linha (linha.chave)}
                 <tr>
                   <td class="col-nome">{linha.nome}</td>
-                  <td class="col-telefone">{linha.telefone}</td>
+                  <td class="col-telefone">{formatarContato(linha.telefone)}</td
+                  >
                   <td class="col-valor">{formatCAD(linha.aPagar)}</td>
                   <td class="col-chegou">{linha.chegou ? "Sim" : "Não"}</td>
                   <td class="col-check"></td>

@@ -3,6 +3,7 @@
   import PessoaPicker from "./PessoaPicker.svelte";
   import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
   import { api } from "$lib/api";
+  import { formatarContato, normalizarContato } from "$lib/contato";
   import { snackbarStore } from "$lib/stores/snackbar";
   import { PLACEHOLDER_IDENTIDADE_AUSENTE } from "$lib/identidadeReservas";
 
@@ -114,7 +115,9 @@
         identidadeNome = detalhe.name;
         identidadeTelefone = detalhe.contact;
         correcaoNome = detalhe.name;
-        correcaoTelefone = detalhe.contact;
+        // O campo de correção abre com o contato FORMATADO (o backend normaliza
+        // ao salvar); identidadeTelefone segue cru e é formatado só na exibição.
+        correcaoTelefone = formatarContato(detalhe.contact);
       }
     } catch (e: unknown) {
       if (id !== pessoaId) return;
@@ -180,7 +183,10 @@
     }
     correcaoSalvando = true;
     try {
-      const telefone = correcaoTelefone.trim();
+      // O campo abre FORMATADO; o que sai é o valor normalizado (E.164 se for
+      // telefone canonizável) — o backend normaliza de novo, mas manter o
+      // payload e o callback em E.164 evita vazar a formatação de tela.
+      const telefone = normalizarContato(correcaoTelefone);
       await api.updatePessoa(pessoaIdPersistido, {
         name: nome,
         contact: telefone === "" ? null : telefone,
@@ -260,7 +266,9 @@
           <span class="identidade">
             <span class="identidade-nome">{identidadeNome}</span>
             {#if identidadeTelefone !== ""}
-              <span class="identidade-tel">{identidadeTelefone}</span>
+              <span class="identidade-tel"
+                >{formatarContato(identidadeTelefone)}</span
+              >
             {/if}
           </span>
         </div>
@@ -276,7 +284,9 @@
         <span class="identidade">
           <span class="identidade-nome">{identidadeNome}</span>
           {#if identidadeTelefone !== ""}
-            <span class="identidade-tel">{identidadeTelefone}</span>
+            <span class="identidade-tel"
+              >{formatarContato(identidadeTelefone)}</span
+            >
           {/if}
         </span>
         <div class="identidade-correcao">

@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID, USERS, type Role } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { clearNonFixturePessoas } from "./global-setup.ts";
 import type { Browser, Page } from "@playwright/test";
 
@@ -14,7 +15,7 @@ import type { Browser, Page } from "@playwright/test";
  *
  *   1. Caminho feliz — semeia duas Pessoas (via Encaixe do Atendimento, sem
  *      Membro) → mescla como gestao-secretario → asserta o estado
- *      pós-mutação: a duplicata some da busca (SearchByNome exclui
+ *      pós-mutação: a duplicata some da busca (a busca exclui
  *      tombstoned) e a mesclagem reporta sucesso.
  *   2. Bloqueio — semeia duas Pessoas CADA UMA com Membro vinculado (via
  *      Novo membro) → um ator só-gestao (sem roles.membros) vê, já na
@@ -134,11 +135,7 @@ test.describe("mesclagem — caminho feliz (sem Membro)", () => {
         await page
           .getByRole("button", { name: "Encaixe", exact: true })
           .click();
-        await form.locator('input[type="text"]').nth(0).fill(nome);
-        await form.locator('input[type="text"]').nth(1).fill(telefone);
-        const criar = page.getByRole("button", { name: /^Criar/ });
-        await expect(criar).toBeVisible();
-        await criar.click();
+        await criarPessoaNoPicker(form, { nome: nome, contato: telefone });
         await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
         await page
           .getByRole("button", { name: "Registrar", exact: true })
@@ -212,7 +209,7 @@ test.describe("mesclagem — caminho feliz (sem Membro)", () => {
       ).toEqual([]);
 
       // Estado pós-mutação na BUSCA: nova busca não sugere mais a Pessoa
-      // mesclada (SearchByNome exclui tombstoned — Step 4/D5).
+      // mesclada (a busca exclui tombstoned — Step 4/D5).
       await page.getByRole("button", { name: "Nova mesclagem" }).click();
       const primeiraColuna = page.locator(".selecao-coluna").nth(0);
       await primeiraColuna
@@ -276,11 +273,10 @@ test.describe("mesclagem — sessão aberta sobrevive sem novo login", () => {
       await page.goto("/atendimento/recepcao");
       await page.getByRole("button", { name: "Encaixe", exact: true }).click();
       const form = page.locator('form:has-text("Registrar encaixe")');
-      await form.locator('input[type="text"]').nth(0).fill(ALVO_SESSAO_VIVA);
-      await form.locator('input[type="text"]').nth(1).fill("+14165558005");
-      const criar = page.getByRole("button", { name: /^Criar/ });
-      await expect(criar).toBeVisible();
-      await criar.click();
+      await criarPessoaNoPicker(form, {
+        nome: ALVO_SESSAO_VIVA,
+        contato: "+14165558005",
+      });
       await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
       await page
         .getByRole("button", { name: "Registrar", exact: true })
@@ -391,11 +387,7 @@ test.describe("mesclagem — bloqueio por falta de secretario", () => {
         await page.goto("/membros");
         await page.getByRole("button", { name: "Novo membro" }).click();
         const form = page.locator('form:has-text("Novo membro")');
-        await form.locator('input[type="text"]').nth(0).fill(nome);
-        await form.locator('input[type="text"]').nth(1).fill(telefone);
-        const criar = page.getByRole("button", { name: /^Criar/ });
-        await expect(criar).toBeVisible();
-        await criar.click();
+        await criarPessoaNoPicker(form, { nome: nome, contato: telefone });
         await expect(page.getByText("Vinculado ao catálogo")).toBeVisible();
         await page
           .getByRole("button", { name: "Cadastrar", exact: true })

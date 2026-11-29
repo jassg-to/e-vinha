@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/index.ts";
 import { EMULATOR_FIRESTORE, PROJECT_ID } from "./users.ts";
+import { criarPessoaNoPicker } from "./picker.ts";
 import { seedPessoa } from "./global-setup.ts";
 
 /**
@@ -334,10 +335,7 @@ test.describe("almoço — edição inline e menu de produtos", () => {
     // Preenche o nome (primeiro input texto da página) e resolve o vínculo —
     // P11: pessoaId passou a ser obrigatório na criação, "Criar reserva"
     // fica desabilitado até uma Pessoa ser selecionada/criada no picker.
-    await page.locator('input[type="text"]').first().fill("Novo E2E Produto");
-    await page
-      .getByRole("button", { name: 'Criar "Novo E2E Produto"' })
-      .click();
+    await criarPessoaNoPicker(page, { nome: "Novo E2E Produto" });
 
     // Menu 1-clique do produto — mesmo componente ReservaItemsEditor refatorado
     const produtoBtn = page.getByRole("button", {
