@@ -3,7 +3,7 @@
 > Status: PENDING
 > Runbook [MANUAL] one-time — padroniza os contatos/telefones **já gravados** (Pessoas e Membros)
 > pela ferramenta `cmd/migrar-contatos`.
-> Spec: `specs/telefone-padrao-busca-final/` (Analyst.md o quê, Architect.md §D9 como).
+> Spec: `specs/archive/2026-11-28-telefone-padrao-busca-final/` (Analyst.md o quê, Architect.md §D9 como).
 > **Produção acontece uma vez**, depois de ensaiar no emulador e em `test-evinha`.
 >
 > ⚠️ Esta ferramenta **regrava dado de produção** e **o valor original não é guardado em lugar
@@ -158,6 +158,6 @@ conhecida.
 
 - [IMPORTACAO_DADOS_REAIS.md](IMPORTACAO_DADOS_REAIS.md) — mesmas barreiras de destino; §7.2 (credencial
   de produção e backup)
-- `specs/telefone-padrao-busca-final/Architect.md` §D9 — desenho da migração
+- `specs/archive/2026-11-28-telefone-padrao-busca-final/Architect.md` §D9 — desenho da migração
 - `docs/business-rules/atendimento-fraterno/agendamentos.md` BR-AF-AGD-020/021 — regra de gravação e busca
 - [git-workflow.md](../conventions/git-workflow.md) §3 — deploy e preview channels

@@ -125,7 +125,7 @@ vuln: vuln-api vuln-web
 importar *ARGS:
     cd backend && go run ./cmd/importar --raiz "{{justfile_directory()}}" {{ARGS}}
 
-# --- Migração de contatos (specs/telefone-padrao-busca-final) ---
+# --- Migração de contatos (specs/archive/2026-11-28-telefone-padrao-busca-final) ---
 
 # Padroniza os contatos/telefones já gravados (E.164) e preenche as chaves de busca, no EMULADOR.
 # Sem --aplicar é SIMULAÇÃO: não grava nada. Nuvem (--nuvem) e produção (--producao) NÃO têm recipe,

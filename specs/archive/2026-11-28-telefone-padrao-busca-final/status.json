@@ -1,6 +1,6 @@
 {
   "feature": "telefone-padrao-busca-final",
-  "status": "complete",
+  "status": "archived",
   "current_step": 64,
   "total_steps": 64,
   "completed_steps": [
@@ -72,6 +72,7 @@
   "errors": [],
   "notes": [
     "Critic round 1 (2026-11-28): 3B/10W/8N aplicados (1N pulada, fora do escopo de escrita), 1 decisão aberta (R1-D1, rótulo da omnibar na Auditoria), veredito Blockers corrigidos, verificar na próxima rodada.",
-    "Critic round 2 (2026-11-28): 0B/7W/6N aplicados, 0 decisões abertas (R1-D1 decidida pela Liz: opção a, AuditFilter passa label=\"Autor\"), veredito Aprovado. Passo 54c adicionado (63 → 64)."
+    "Critic round 2 (2026-11-28): 0B/7W/6N aplicados, 0 decisões abertas (R1-D1 decidida pela Liz: opção a, AuditFilter passa label=\"Autor\"), veredito Aprovado. Passo 54c adicionado (63 → 64).",
+    "Eval rodada 1 (2026-11-28): PARTIAL PASS, E2/E3 para correção (corrigidos em 9d1fd87). Eval rodada 2 (2026-11-28): PARTIAL PASS com E1/E4/E5/E6/E7 aceitos; arquivada."
   ]
 }
