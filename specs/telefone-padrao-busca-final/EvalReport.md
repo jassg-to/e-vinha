@@ -78,3 +78,60 @@ Gate depois da correção: `just vet` + `just test` sob emulador (sem SKIP). Dep
 - [ ] **FAIL**
 
 **Push:** não elegível. O veredito não é PASS completo, e o *Baseline git* do Analyst registra o estado de sync "à frente (2 commits)", não "em sync".
+
+---
+
+# Rodada 2 — reavaliação após a correção (commit `9d1fd87`)
+
+> Contexto fresco. Escopo: confirmar E2 e E3 lendo o código, confirmar que nada regrediu e reabrir os aceitos (E1, E4, E5, E6) só se algo mudou. O diff de `9d1fd87` só toca 5 arquivos de backend (`membros/{service,service_test,handler_test}.go`, `pessoas/{contato,service}.go`), então a avaliação semântica foi feita direto sobre esse diff, sem spawnar outro revisor. Data: 2026-11-28.
+
+## Sensores computacionais (rodada 2)
+
+| Check | Resultado |
+|-------|-----------|
+| Backend vet (go vet) | ✅ 0 erros |
+| Backend tests **sob emulador** (stack viva reusada, `EVINHA_REQUIRE_EMULATOR=1`, `-p 1 -count=1 -v -cover`) | ✅ 13/13 pacotes `ok`, 0 `--- FAIL` |
+| Integration tests (`TestIntegration_*` `--- PASS`, não SKIP) | ✅ 411 `--- PASS: TestIntegration*`, 0 `--- SKIP` |
+| Testes novos de E2 | ✅ `TestTelefoneParaGravar` (6 subcasos) passa **também sem emulador** (`env -u FIRESTORE_EMULATOR_HOST go test -run TestTelefoneParaGravar ./internal/membros`); `TestHandler_Telefone_VoltaE164ParaSecretario` `--- PASS` sob emulador |
+| Backend coverage (pacotes tocados) | ✅ membros 89.7%, pessoas 89.7%, pessoasmerge 86.6%, migracaocontatos 81.2%, importacao 84.4%, carga 85.0% (iguais à rodada 1) · `cmd/migrar-contatos` 64.7% (E4, aceito, sem mudança) |
+| Frontend lint | ✅ 0 erros |
+| Frontend svelte-check | ✅ 0 erros, 0 warnings (757 arquivos) |
+| Frontend build | ✅ limpo |
+| Frontend tests (vitest, sem coverage) | ✅ 963/963 (74 arquivos). Terminou antes do e2e, sem rodar junto |
+| E2E Playwright (por último, re-semeia `adm@in`) | 1ª execução: 214/216 (`atendimento.test.ts:147`, `:198`; ver E5 revisto) · `atendimento.test.ts` sozinho: 18/18 · 2ª execução completa: ✅ 216/216 (re-semeou `adm@in`) |
+| Firestore rules | ✅ sem mudança |
+
+## E2 e E3 — verificação
+
+- **E2 ✅ resolvido.** `membros/service.go` ganhou o helper puro `telefoneParaGravar(*string) string` (nil → `""`, senão `pessoas.NormalizarContato`), usado nos dois caminhos: `CreateMembro` (`:392`) e `UpdateMembro` (`:678`, dentro de `if telefonePresent`). A semântica não mudou: `null` no PATCH continua `""` e o campo ausente continua intocado. Os testes:
+  - `service_test.go` `TestTelefoneParaGravar` cobre nil, vazio, só espaços, NANP formatado, `+` com espaços e texto não canonizável (só trim), tudo sem emulador.
+  - `handler_test.go` `TestHandler_Telefone_VoltaE164ParaSecretario` cobre o contrato HTTP: POST com `(416) 555-7392` → `+14165557392`, PATCH com `416 555 1234` → `+14165551234`, com secretário. Usa `setup(t)` com emulador, como os outros 9 testes do mesmo arquivo (padrão do pacote).
+- **E3 ✅ resolvido como prescrito.** `pessoas/contato.go:196` agora cita `buscarContato` (existe, `service.go:454`). `pessoas/service.go:572` agora cita `buscarPorNome` e `SearchOmnibar` (existem, `:424` e `:488`), sem número de linha. Sobra um resíduo, registrado como E7.
+- **Regressão:** nenhuma. O grep de símbolos antigos (`BuscaPor*|SearchByTelefone|SearchByNome|SearchByContato|DerivarChavesContato`) em código Go que não é de teste voltou vazio. O frontend não mudou desde `b1a70c9`.
+
+## Findings novos / revistos
+
+- **E7 — PADRÕES (⚠️, higiene, novo):** o comentário de `GetPessoaByID` (`backend/internal/pessoas/service.go:571-572`) diz "Quem sustenta callerRoles aqui são as duas irmãs deste mesmo pacote, buscarPorNome e SearchOmnibar". Mas `buscarPorNome(ctx, nome)` (`:424`) é privada e **não** recebe `callerRoles`. Só `SearchOmnibar` (`:488`) recebe. A frase veio literalmente da prescrição da rodada 1 deste relatório, e o coder a seguiu.
+- **E5 — E2E (⚠️, revisto):** a causa atribuída na rodada 1 (disputa de CPU com o `vitest --coverage`) está **errada**. Nesta rodada o vitest terminou antes, e a 1ª execução falhou nos mesmos dois testes. O `error-context.md` mostra a Recepção listando uma prescrição de passe "(pessoa não encontrada)", então o "Ninguém marcado para hoje" nunca aparece. A causa real é estado deixado pela suíte Go: os integration de `atendimento`/`pessoasmerge` limpam `prescricoes` no início e não no fim, e o `clearAgendamentos` do `atendimento.test.ts` não limpa `prescricoes`. Quem limpa é o `passes.test.ts`, que roda depois. Por isso a 2ª execução passa. Depois da 1ª execução, o emulador só tinha `audit`, `importacaoControle`, `pessoas` e `users`. O `atendimento.test.ts` sozinho deu 18/18. Esta feature não mexe em `prescricoes` nem nesse isolamento. Registrado como L-018 em `specs/STATE.md`.
+
+## Triagem (rodada 2)
+
+| ID | Critério | Finding | Decisão |
+|----|----------|---------|---------|
+| E2 | TESTS | testes do passo 6 em `membros` | **resolvido** em `9d1fd87` |
+| E3 | PADRÕES | comentários com símbolos inexistentes | **resolvido** em `9d1fd87` (resíduo em E7) |
+| E5 | E2E | falha do 1º e2e depois da suíte Go | **aceitar (motivo revisto)**: o isolamento entre a suíte Go e o e2e na coleção `prescricoes` vem de antes desta feature, que não toca `prescricoes`. Reproduz a mesma falha de forma determinística, com causa identificada no snapshot, e não é defeito do produto. A correção do teste fica como quick task sugerida na L-018. |
+| E7 | PADRÕES | comentário diz "duas irmãs" com `callerRoles`, mas `buscarPorNome` não recebe | **aceitar**: o argumento do comentário continua de pé (`SearchOmnibar`, irmã exportada, recebe `callerRoles`, e o precedente é local). O erro é de um adjetivo, e quem o introduziu foi a prescrição deste avaliador. Uma rodada inteira de coder + eval (suíte Go destrutiva + e2e) por uma palavra custa mais do que vale. Fica anotado aqui no relatório arquivado. |
+| E1, E4, E6 | — | aceitos na rodada 1 | **sem mudança**: nenhum arquivo envolvido foi alterado em `9d1fd87` |
+
+## Escolhidos para a rodada de correção (rodada 2)
+
+Nenhum.
+
+## Veredito (rodada 2)
+
+- [ ] **PASS**
+- [x] **PARTIAL PASS**, com todo ⚠️ aceito com motivo (E1, E4, E5, E6, E7) e nada a corrigir. Arquivada.
+- [ ] **FAIL**
+
+**Push:** não feito. O veredito não é PASS completo, e o *Baseline git* do Analyst registra "à frente (2 commits — merge do PR #2)", não "em sync".
