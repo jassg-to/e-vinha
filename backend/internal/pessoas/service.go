@@ -569,7 +569,7 @@ func parseNullableField(raw json.RawMessage) (present bool, value *string, err e
 // precedente é LOCAL, não a convenção — backend-go.md §4 diz que o par
 // (actorUID, callerRoles) foi substituído por Principal em toda assinatura, sem
 // carve-out para leitura. Quem sustenta callerRoles aqui são as duas irmãs deste
-// mesmo pacote, BuscaPorNome (:306) e SearchByTelefone (:340).
+// mesmo pacote, buscarPorNome e SearchOmnibar.
 //
 // Sem transação: leitura única, sem decisão dependente de escrita.
 func (s *Service) GetPessoaByID(ctx context.Context, callerRoles map[string]string, id string) (*PessoaDetail, error) {

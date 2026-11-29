@@ -420,3 +420,47 @@ func TestHandler_DeleteMembro_SecretarioRole_Returns204(t *testing.T) {
 		t.Errorf("esperava membro removido após DELETE")
 	}
 }
+
+// telefone-padrao-busca-final passo 6: o contrato HTTP devolve `telefone` em
+// E.164 para o secretário, tanto no create quanto no PATCH.
+func TestHandler_Telefone_VoltaE164ParaSecretario(t *testing.T) {
+	client, svc := setup(t)
+	defer client.Close()
+
+	pid := createTestPessoa(t, client, "Handler Telefone E164", nil)
+	router := seedSecretarioRouter(t, client, svc, "uid-secretario-tel")
+
+	do := func(method, path string, payload map[string]interface{}) MembroView {
+		t.Helper()
+		body, _ := json.Marshal(payload)
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer valid-token")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
+			t.Fatalf("%s %s: status %d: %s", method, path, rec.Code, rec.Body.String())
+		}
+		var v MembroView
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return v
+	}
+
+	created := do(http.MethodPost, "/", map[string]interface{}{"pessoaId": pid, "telefone": "(416) 555-7392"})
+	if created.Telefone == nil || *created.Telefone != "+14165557392" {
+		t.Errorf("create: telefone = %q, esperava +14165557392", deref(created.Telefone))
+	}
+	updated := do(http.MethodPatch, "/"+created.ID, map[string]interface{}{"telefone": "416 555 1234"})
+	if updated.Telefone == nil || *updated.Telefone != "+14165551234" {
+		t.Errorf("patch: telefone = %q, esperava +14165551234", deref(updated.Telefone))
+	}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return *s
+}

@@ -193,7 +193,7 @@ func reverterDigitos(phoneKey string) string {
 // o operador digita como vier (ramo `@`, ou uma busca digitada com
 // maiúscula) — normalizar É a mesma assimetria que CanonPhone já aplica ao
 // telefone (entrada crua vs. chave canônica). Chamada tanto na GRAVAÇÃO
-// (DerivarContato) quanto na CONSULTA (BuscaPorContato, Passo 8) — é
+// (DerivarContato) quanto na CONSULTA (buscarContato) — é
 // isso que faz "@Maria.Silva", "maria.silva" e "@maria.silva" acharem o
 // mesmo registro (Architect §Normalização de usernameKey).
 func normalizeUsernameKey(trimmed string) string {
