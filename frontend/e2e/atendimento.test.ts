@@ -20,6 +20,8 @@ import { criarPessoaNoPicker } from "./picker.ts";
  * rules, mesmo padrão do global-setup.ts).
  */
 
+const PRESCRICOES_URL = `${EMULATOR_FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/prescricoes`;
+const PASSES_URL = `${EMULATOR_FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/passes`;
 const AGENDAMENTOS_URL = `${EMULATOR_FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/agendamentos`;
 
 const ROTAS = [
@@ -28,8 +30,8 @@ const ROTAS = [
   "/atendimento/recepcao",
 ];
 
-async function clearAgendamentos(): Promise<void> {
-  const list = await fetch(AGENDAMENTOS_URL, {
+async function clearColecao(url: string): Promise<void> {
+  const list = await fetch(url, {
     headers: { Authorization: "Bearer owner" },
   });
   if (!list.ok) return; // coleção ainda não existe → nada a limpar
@@ -42,6 +44,17 @@ async function clearAgendamentos(): Promise<void> {
       headers: { Authorization: "Bearer owner" },
     });
   }
+}
+
+// Também limpa `prescricoes`/`passes` (L-018): os testes de integração Go de
+// `atendimento` e `pessoasmerge` deixam prescrições datadas de hoje no
+// emulador, e a Recepção (GET /checkin) as lista como "(pessoa não
+// encontrada)" — o que fazia os testes da lista do dia falharem na 1ª
+// execução depois de um `just test`.
+async function clearAgendamentos(): Promise<void> {
+  await clearColecao(AGENDAMENTOS_URL);
+  await clearColecao(PRESCRICOES_URL);
+  await clearColecao(PASSES_URL);
 }
 
 test.describe("matriz de acesso — rotas do módulo AF", () => {
