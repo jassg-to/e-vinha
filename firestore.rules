@@ -61,6 +61,17 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Compras de emergência do Almoço (lancamento-almoco D5/D10) — leitura para SPA com
+    // roles.almoco (onSnapshot do Caixa, que soma na Diferença do fundo). Escrita negada:
+    // toda mutação passa pelo backend. Regra-irmã de produtos: rules não cascateiam (AD-031).
+    match /eventos/{eventoId}/compras/{compraId} {
+      allow read: if request.auth != null
+        && get(/databases/$(database)/documents/pessoas/$(
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.pessoaId
+           )).data.roles.almoco != null;
+      allow write: if false;
+    }
+
     // Deny everything else
     match /{document=**} {
       allow read, write: if false;

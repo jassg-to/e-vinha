@@ -448,7 +448,7 @@ func TestIntegration_Reserva_ProdutoIlimitado_NaoToca(t *testing.T) {
 	}
 }
 
-// --- Integration tests de pagamento, check-in e trava RSV-015 ---
+// --- Integration tests de pagamento, check-in e remoção com check-in (RSV-015 revogada) ---
 
 func TestIntegration_RegisterPayment_AppendsMudaAPagar(t *testing.T) {
 	client := newTestClient(t)
@@ -659,7 +659,10 @@ func TestIntegration_UnsetCheckin_LimpaCheckedInAt(t *testing.T) {
 	}
 }
 
-func TestIntegration_DeleteReserva_RSV015_CheckInBloqueiaCancel(t *testing.T) {
+// RSV-015 (409 por check-in) foi REVOGADA (lancamento-almoco D4, AD-080): remover com
+// check-in agora é 200 e restaura capacidade. A intenção do teste original (a regra de
+// check-in no delete) passou a afirmar o comportamento novo.
+func TestIntegration_DeleteReserva_RSV015_CheckInPermiteRemocao(t *testing.T) {
 	client := newTestClient(t)
 	defer client.Close()
 	clearCollection(t, client, "eventos")
@@ -679,9 +682,31 @@ func TestIntegration_DeleteReserva_RSV015_CheckInBloqueiaCancel(t *testing.T) {
 		t.Fatalf("SetCheckin: %v", err)
 	}
 
-	// Tentar cancelar → deve retornar 409
-	_, err := svc.DeleteReserva(ctx, pessoas.Principal{PessoaID: "uid-rsv15", Roles: roles()}, ev.ID, rsv.ID)
-	expectHTTPError(t, err, 409)
+	meatAntes := readMeatRemaining(t, client, ev.ID)
+
+	// Remover com check-in → 200 (antes 409) e a capacidade volta
+	if _, err := svc.DeleteReserva(ctx, pessoas.Principal{PessoaID: "uid-rsv15", Roles: roles()}, ev.ID, rsv.ID); err != nil {
+		t.Fatalf("DeleteReserva com check-in deveria ser permitido: %v", err)
+	}
+	if got := readMeatRemaining(t, client, ev.ID); got != meatAntes+1 {
+		t.Errorf("meatRemaining = %v, esperava %v (restaurado)", got, meatAntes+1)
+	}
+}
+
+func readMeatRemaining(t *testing.T, client *firestore.Client, eventoID string) float64 {
+	t.Helper()
+	snap, err := client.Collection("eventos").Doc(eventoID).Get(context.Background())
+	if err != nil {
+		t.Fatalf("get evento: %v", err)
+	}
+	switch v := snap.Data()["meatRemaining"].(type) {
+	case float64:
+		return v
+	case int64:
+		return float64(v)
+	}
+	t.Fatalf("meatRemaining com tipo inesperado: %T", snap.Data()["meatRemaining"])
+	return 0
 }
 
 func TestIntegration_RegisterPayment_APagarZeroAceitaPagamento(t *testing.T) {

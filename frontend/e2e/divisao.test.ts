@@ -278,8 +278,9 @@ test.describe("almoço — divisão de reserva", () => {
     // Move 1 unidade do item "tradicional adulto" para o lado direito (nova reserva).
     // O input está na coluna esquerda (controls allocation for the right side).
     // R2-N-B: valueAsNumber coerção correta — fill + Tab dispara onchange.
+    // Entrada pelo Caixa (de=caixa): o rótulo é "para a reserva de agora" (lancamento-almoco D8).
     const qtyInput = page.getByLabel(
-      "Quantidade de tradicional adulto para a nova reserva",
+      "Quantidade de tradicional adulto para a reserva de agora",
     );
     await qtyInput.fill("1");
     await qtyInput.press("Tab");

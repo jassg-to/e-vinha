@@ -16,6 +16,8 @@ Prefixo: `BR-ALM-CXA`
 
 **BR-ALM-CXA-003** — _(revisado 2026-06-10)_ O display de pratos da cozinha muda de semântica conforme o estado das pools:
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** O modo de **exibição** (véspera × dia) continua decidido pelas vagas `null` × abertas; a **fase de gate** é decidida pela data (EVT-012/013/019). A Cozinha no dia mostra também "Falta servir" por tipo = não chegaram (infantil conta ½) + vagas, com a legenda "não chegaram + vagas; infantil conta ½".
+
 **Véspera do evento** (`tradicional_walkin_remaining IS NULL`) — conta **todas** as reservas, sem separar dine-in de takeout:
 - Exibe a contagem `Σ quantidade × peso(categoria)` para cada combinação tipo × categoria (ex.: `3 vegana·adulto`, `4 vegana·takeout-completo`, `20 tradicional·adulto`)
 - Exibe o total geral por tipo, somando todas as categorias (ex.: `vegana: 7`, `tradicional: 20`)
@@ -37,9 +39,13 @@ _(Antes de 2026-09-04, o escopo "da cozinha" não estava explícito e a regra er
 
 **BR-ALM-CXA-005** — _(revisado 2026-09-04)_ A visão do caixa exibe uma tabela compacta, uma linha por reserva, otimizada para monitor desktop. Colunas: nome · Chegou? (checkbox refletindo `checked_in_at != null`) · resumo de itens · A pagar · indicadores de método de pagamento. O controle de check-in é exibido para **toda** reserva, sem exceção por categoria de item — o checkbox reflete chegada presencial **ou** retirada de take-out (BR-ALM-RSV-013 revisada). O rótulo da coluna continua sendo `Chegou?`, sem distinção textual entre os dois gestos.
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** A lista é completa: cada item (pratos, produtos, acréscimo avulso) em sua própria linha de texto que quebra, sem corte; a coluna A pagar mostra "Pago $X" quando há pagamento. Linha anônima mostra a idade relativa ("há 3 minutos") no lugar do nome, e ordena depois das nomeadas.
+
 _(Antes desta revisão: reservas cujos itens eram todos de categoria takeout (`pote`, `takeout-completo`) exibiam um traço `—` no lugar do checkbox, sem controle algum. Erro de planejamento corrigido a pedido da dona do domínio, `caixa-checkin-takeout`/AD-050 — supersede a decisão registrada em `specs/archive/2026-06-09-caixa-tabela/Architect.md` §Riscos R2.)_
 
 **BR-ALM-CXA-006** — _(revisado 2026-09-04)_ A tabela suporta três modos de interação mutuamente exclusivos — ativar um desativa os outros:
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** A busca com termo nunca casa a linha anônima (sem nome nem contato); com o termo vazio ela aparece. Ordenar por nome põe as anônimas no fim, entre si por criação.
 
 | Modo | Comportamento |
 |---|---|
@@ -112,6 +118,8 @@ total = c100×100 + c50×50 + c20×20 + c10×10 + c5×5
 
 **BR-ALM-CXA-015** — _(revisado 2026-06-15, AD-035)_ A fórmula da Diferença depende da opção `fundoFinalIncluiInicial` do evento:
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** A Diferença soma as compras de emergência: valor = esperado − Σ dinheiro + Σ compras (nas duas variantes). Com 0 compras o valor é idêntico ao de antes. Ver BR-ALM-CXA-028.
+
 | Opção | Fórmula da Diferença | Contagens exigidas para disponibilidade |
 |-------|----------------------|-----------------------------------------|
 | **Não inclui** (`false`, **default**) | `total fundo_caixa_final − Σ dinheiro` | Apenas `fundo_caixa_final` |
@@ -124,6 +132,8 @@ Quando a opção é "não inclui", o `fundo_caixa_inicial` continua registrável
 **BR-ALM-CXA-016** — Uma Diferença de $0,00 indica que o dinheiro físico corresponde exatamente aos pagamentos em dinheiro registrados, exibida com indicador visual positivo. Diferenças não-zero são sinalizadas visualmente para atenção do tesoureiro.
 
 **BR-ALM-CXA-018** — _(adicionado 2026-06-15, AD-035)_ O evento armazena uma opção booleana `fundoFinalIncluiInicial` que declara se o fundo final inclui ou não o fundo inicial na gaveta:
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** A opção do fundo final não muda; a fórmula passa a somar as compras de emergência (CXA-015, CXA-028).
 
 - **Default (`false` / ausente):** O fundo final **não inclui** o fundo inicial — o troco foi devolvido antes da contagem final. A Diferença é calculada como `total final − Σ dinheiro` e está disponível assim que o fundo final for contado.
 - **Explícito `true`:** O fundo final **inclui** o fundo inicial na gaveta. A Diferença é calculada como `(total final − total inicial) − Σ dinheiro` e exige ambas as contagens.
@@ -140,11 +150,19 @@ Folha imprimível de conferência pós-evento (`/almoco/relatorio-financeiro`, g
 
 **BR-ALM-CXA-020** — Os pagamentos aparecem em três seções fixas, nesta ordem: Dinheiro, Square, E-transfer. Cada pagamento registrado ocupa uma linha com Nome (identidade da `Pessoa`), Valor (CAD), Forma e uma caixa ✓ em branco para ticar à caneta. As linhas seguem ordem alfabética de nome (pt-BR; nomes iguais desempatam por reserva). Uma reserva com vários pagamentos na mesma forma gera uma linha por pagamento; com formas diferentes, uma linha em cada seção. Cada seção termina com o subtotal (soma e quantidade de pagamentos, "0 pagamentos", "1 pagamento", "N pagamentos"). Seção sem pagamento aparece com "nenhum pagamento" e subtotal $0.00. Depois das três seções vem o total geral recebido (soma dos subtotais, em centavos).
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** Linhas de reserva anônima aparecem como "Walk-in anônimo · HH:mm" (hora de criação, Toronto 24h) e ordenam depois dos nomeados.
+
 **BR-ALM-CXA-021** — O topo da seção Dinheiro traz o bloco de fundo de caixa: fundo inicial, fundo final, Σ dinheiro e Diferença. Só exibe o que BR-ALM-CXA-015/018 já calculam, com as mesmas funções do Caixa, então o valor é idêntico ao da tela do Caixa. Contagem exigida e ausente aparece como "não contado" (nunca $0.00) e a Diferença fica indisponível. A Diferença usa símbolo e texto ("✓ Confere", "▲ Sobra", "▼ Falta", "⚠ Diferença indisponível"), legíveis em preto e branco. A Σ dinheiro é igual ao subtotal da seção Dinheiro.
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** O bloco de fundo ganha "+ Compras de emergência" (quando > 0) e a seção Dinheiro traz o bloco "Compras de emergência" (descrição, valor e total). O valor da Diferença é idêntico ao do Caixa.
 
 **BR-ALM-CXA-022** — A seção Pendências fica no fim da folha, depois do total geral recebido. Lista, numa lista única em ordem alfabética, toda reserva com A pagar > 0 (mesmo critério do filtro "Não pagos", BR-ALM-CXA-006; A pagar vem do backend, BR-ALM-RSV-009), com Nome · Telefone · A pagar · Chegou? (Sim/Não, conforme o check-in) · ✓. Reservas quitadas ou com pagamento a mais (BR-ALM-RSV-010) não entram. O telefone fica em branco quando a `Pessoa` não tem contato. O total pendente é mostrado à parte e não entra no total geral recebido. Sem pendência: "nenhuma pendência" e total $0.00.
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** Pendências: nomeados primeiro (pt-BR), depois os anônimos por hora de criação.
+
 **BR-ALM-CXA-023** — O cabeçalho identifica o evento (dd/MM/yyyy) e o momento de geração ("Gerado em dd/MM/yyyy HH:mm", Toronto, 24h), porque a folha reflete o estado no momento em que foi carregada. Na impressão somem a navegação, o seletor e os botões; o texto sai em preto sobre fundo branco. Reserva cuja `Pessoa` não resolve aparece com o placeholder de identidade ausente (BR-ALM-RSV-027) e o valor entra normalmente nos totais; o placeholder ordena antes dos nomes com letra. Reserva cancelada (hard delete) não aparece.
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** A carga do relatório inclui as compras de emergência, também no "Atualizar".
 
 ---
 
@@ -160,6 +178,8 @@ Caixa, Cozinha, Folha de takeout, Reservas de um evento e o atalho `/almoco/rese
 
 **BR-ALM-CXA-027** — Anotação da reserva no Caixa (BR-ALM-RSV-031): a linha da reserva mostra a anotação, quando não vazia, **em uma linha com reticências** na célula Nome, abaixo do nome e do contato; o texto completo, com as quebras, aparece ao passar o mouse (`title`) e na expansão de edição. Ela é **editável** na expansão de edição e no walk-in (campo logo depois da pessoa). Mudar a anotação conta como rascunho sujo: vale a recusa de trocar de evento ou de abrir outra expansão (BR-ALM-CXA-025) e o "Descartar".
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** A linha anônima também mostra a anotação, como as demais.
+
 ---
 
 ## Localização
@@ -172,3 +192,5 @@ Caixa, Cozinha, Folha de takeout, Reservas de um evento e o atalho `/almoco/rese
 | Datas | ISO-8601: `YYYY-MM-DD` |
 | Horas | Formato 24h: `HH:MM` |
 | Dias e meses | Em português: `segunda-feira`, `janeiro`, etc. |
+
+**BR-ALM-CXA-028** — _(adicionado 2026-12-04, lancamento-almoco, AD-080)_ **Compras de emergência.** O Caixa registra compras feitas com dinheiro do fundo durante o evento (descrição de 1 a 200 caracteres, valor > 0 em centavos CAD), em `eventos/{id}/compras`, ao vivo (`onSnapshot`) e dentro da janela de edição de 90 dias, como as reservas. Cada criação, edição (antes → depois) e remoção grava um audit na mesma transação. A soma entra na Diferença do fundo (CXA-015) e no Relatório financeiro (CXA-021). `DeleteEvento` remove as compras em cascata.

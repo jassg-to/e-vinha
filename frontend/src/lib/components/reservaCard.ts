@@ -1,5 +1,6 @@
 import type { Reserva } from "$lib/types";
 import { formatCAD, classificarAPagar } from "$lib/format";
+import { ROTULO_ANONIMO } from "$lib/identidadeReservas";
 
 export interface ReservaCardData {
   nome: string;
@@ -28,7 +29,8 @@ export function deriveReservaCardData(r: Reserva): ReservaCardData {
   const labelResumo = totalItens === 1 ? "1 item" : `${totalItens} itens`;
 
   return {
-    nome: r.name,
+    // Walk-in anônimo (lancamento-almoco D1): name vem vazio do servidor; o rótulo é da tela.
+    nome: r.anonimo ? ROTULO_ANONIMO : r.name,
     totalItens,
     totalCents,
     aPagarCents,

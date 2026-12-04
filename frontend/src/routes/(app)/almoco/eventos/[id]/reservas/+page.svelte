@@ -26,6 +26,9 @@
   import { snackbarStore } from "$lib/stores/snackbar";
   import { contactLink, formatarContato } from "$lib/contato";
   import PaymentForm from "$lib/components/PaymentForm.svelte";
+  import RemoverReservaConfirm from "$lib/components/RemoverReservaConfirm.svelte";
+  import { avisosRemocao } from "$lib/remocaoReserva";
+  import { ROTULO_ANONIMO } from "$lib/identidadeReservas";
   import PaymentList from "$lib/components/PaymentList.svelte";
   import VagasRestantes from "$lib/components/VagasRestantes.svelte";
   import {
@@ -76,9 +79,9 @@
   );
   // ID da reserva cuja área de pagamento está expandida (null = nenhuma)
   let pagandoReservaId = $state<string | null>(null);
-  // ID da reserva cuja confirmação de cancelamento está expandida (null = nenhuma)
+  // ID da reserva cuja confirmação de remoção está expandida (null = nenhuma)
   let cancelandoReservaId = $state<string | null>(null);
-  // IDs com ação em progresso (pagamento/cancelamento)
+  // IDs com ação em progresso (pagamento/remoção)
   let emAndamento = $state<Set<string>>(new Set());
 
   onMount(async () => {
@@ -238,17 +241,17 @@
       await api.deleteReserva(eventoId, r.id);
       reservas = reservas.filter((rv) => rv.id !== r.id);
       cancelandoReservaId = null;
-      snackbarStore.show({ text: "Reserva cancelada.", severity: "info" });
+      snackbarStore.show({ text: "Reserva removida.", severity: "info" });
       // Ressincroniza os totais de carne/vegana do topo (capacidade liberada).
       // Página não-realtime: o backend já recalculou; relemos o evento por id.
-      // Falha de refetch não reverte o cancelamento — apenas avisa que os totais
+      // Falha de refetch não reverte a remoção — apenas avisa que os totais
       // podem estar defasados até um reload.
       try {
         const eventos = await api.listEventos();
         eventoAtual = eventos.find((e) => e.id === eventoId) ?? eventoAtual;
       } catch {
         snackbarStore.show({
-          text: "Reserva cancelada, mas os totais podem estar desatualizados — recarregue a página.",
+          text: "Reserva removida, mas os totais podem estar desatualizados — recarregue a página.",
           severity: "warning",
         });
       }
@@ -419,10 +422,11 @@
                     ? "Pagamentos"
                     : "Registrar pagamento"}
               </Button>
-              <!-- RSV-015: ocultar "Cancelar reserva" quando reserva possui check-in (defesa em profundidade — backend também rejeita com 409) -->
-              {#if !r.checkedInAt}
+              <!-- Remoção sempre permitida (RSV-015 revogada, lancamento-almoco D4): o check-in
+                   e os pagamentos aparecem como avisos na confirmação. -->
+              <span class="btn-remover-reserva">
                 <Button
-                  variant="text"
+                  variant="outlined"
                   disabled={emAndamento.has(r.id)}
                   onclick={() => {
                     cancelandoReservaId =
@@ -430,9 +434,12 @@
                     pagandoReservaId = null;
                   }}
                 >
-                  {cancelandoReservaId === r.id ? "Fechar" : "Cancelar reserva"}
+                  <span class="material-symbols-outlined" aria-hidden="true"
+                    >delete</span
+                  >
+                  {cancelandoReservaId === r.id ? "Fechar" : "Remover reserva"}
                 </Button>
-              {/if}
+              </span>
             </div>
           </div>
 
@@ -482,30 +489,16 @@
             </div>
           {/if}
 
-          <!-- Área de confirmação de cancelamento (expandível) -->
+          <!-- Área de confirmação de remoção (expandível) -->
           {#if cancelandoReservaId === r.id}
             <div class="item-cancelar">
-              <p class="cancelar-pergunta">
-                Cancelar reserva de <strong>{r.name}</strong>?
-              </p>
-              <div class="cancelar-acoes">
-                <Button
-                  variant="filled"
-                  type="button"
-                  disabled={emAndamento.has(r.id)}
-                  onclick={() => onCancelar(r)}
-                >
-                  Confirmar cancelamento
-                </Button>
-                <Button
-                  variant="text"
-                  type="button"
-                  disabled={emAndamento.has(r.id)}
-                  onclick={() => (cancelandoReservaId = null)}
-                >
-                  Voltar
-                </Button>
-              </div>
+              <RemoverReservaConfirm
+                rotulo={r.anonimo ? ROTULO_ANONIMO : r.name}
+                avisos={avisosRemocao(r)}
+                disabled={emAndamento.has(r.id)}
+                onconfirm={() => onCancelar(r)}
+                oncancel={() => (cancelandoReservaId = null)}
+              />
             </div>
           {/if}
         </li>
@@ -688,14 +681,8 @@
     flex-direction: column;
     gap: 0.75rem;
   }
-  .cancelar-pergunta {
-    margin: 0;
-    font: var(--m3-body-medium);
-    color: var(--m3c-on-surface);
-  }
-  .cancelar-acoes {
-    display: flex;
-    gap: 0.5rem;
-    flex-wrap: wrap;
+  .btn-remover-reserva :global(button) {
+    color: var(--m3c-error);
+    border-color: var(--m3c-error);
   }
 </style>

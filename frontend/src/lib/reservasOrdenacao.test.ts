@@ -142,3 +142,39 @@ describe("persistência da ordem", () => {
     expect(() => salvarOrdem("atualizacao")).not.toThrow();
   });
 });
+
+describe("ordenarReservas — anônimas (lancamento-almoco D1, Critic R1-W3)", () => {
+  const anon = (id: string, createdAt: string, updatedAt: string) =>
+    ({ id, name: "", anonimo: true, createdAt, updatedAt }) as Reserva;
+  const nomeada = (id: string, name: string, updatedAt: string) =>
+    ({
+      id,
+      name,
+      anonimo: false,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt,
+    }) as Reserva;
+  const lista = [
+    anon("a2", "2026-06-01T11:00:00Z", "2026-06-01T11:00:00Z"),
+    nomeada("z", "Zélia", "2026-06-01T09:00:00Z"),
+    anon("a1", "2026-06-01T10:00:00Z", "2026-06-01T12:00:00Z"),
+    nomeada("o", PLACEHOLDER_IDENTIDADE_AUSENTE, "2026-06-01T08:00:00Z"),
+    nomeada("b", "Bia", "2026-06-01T07:00:00Z"),
+  ];
+  it("por nome: órfã, nomeadas, anônimas por createdAt", () => {
+    expect(ids(ordenarReservas(lista, "nome"))).toEqual([
+      "o",
+      "b",
+      "z",
+      "a1",
+      "a2",
+    ]);
+  });
+  it("por atualização: desempate de mesma data também põe anônimas no fim", () => {
+    const iguais = [
+      anon("a1", "2026-06-01T10:00:00Z", "2026-06-01T12:00:00Z"),
+      nomeada("n", "Ana", "2026-06-01T12:00:00Z"),
+    ];
+    expect(ids(ordenarReservas(iguais, "atualizacao"))).toEqual(["n", "a1"]);
+  });
+});

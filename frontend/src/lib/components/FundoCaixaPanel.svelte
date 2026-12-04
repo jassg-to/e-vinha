@@ -10,6 +10,10 @@
     eventoId: string;
     evento: Evento | null;
     somaDinheiroCents: number;
+    // Σ compras de emergência do evento (lancamento-almoco D5), em centavos. Entra na
+    // Diferença; a linha "+ Compras de emergência" só aparece quando > 0, então sem compras
+    // o painel fica idêntico ao de antes.
+    somaComprasCents?: number;
     // Só de saída (o pai faz bind:): rascunho não salvo em alguma seção /
     // gravação em voo. O Caixa usa as duas na guarda da troca de evento.
     sujo?: boolean;
@@ -20,6 +24,7 @@
     eventoId,
     evento,
     somaDinheiroCents,
+    somaComprasCents = 0,
     sujo = $bindable(false),
     salvando = $bindable(false),
   }: Props = $props();
@@ -95,6 +100,7 @@
       inicial: evento?.fundoCaixaInicial ?? null,
       final: evento?.fundoCaixaFinal ?? null,
       somaDinheiroCents,
+      somaComprasCents,
       incluiInicial,
     }),
   );
@@ -434,6 +440,14 @@
                   >{formatCAD(diferenca.somaDinheiroCents)}</td
                 >
               </tr>
+              {#if diferenca.somaComprasCents > 0}
+                <tr>
+                  <td>+ Compras de emergência</td>
+                  <td class="valor-col"
+                    >{formatCAD(diferenca.somaComprasCents)}</td
+                  >
+                </tr>
+              {/if}
               <tr class="diferenca-liquida">
                 <td><strong>Diferença líquida</strong></td>
                 <td class="valor-col">

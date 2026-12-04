@@ -134,7 +134,9 @@ Voluntário responsável pelo controle financeiro durante o evento. Trabalha em 
 - Adicionar itens de prato, bebidas, sobremesas e acréscimos avulsos a reservas
 - Registrar pagamentos (dinheiro, Square, e-transfer) com suporte a pagamentos parciais
 - Dividir reservas quando um grupo chega em ondas separadas
-- Criar reservas sem-reserva (walk-ins que chegam sem reserva prévia)
+- Criar reservas sem-reserva (walk-ins que chegam sem reserva prévia), com ou sem pessoa (walk-in anônimo) e já com o pagamento junto
+- Remover uma reserva (sempre permitido; a confirmação avisa de check-in e pagamentos)
+- Registrar compras de emergência feitas com o dinheiro do fundo (entram na Diferença)
 - Forçar reservas mesmo com `reservations_open = false` ou capacidade esgotada
 - Registrar fundo de caixa inicial e contagem final de cédulas/moedas canadenses
 - Conferir os pagamentos do evento no relatório financeiro impresso (dinheiro no dia; Square e e-transfer na semana) e ver quem ainda deve
@@ -161,7 +163,7 @@ Voluntário na cozinha do centro durante o evento. Usa o celular para monitorar 
 **Dispositivo:** celular (mobile-first, alvos de toque grandes).
 
 **Principais tarefas:**
-- Visualizar o painel de pratos por tipo (na véspera: meta de preparo; no dia: "não chegaram" + pools walk-in)
+- Visualizar o painel de pratos por tipo (na véspera: meta de preparo; no dia: "não chegaram" + pools walk-in + "falta servir", em que o infantil conta ½)
 - Alocar pools de walk-in por tipo no dia do evento (`tradicional_walkin_remaining`, `simples_walkin_remaining`, `vegan_walkin_remaining`)
 - Abrir e fechar walk-ins por tipo zerando ou editando as pools
 - Criar e gerenciar produtos (sobremesas do dia com estoque, bebidas ilimitadas)

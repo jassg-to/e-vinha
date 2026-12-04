@@ -218,7 +218,7 @@ test.describe("almoço — divisão de reserva pelo caixa", () => {
 
     // Move 1 unidade do item "tradicional adulto" para o lado direito
     const qtyInput = page.getByLabel(
-      "Quantidade de tradicional adulto para a nova reserva",
+      "Quantidade de tradicional adulto para a reserva de agora",
     );
     await qtyInput.fill("1");
     await qtyInput.press("Tab");

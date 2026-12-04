@@ -12,6 +12,8 @@ import {
   classificarAPagar,
   formatDateTimeBR,
   formatDiaMesHoraBR,
+  idadeRelativa,
+  formatHoraBR,
 } from "$lib/format";
 
 describe("formatCAD", () => {
@@ -179,5 +181,33 @@ describe("formatDiaMesHoraBR", () => {
     expect(formatDiaMesHoraBR(new Date("2026-07-15T16:00:00Z"))).toBe(
       "15/07 12:00",
     );
+  });
+});
+
+describe("idadeRelativa", () => {
+  const base = Date.parse("2026-12-04T15:00:00Z");
+  const iso = (offsetMs: number) => new Date(base - offsetMs).toISOString();
+  it("< 60 s", () =>
+    expect(idadeRelativa(iso(30_000), base)).toBe("há menos de 1 minuto"));
+  it("1 min", () =>
+    expect(idadeRelativa(iso(60_000), base)).toBe("há 1 minuto"));
+  it("N minutos", () =>
+    expect(idadeRelativa(iso(59 * 60_000 + 59_000), base)).toBe(
+      "há 59 minutos",
+    ));
+  it("2 minutos", () =>
+    expect(idadeRelativa(iso(120_000), base)).toBe("há 2 minutos"));
+  it("≥ 60 min", () => {
+    expect(idadeRelativa(iso(60 * 60_000), base)).toBe("há 1 h 00 min");
+    expect(idadeRelativa(iso(125 * 60_000), base)).toBe("há 2 h 05 min");
+  });
+  it("futuro (relógio adiantado)", () =>
+    expect(idadeRelativa(iso(-5 * 60_000), base)).toBe("há menos de 1 minuto"));
+});
+
+describe("formatHoraBR", () => {
+  it("HH:mm em Toronto, 24h", () => {
+    expect(formatHoraBR(new Date("2026-12-04T17:34:00Z"))).toBe("12:34");
+    expect(formatHoraBR(new Date("2026-12-04T05:05:00Z"))).toBe("00:05");
   });
 });

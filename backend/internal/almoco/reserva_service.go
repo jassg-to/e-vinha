@@ -94,6 +94,17 @@ func pessoaIdentity(snap *firestore.DocumentSnapshot) (name, contact string) {
 	return name, contact
 }
 
+// identidadeDaReserva devolve name/contact para a resposta de uma reserva
+// (lancamento-almoco D1). Reserva anônima devolve "", "" (o SPA mostra o rótulo próprio);
+// qualquer outra delega a pessoaIdentity, inclusive o placeholder da órfã legada
+// (pessoaId "" com anonimo false, BR-ALM-RSV-027), que NÃO vira anônima em silêncio.
+func identidadeDaReserva(r *Reserva, snap *firestore.DocumentSnapshot) (name, contact string) {
+	if r.Anonimo {
+		return "", ""
+	}
+	return pessoaIdentity(snap)
+}
+
 // curarVinculo regrava r.PessoaID para o id canônico de carona (F1, A4) —
 // SÓ quando canonicalID é não-vazio e difere do que já está persistido.
 // Cadeia irrecuperável devolve "" de ResolveChainSoft; curar sem exigir
@@ -172,7 +183,9 @@ func dineInWeightByType(items []ReservaItem) (trad, simp, veg float64) {
 //   - edição:      oldItems+newItems → consumo = Δ (novoPeso − velhoPeso)
 //   - cancelamento: newItems=nil  → consumo = −velhoPeso (restaura)
 //
-// Pool pode ir a negativo (overbooking — BR-ALM-EVT-019); nunca bloqueia operação.
+// Pool pode ir a negativo (overbooking — BR-ALM-EVT-019). Esta função continua sem
+// bloquear nada: quem pede confirmação é estourosVagas, no gate de 3 tipos (D2 da
+// spec lancamento-almoco), que usa a vaga como gatilho a partir do dia do evento.
 func walkinPoolUpdates(ev *Evento, oldItems, newItems []ReservaItem) []firestore.Update {
 	oldTrad, oldSimp, oldVeg := dineInWeightByType(oldItems)
 	newTrad, newSimp, newVeg := dineInWeightByType(newItems)
@@ -338,6 +351,10 @@ func snapToReserva(snap *firestore.DocumentSnapshot) *Reserva {
 	if v, ok := data["pessoaId"].(string); ok {
 		r.PessoaID = v
 	}
+	// Ausente = false (toda reserva anterior ao lancamento-almoco, D1).
+	if v, ok := data["anonimo"].(bool); ok {
+		r.Anonimo = v
+	}
 	// Reserva antiga sem o campo = anotação vazia (D1). items[].notes legado é ignorado (D5).
 	if v, ok := data["anotacao"].(string); ok {
 		r.Anotacao = v
@@ -423,7 +440,7 @@ func (s *Service) RegisterPayment(ctx context.Context, pr pessoas.Principal, eve
 		if err != nil {
 			return err
 		}
-		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
+		r.Name, r.Contact = identidadeDaReserva(r, pessoaSnap)
 
 		// --- ESCRITAS ---
 		r.Payments = append(r.Payments, p.Payments...)
@@ -491,7 +508,7 @@ func (s *Service) RevokePayment(ctx context.Context, pr pessoas.Principal,
 		if err != nil {
 			return err
 		}
-		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
+		r.Name, r.Contact = identidadeDaReserva(r, pessoaSnap)
 
 		// --- GUARD DE CONCORRÊNCIA ---
 		if len(r.Payments) != p.ExpectedCount || index < 0 || index >= len(r.Payments) {
@@ -572,7 +589,7 @@ func (s *Service) EditPayment(ctx context.Context, pr pessoas.Principal,
 		if err != nil {
 			return err
 		}
-		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
+		r.Name, r.Contact = identidadeDaReserva(r, pessoaSnap)
 
 		// --- GUARD DE CONCORRÊNCIA ---
 		if len(r.Payments) != p.ExpectedCount || index < 0 || index >= len(r.Payments) {
@@ -647,7 +664,7 @@ func (s *Service) SetCheckin(ctx context.Context, pr pessoas.Principal, eventoID
 		if err != nil {
 			return err
 		}
-		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
+		r.Name, r.Contact = identidadeDaReserva(r, pessoaSnap)
 
 		// --- ESCRITAS ---
 		now := time.Now().UTC()
@@ -718,7 +735,7 @@ func (s *Service) SetCheckinEm(ctx context.Context, pr pessoas.Principal, evento
 		if err != nil {
 			return err
 		}
-		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
+		r.Name, r.Contact = identidadeDaReserva(r, pessoaSnap)
 
 		// --- ESCRITAS ---
 		checkin := quando
@@ -781,7 +798,7 @@ func (s *Service) UnsetCheckin(ctx context.Context, pr pessoas.Principal, evento
 		if err != nil {
 			return err
 		}
-		r.Name, r.Contact = pessoaIdentity(pessoaSnap)
+		r.Name, r.Contact = identidadeDaReserva(r, pessoaSnap)
 
 		// --- ESCRITAS ---
 		now := time.Now().UTC()
@@ -811,8 +828,8 @@ func (s *Service) UnsetCheckin(ctx context.Context, pr pessoas.Principal, evento
 	return result, nil
 }
 
-// DeleteReserva cancela uma reserva (hard delete) restaurando capacidade e estoque.
-// RSV-015: rejeita com 409 se a reserva já possui check-in (checkedInAt != nil).
+// DeleteReserva remove uma reserva (hard delete) restaurando capacidade, pools e estoque,
+// inclusive com check-in e pagamentos (D4); o audit registra os dois.
 func (s *Service) DeleteReserva(ctx context.Context, pr pessoas.Principal, eventoID, reservaID string) (*DeleteReservaResult, error) {
 	if err := requireAlmoco(pr.Roles); err != nil {
 		return nil, err
@@ -836,10 +853,8 @@ func (s *Service) DeleteReserva(ctx context.Context, pr pessoas.Principal, event
 			return err
 		}
 		reserva := snapToReserva(rSnap)
-		// RSV-015: impede cancelamento de reserva com check-in.
-		if reserva.CheckedInAt != nil {
-			return &HTTPError{Code: http.StatusConflict, Message: "não é possível cancelar uma reserva com check-in"}
-		}
+		// RSV-015 (409 por check-in) REVOGADA (lancamento-almoco D4, AD-080): remover é
+		// sempre permitido; o check-in e os pagamentos entram no audit (detalheRemocao).
 		// P11 (R2-B2): o audit de cancelamento interpola reserva.Name — sem
 		// isto seria degradação silenciosa (compila, vet limpo, nenhum teste
 		// vermelho). ResolveChainSoft trata PessoaID vazio, tombstone irrecuperável e
@@ -850,7 +865,7 @@ func (s *Service) DeleteReserva(ctx context.Context, pr pessoas.Principal, event
 		if err != nil {
 			return err
 		}
-		reserva.Name, reserva.Contact = pessoaIdentity(pessoaSnap)
+		reserva.Name, reserva.Contact = identidadeDaReserva(reserva, pessoaSnap)
 
 		produtoSnaps := make(map[string]*firestore.DocumentSnapshot, len(reserva.ProductItems))
 		for _, pi := range reserva.ProductItems {
@@ -897,9 +912,13 @@ func (s *Service) DeleteReserva(ctx context.Context, pr pessoas.Principal, event
 		if err := tx.Delete(reservaRef); err != nil {
 			return err
 		}
+		rotulo := reserva.Name
+		if reserva.Anonimo {
+			rotulo = "walk-in anônimo"
+		}
 		return tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
 			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID,
-				fmt.Sprintf("reserva cancelada em evento %s: %s", eventoID, reserva.Name)))
+				fmt.Sprintf("reserva removida em evento %s: %s", eventoID, rotulo)+detalheRemocao(reserva)))
 	})
 	if err != nil {
 		return nil, err
@@ -959,7 +978,7 @@ func (s *Service) ListReservas(ctx context.Context, callerRoles map[string]strin
 		return nil, err
 	}
 	for _, r := range reservas {
-		r.Name, r.Contact = pessoaIdentity(resolved[r.PessoaID].Snap)
+		r.Name, r.Contact = identidadeDaReserva(r, resolved[r.PessoaID].Snap)
 	}
 	sort.Slice(reservas, func(i, j int) bool {
 		return reservas[i].CreatedAt.Before(reservas[j].CreatedAt)
@@ -1003,7 +1022,8 @@ func (s *Service) CreateReserva(ctx context.Context, pr pessoas.Principal, event
 	}
 	// pessoaId é obrigatório na criação (P11): ausente, null ou "" (após
 	// TrimSpace) → 400 "pessoa é obrigatória", antes de qualquer I/O
-	// (Architect §1). JSON inválido (ex.: número) → 400 explícito em vez de
+	// (Architect §1), EXCETO no walk-in (lancamento-almoco D1): vazio com walkIn
+	// grava reserva anônima. JSON inválido (ex.: número) → 400 explícito em vez de
 	// reserva órfã em silêncio (R1-C3, preservado).
 	_, pessoaIDVal, err := parseNullableField(p.PessoaID)
 	if err != nil {
@@ -1013,13 +1033,22 @@ func (s *Service) CreateReserva(ctx context.Context, pr pessoas.Principal, event
 	if pessoaIDVal != nil {
 		pessoaID = strings.TrimSpace(*pessoaIDVal)
 	}
-	if pessoaID == "" {
+	if pessoaID == "" && !p.WalkIn {
 		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "pessoa é obrigatória"}
 	}
+	anonimo := pessoaID == ""
 	if err := validateReservaPayload(p); err != nil {
 		return nil, err
 	}
+	if err := validarPagamentosPayload(p.Payments); err != nil {
+		return nil, err
+	}
 	anotacao, err := normalizarAnotacao(p.Anotacao)
+	if err != nil {
+		return nil, err
+	}
+	// "Hoje" em Toronto lido antes da tx, erro propagado (nunca default silencioso, D2).
+	hoje, err := todayToronto()
 	if err != nil {
 		return nil, err
 	}
@@ -1061,21 +1090,25 @@ func (s *Service) CreateReserva(ctx context.Context, pr pessoas.Principal, event
 			}
 			produtoSnaps[pid] = snap
 		}
-		pessoaSnap, err := tx.Get(s.fs.Collection(pessoas.Collection).Doc(pessoaID))
-		if status.Code(err) == codes.NotFound {
-			return &HTTPError{Code: http.StatusBadRequest, Message: "pessoa não encontrada"}
-		}
-		if err != nil {
-			return err
-		}
-		// Assimetria intencional com UpdateReserva (~L1044): aqui na criação o
-		// id vem de um picker que acabou de buscar, então tombstone é sinal de
-		// corrida — rejeitar e pedir nova busca é a resposta certa. Na edição
-		// o id vem de um registro antigo e rejeitar viraria beco sem saída
-		// (CriticReview Fase 3, Risco §1, opção (a) — condição: as duas
-		// metades se citam).
-		if pessoas.MergedIntoFromSnap(pessoaSnap) != "" {
-			return &HTTPError{Code: http.StatusBadRequest, Message: "esta pessoa foi mesclada com outra; busque novamente"}
+		// Anônimo (D1) não lê pessoas: não há vínculo a validar.
+		var pessoaSnap *firestore.DocumentSnapshot
+		if !anonimo {
+			pessoaSnap, err = tx.Get(s.fs.Collection(pessoas.Collection).Doc(pessoaID))
+			if status.Code(err) == codes.NotFound {
+				return &HTTPError{Code: http.StatusBadRequest, Message: "pessoa não encontrada"}
+			}
+			if err != nil {
+				return err
+			}
+			// Assimetria intencional com UpdateReserva (~L1044): aqui na criação o
+			// id vem de um picker que acabou de buscar, então tombstone é sinal de
+			// corrida — rejeitar e pedir nova busca é a resposta certa. Na edição
+			// o id vem de um registro antigo e rejeitar viraria beco sem saída
+			// (CriticReview Fase 3, Risco §1, opção (a) — condição: as duas
+			// metades se citam).
+			if pessoas.MergedIntoFromSnap(pessoaSnap) != "" {
+				return &HTTPError{Code: http.StatusBadRequest, Message: "esta pessoa foi mesclada com outra; busque novamente"}
+			}
 		}
 
 		// --- DECISÕES ---
@@ -1092,22 +1125,41 @@ func (s *Service) CreateReserva(ctx context.Context, pr pessoas.Principal, event
 		// quente de criação do balcão não se justifica para fechar uma janela
 		// que a cura (A4) já fecha com o uso. Não "consertar" isto pagando as
 		// leituras extras — ver Analyst.md §Regras e restrições.
-		if !p.Force {
+		//
+		// Gate por fase (D2, §Esquema de contadores): gate de 3 tipos (dia do evento em
+		// diante, ou Caixa = walk-in) coleta TODOS os estouros e devolve um único 409 com
+		// `estouros`; gate de 2 grupos (período de reservas, fora do Caixa) mantém as
+		// mensagens de hoje, primeiro erro vence. O anônimo nunca dispara pessoa duplicada
+		// (BR-ALM-RSV-027 não se aplica a ele).
+		tresTipos := usaGateTresTipos(ev, hoje, p.WalkIn)
+		var estouros []Estouro
+		if !p.Force && !anonimo {
 			for _, rs := range reservaSnaps {
 				ex := snapToReserva(rs)
 				if ex.PessoaID == pessoaID {
-					return &HTTPError{Code: http.StatusConflict, Message: MsgPessoaDuplicadaNoEvento}
+					if !tresTipos {
+						return &HTTPError{Code: http.StatusConflict, Message: MsgPessoaDuplicadaNoEvento}
+					}
+					estouros = append(estouros, Estouro{Motivo: "pessoa-duplicada"})
+					break
 				}
 			}
 		}
 		meatΔ, veganΔ := capacityDelta(payloadToItems(p.Items))
 		newMeat := ev.MeatRemaining - meatΔ
 		newVegan := ev.VeganRemaining - veganΔ
-		if !p.Force && newMeat < 0 {
-			return &HTTPError{Code: http.StatusConflict, Message: "capacidade de carne insuficiente"}
-		}
-		if !p.Force && newVegan < 0 {
-			return &HTTPError{Code: http.StatusConflict, Message: "capacidade de vegana insuficiente"}
+		if tresTipos {
+			if !p.Force {
+				estouros = append(estouros, estourosVagas(ev, nil, payloadToItems(p.Items))...)
+			}
+		} else {
+			// Q6 (b): só pede confirmação quando a operação aumenta o grupo.
+			if !p.Force && meatΔ > 0 && newMeat < 0 {
+				return &HTTPError{Code: http.StatusConflict, Message: "capacidade de carne insuficiente"}
+			}
+			if !p.Force && veganΔ > 0 && newVegan < 0 {
+				return &HTTPError{Code: http.StatusConflict, Message: "capacidade de vegana insuficiente"}
+			}
 		}
 
 		type produtoUpdate struct {
@@ -1130,12 +1182,19 @@ func (s *Service) CreateReserva(ctx context.Context, pr pessoas.Principal, event
 			}
 			newR := prod.Remaining - pi.Quantity
 			if !p.Force && newR < 0 {
-				return &HTTPError{Code: http.StatusConflict, Message: fmt.Sprintf("estoque insuficiente para o produto '%s'", prod.Name)}
+				if !tresTipos {
+					return &HTTPError{Code: http.StatusConflict, Message: fmt.Sprintf("estoque insuficiente para o produto '%s'", prod.Name)}
+				}
+				estouros = append(estouros, Estouro{Motivo: "estoque", Nome: prod.Name})
+				continue
 			}
 			if p.Force && newR < 0 {
 				newR = 0 // piso em 0, Opção C — produto nunca fica negativo
 			}
 			produtoUpdates = append(produtoUpdates, produtoUpdate{ref: snap.Ref, newRemaining: newR})
+		}
+		if len(estouros) > 0 {
+			return &HTTPError{Code: http.StatusConflict, Message: mensagemEstouros(estouros), Estouros: estouros}
 		}
 
 		// --- ESCRITAS ---
@@ -1147,22 +1206,22 @@ func (s *Service) CreateReserva(ctx context.Context, pr pessoas.Principal, event
 		if p.WalkIn {
 			checkedInAt = &now
 		}
-		identName, identContact := pessoaIdentity(pessoaSnap)
+		payments := append([]Payment{}, p.Payments...) // nil → [] (D3)
 		reserva := &Reserva{
 			ID:           reservaRef.ID,
-			Name:         identName,
-			Contact:      identContact,
 			Items:        payloadToItems(p.Items),
 			ProductItems: productItems,
 			ExtraCharge:  p.ExtraCharge,
-			Payments:     []Payment{},
+			Payments:     payments,
 			CheckedInAt:  checkedInAt,
 			CreatedAt:    now,
 			UpdatedAt:    now,
 			CreatedBy:    pr.PessoaID,
 			PessoaID:     pessoaID,
+			Anonimo:      anonimo,
 			Anotacao:     anotacao,
 		}
+		reserva.Name, reserva.Contact = identidadeDaReserva(reserva, pessoaSnap)
 		if err := tx.Create(reservaRef, reservaData(reserva)); err != nil {
 			return err
 		}
@@ -1187,6 +1246,10 @@ func (s *Service) CreateReserva(ctx context.Context, pr pessoas.Principal, event
 		if p.WalkIn {
 			auditMsg = fmt.Sprintf("reserva walk-in criada (já presente) em evento %s: %s", eventoID, reserva.Name)
 		}
+		if anonimo {
+			auditMsg = fmt.Sprintf("reserva walk-in anônima criada (já presente) em evento %s", eventoID)
+		}
+		auditMsg += sufixoPagamentoJunto(p.Payments)
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
 			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaRef.ID, auditMsg)); err != nil {
 			return err
@@ -1213,27 +1276,32 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 	if err := validateReservaPayload(p); err != nil {
 		return nil, err
 	}
+	if err := validarPagamentosPayload(p.Payments); err != nil {
+		return nil, err
+	}
 	anotacao, err := normalizarAnotacao(p.Anotacao)
 	if err != nil {
 		return nil, err
 	}
 	// pessoaId no PATCH (P11, revoga o desvínculo da P10/D7): ausente
 	// preserva old.PessoaID (resolvido dentro da tx), "<id>" resolve a cadeia
-	// e grava a canônica; null/"" passa a ser 400 "pessoa é obrigatória",
-	// pré-transação — não há mais caminho de desvínculo. JSON inválido → 400
-	// antes de qualquer I/O, mesma mensagem do POST.
+	// e grava a canônica; null/"" é 400 "pessoa é obrigatória" em reserva NÃO
+	// anônima — não há caminho de desvínculo. Desde lancamento-almoco (D1) essa
+	// recusa depende do estado atual (a anônima segue anônima), então é decidida
+	// DENTRO da tx, depois de ler old. JSON inválido → 400 antes de qualquer I/O,
+	// mesma mensagem do POST.
 	pessoaPresent, pessoaVal, err := parseNullableField(p.PessoaID)
 	if err != nil {
 		return nil, &HTTPError{Code: http.StatusBadRequest, Message: "valor inválido para pessoaId"}
 	}
-	if pessoaPresent {
-		trimmed := ""
-		if pessoaVal != nil {
-			trimmed = strings.TrimSpace(*pessoaVal)
-		}
-		if trimmed == "" {
-			return nil, &HTTPError{Code: http.StatusBadRequest, Message: "pessoa é obrigatória"}
-		}
+	pessoaTrimmed := ""
+	if pessoaVal != nil {
+		pessoaTrimmed = strings.TrimSpace(*pessoaVal)
+	}
+	// "Hoje" em Toronto lido antes da tx, erro propagado (D2).
+	hoje, err := todayToronto()
+	if err != nil {
+		return nil, err
 	}
 
 	// coletar todos os produtoIds distintos da união (antigos ∪ novos) — lidos na tx
@@ -1263,6 +1331,14 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 		}
 		old := snapToReserva(rSnap)
 
+		// pessoaId presente mas vazio/null: não anônima → 400 (P11); anônima → segue o
+		// ramo no-op de vínculo (o `else` abaixo), nunca o ramo de vincular: com null,
+		// pessoaVal é nil (panic) e com "" chamaria resolveVinculoChain("") (Critic R4-W1).
+		if pessoaPresent && pessoaTrimmed == "" && !old.Anonimo {
+			return &HTTPError{Code: http.StatusBadRequest, Message: "pessoa é obrigatória"}
+		}
+		vincular := pessoaPresent && pessoaTrimmed != ""
+
 		// resolução do vínculo (P10, revoga D7): ausente preserva old.PessoaID;
 		// null/"" desvincula; "<id>" resolve a cadeia de mesclagem e grava a canônica,
 		// nunca o tombstone. tx.Get explícito dentro do bloco de leituras — nunca fora
@@ -1289,14 +1365,11 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 		// nunca acontece no ramo pessoaPresent, que já é a troca explícita
 		// pedida pela operadora (A4).
 		pessoaCurada := false
-		if pessoaPresent {
-			// trimmed vazio já foi rejeitado pré-transação (400 "pessoa é
-			// obrigatória") — chegar aqui com pessoaPresent implica valor
-			// não-vazio.
-			trimmedPessoaID := strings.TrimSpace(*pessoaVal)
+		if vincular {
+			// vazio/null já foi tratado acima (400 ou no-op) — aqui o valor é não-vazio.
 			canonicalID, snap, err := resolveVinculoChain(func(id string) (*firestore.DocumentSnapshot, error) {
 				return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
-			}, trimmedPessoaID)
+			}, pessoaTrimmed)
 			if err != nil {
 				return err
 			}
@@ -1326,7 +1399,7 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 		// pessoaCurada é DISTINTA (R7): true só quando o ramo no-op regravou o
 		// vínculo de carona, nunca quando a operadora pediu a troca (pessoaTrocada)
 		// — os dois viram frases separadas no mesmo audit, nunca uma no lugar da outra.
-		pessoaTrocada := pessoaPresent && newPessoaID != old.PessoaID
+		pessoaTrocada := vincular && newPessoaID != old.PessoaID
 
 		// ler todas as outras reservas para unicidade
 		allReservaSnaps, err := tx.Documents(eventoRef.Collection(reservasSub)).GetAll()
@@ -1374,6 +1447,9 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 		}
 
 		// --- DECISÕES ---
+		// Gate por fase (D2): ver CreateReserva. `caixa` vem do corpo do PATCH (exceção E).
+		tresTipos := usaGateTresTipos(ev, hoje, p.Caixa)
+		var estouros []Estouro
 		if !p.Force {
 			// 409 soft de pessoa duplicada no evento: só dispara quando o vínculo de
 			// fato MUDA (Q3) — reeditar itens de uma reserva já vinculada não pode
@@ -1394,7 +1470,11 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 					}
 					ex := snapToReserva(rs)
 					if ex.PessoaID == newPessoaID {
-						return &HTTPError{Code: http.StatusConflict, Message: MsgPessoaDuplicadaNoEvento}
+						if !tresTipos {
+							return &HTTPError{Code: http.StatusConflict, Message: MsgPessoaDuplicadaNoEvento}
+						}
+						estouros = append(estouros, Estouro{Motivo: "pessoa-duplicada"})
+						break
 					}
 				}
 			}
@@ -1408,11 +1488,18 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 		veganΔ := newVeganΔ - oldVeganΔ
 		newMeat := ev.MeatRemaining - meatΔ
 		newVegan := ev.VeganRemaining - veganΔ
-		if !p.Force && newMeat < 0 {
-			return &HTTPError{Code: http.StatusConflict, Message: "capacidade de carne insuficiente"}
-		}
-		if !p.Force && newVegan < 0 {
-			return &HTTPError{Code: http.StatusConflict, Message: "capacidade de vegana insuficiente"}
+		if tresTipos {
+			if !p.Force {
+				estouros = append(estouros, estourosVagas(ev, old.Items, newItems)...)
+			}
+		} else {
+			// Q6 (b): só pede confirmação quando a edição aumenta o grupo.
+			if !p.Force && meatΔ > 0 && newMeat < 0 {
+				return &HTTPError{Code: http.StatusConflict, Message: "capacidade de carne insuficiente"}
+			}
+			if !p.Force && veganΔ > 0 && newVegan < 0 {
+				return &HTTPError{Code: http.StatusConflict, Message: "capacidade de vegana insuficiente"}
+			}
 		}
 
 		// delta de estoque de produto + snapshot
@@ -1460,12 +1547,19 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 			Δ := pi.Quantity - oldQtyMap[pi.ProdutoID] // positivo = mais consumo, negativo = devolução
 			newR := prod.Remaining - Δ
 			if !p.Force && newR < 0 {
-				return &HTTPError{Code: http.StatusConflict, Message: fmt.Sprintf("estoque insuficiente para o produto '%s'", prod.Name)}
+				if !tresTipos {
+					return &HTTPError{Code: http.StatusConflict, Message: fmt.Sprintf("estoque insuficiente para o produto '%s'", prod.Name)}
+				}
+				estouros = append(estouros, Estouro{Motivo: "estoque", Nome: prod.Name})
+				continue
 			}
 			if p.Force && newR < 0 {
 				newR = 0 // piso em 0, Opção C
 			}
 			produtoUpdates = append(produtoUpdates, produtoUpdate{ref: snap.Ref, newRemaining: newR})
+		}
+		if len(estouros) > 0 {
+			return &HTTPError{Code: http.StatusConflict, Message: mensagemEstouros(estouros), Estouros: estouros}
 		}
 		// produtos só-antigos (sendo removidos): restaurar remaining se existente e não-ilimitado
 		for _, oldPI := range old.ProductItems {
@@ -1487,22 +1581,25 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 
 		// --- ESCRITAS ---
 		now := time.Now().UTC()
-		identName, identContact := pessoaIdentity(identSnap)
+		// Payments: append dos pagamentos que vieram junto (D3); a validação foi pré-I/O.
+		pagamentos := append(append([]Payment{}, old.Payments...), p.Payments...)
 		reserva := &Reserva{
 			ID:           reservaID,
-			Name:         identName,
-			Contact:      identContact,
 			Items:        newItems,
 			ProductItems: productItems,
 			ExtraCharge:  p.ExtraCharge,
-			Payments:     old.Payments,
+			Payments:     pagamentos,
 			CheckedInAt:  old.CheckedInAt,
 			CreatedAt:    old.CreatedAt,
 			CreatedBy:    old.CreatedBy,
 			UpdatedAt:    now,
 			PessoaID:     newPessoaID, // mutável via PATCH (P10, revoga D7) — três estados via parseNullableField acima
 			Anotacao:     anotacao,    // full replace (D3); montado campo a campo, não a partir de old
+			// Montado campo a campo (Critic R1-W6): sem isto o tx.Set grava anonimo=false e a
+			// anônima vira órfã legada na primeira edição. Vincular a uma pessoa limpa o flag.
+			Anonimo: old.Anonimo && newPessoaID == "",
 		}
+		reserva.Name, reserva.Contact = identidadeDaReserva(reserva, identSnap)
 		if err := tx.Set(reservaRef, reservaData(reserva)); err != nil {
 			return err
 		}
@@ -1523,7 +1620,11 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 				return err
 			}
 		}
-		detalhe := fmt.Sprintf("reserva editada em evento %s: %s", eventoID, reserva.Name)
+		rotulo := reserva.Name
+		if reserva.Anonimo {
+			rotulo = "walk-in anônimo"
+		}
+		detalhe := fmt.Sprintf("reserva editada em evento %s: %s", eventoID, rotulo)
 		if pessoaTrocada {
 			switch {
 			case old.PessoaID == "":
@@ -1539,6 +1640,7 @@ func (s *Service) UpdateReserva(ctx context.Context, pr pessoas.Principal, event
 		if pessoaCurada {
 			detalhe += pessoas.SufixoCuraVinculo
 		}
+		detalhe += sufixoPagamentoJunto(p.Payments)
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
 			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID, detalhe)); err != nil {
 			return err
@@ -1594,6 +1696,125 @@ func reservaData(r *Reserva) map[string]interface{} {
 		"createdBy":    r.CreatedBy,
 		"updatedAt":    r.UpdatedAt,
 		"pessoaId":     r.PessoaID,
+		"anonimo":      r.Anonimo,
 		"anotacao":     r.Anotacao,
 	}
+}
+
+// estourosVagas devolve os tipos de vaga de walk-in que a operação estoura (D2):
+// pool do tipo não nil, Δt > 0 (a operação consome mais vaga do tipo) e pool − Δt < 0.
+// Ordem fixa: tradicional, simples, vegana. Pool nil (sem vagas abertas) nunca dispara
+// (Q7 (a)); edição que só tira itens numa pool já negativa também não (Δt <= 0).
+func estourosVagas(ev *Evento, oldItems, newItems []ReservaItem) []Estouro {
+	oldTrad, oldSimp, oldVeg := dineInWeightByType(oldItems)
+	newTrad, newSimp, newVeg := dineInWeightByType(newItems)
+	var out []Estouro
+	check := func(nome string, pool *float64, delta float64) {
+		if pool != nil && delta > 0 && *pool-delta < 0 {
+			out = append(out, Estouro{Motivo: "vaga", Nome: nome})
+		}
+	}
+	check("tradicional", ev.TradicionalWalkinRemaining, newTrad-oldTrad)
+	check("simples", ev.SimplesWalkinRemaining, newSimp-oldSimp)
+	check("vegana", ev.VeganWalkinRemaining, newVeg-oldVeg)
+	return out
+}
+
+// mensagemEstouros compõe a mensagem pt-BR do 409 de estouro: pessoa duplicada, vagas
+// (na ordem recebida), estoque (na ordem recebida). Cada motivo é uma frase com inicial
+// maiúscula terminada em ponto, separadas por espaço. A frase de pessoa é
+// MsgPessoaDuplicadaNoEvento com a inicial maiúscula (a constante não muda).
+func mensagemEstouros(estouros []Estouro) string {
+	var vagas, produtos []string
+	pessoa := false
+	for _, e := range estouros {
+		switch e.Motivo {
+		case "pessoa-duplicada":
+			pessoa = true
+		case "vaga":
+			vagas = append(vagas, e.Nome)
+		case "estoque":
+			produtos = append(produtos, e.Nome)
+		}
+	}
+	var frases []string
+	if pessoa {
+		m := MsgPessoaDuplicadaNoEvento
+		frases = append(frases, strings.ToUpper(m[:1])+m[1:]+".")
+	}
+	if len(vagas) > 0 {
+		frases = append(frases, "Sem vaga de walk-in: "+strings.Join(vagas, ", ")+".")
+	}
+	if len(produtos) > 0 {
+		frases = append(frases, "Estoque esgotado: "+strings.Join(produtos, ", ")+".")
+	}
+	return strings.Join(frases, " ")
+}
+
+// detalheRemocao monta o sufixo do audit de remoção (D4): "; tinha check-in" e
+// "; pagamentos removidos: total N centavos (dinheiro A, square B, etransfer C)", só com
+// os métodos de valor > 0. Reserva sem check-in nem pagamento → "".
+func detalheRemocao(r *Reserva) string {
+	out := ""
+	if r.CheckedInAt != nil {
+		out += "; tinha check-in"
+	}
+	total := 0
+	por := map[string]int{}
+	for _, p := range r.Payments {
+		total += p.Amount
+		por[p.Method] += p.Amount
+	}
+	if total > 0 {
+		var partes []string
+		for _, m := range []string{"dinheiro", "square", "etransfer"} {
+			if por[m] > 0 {
+				partes = append(partes, fmt.Sprintf("%s %d", m, por[m]))
+			}
+		}
+		out += fmt.Sprintf("; pagamentos removidos: total %d centavos (%s)", total, strings.Join(partes, ", "))
+	}
+	return out
+}
+
+// usaGateTresTipos decide a fase do gate (D2, §Esquema de contadores): o gate de 2 grupos
+// (carne/vegana) só vale no período de reservas (ev.Date > hoje, comparação de strings ISO
+// date-only) e fora do Caixa; do dia do evento em diante (datas passadas na janela de 90
+// dias incluídas, Q8 (a)) ou pelo Caixa (exceção E) vale o de 3 tipos, que só gera "vaga"
+// quando as vagas estão abertas (Q7 (a)).
+func usaGateTresTipos(ev *Evento, hoje string, caixa bool) bool {
+	return !(ev.Date > hoje && !caixa)
+}
+
+// validarPagamentosPayload valida, antes de qualquer I/O, os pagamentos que vêm junto do
+// pedido (D3). Lista vazia ou ausente = sem pagamento.
+func validarPagamentosPayload(pagamentos []Payment) error {
+	for _, pay := range pagamentos {
+		if err := validateSinglePayment(pay); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sufixoPagamentoJunto é o sufixo de audit de create/update com pagamento junto (D3):
+// "; pagamento registrado (dinheiro 2500, square 1000 centavos)". Sem pagamento → "".
+func sufixoPagamentoJunto(pagamentos []Payment) string {
+	if len(pagamentos) == 0 {
+		return ""
+	}
+	partes := make([]string, len(pagamentos))
+	for i, p := range pagamentos {
+		partes[i] = fmt.Sprintf("%s %d", p.Method, p.Amount)
+	}
+	return "; pagamento registrado (" + strings.Join(partes, ", ") + " centavos)"
+}
+
+// rotuloAudit é o nome da reserva nas mensagens de audit: "walk-in anônimo" no lugar do
+// nome vazio da reserva anônima (D1).
+func rotuloAudit(r *Reserva) string {
+	if r.Anonimo {
+		return "walk-in anônimo"
+	}
+	return r.Name
 }

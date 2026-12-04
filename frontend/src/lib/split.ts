@@ -160,3 +160,61 @@ export function isDivisible(reserva: Reserva): boolean {
   if (units === 0 && extra >= 2) return true;
   return false;
 }
+
+/** Qual das duas reservas (a original, que mantém o ID, ou a nova) uma coluna mostra. */
+export type LadoDivisao = "original" | "nova";
+
+/** Rótulos e ordem das colunas da divisão (lancamento-almoco D8). */
+export interface RotulosDivisao {
+  /** Ordem visual das colunas, da esquerda para a direita. */
+  ordem: [LadoDivisao, LadoDivisao];
+  /** Título de cada coluna. */
+  titulo: Record<LadoDivisao, string>;
+  /** Rótulo do campo de anotação de cada coluna. */
+  anotacao: Record<LadoDivisao, string>;
+  /** Sufixo dos aria-labels dos inputs que decidem quanto vai para a NOVA reserva. */
+  ariaNova: string;
+  /** Texto da seção Pagamentos: para onde vai o valor digitado. */
+  textoPagamentos: string;
+  /** Seta da linha de pagamento: o input da nova fica à direita ("→") ou à esquerda ("←"). */
+  setaPagamento: "→" | "←";
+  /** Aviso de lado sem valor efetivo, por coluna (nomeia a coluna). */
+  avisoSemValor: Record<LadoDivisao, string>;
+}
+
+/**
+ * rotulosDivisao decide ordem e textos da tela de divisão. Pelo Caixa (deCaixa) a coluna da
+ * nova vem primeiro e se chama "Agora" (a reserva que a pessoa leva já) e a original vem
+ * depois, "Depois"; fora do Caixa fica como antes ("Original" à esquerda, "Nova" à direita).
+ * O payload da API não muda: só a apresentação.
+ */
+export function rotulosDivisao(deCaixa: boolean): RotulosDivisao {
+  if (deCaixa) {
+    return {
+      ordem: ["nova", "original"],
+      titulo: { nova: "Agora", original: "Depois" },
+      anotacao: { nova: "Anotação (agora)", original: "Anotação (depois)" },
+      ariaNova: "para a reserva de agora",
+      textoPagamentos:
+        "Quanto de cada método vai para a reserva de agora (à esquerda).",
+      setaPagamento: "←",
+      avisoSemValor: {
+        nova: "⚠ Agora sem valor efetivo.",
+        original: "⚠ Depois sem valor efetivo.",
+      },
+    };
+  }
+  return {
+    ordem: ["original", "nova"],
+    titulo: { original: "Original", nova: "Nova" },
+    anotacao: { original: "Anotação (original)", nova: "Anotação (nova)" },
+    ariaNova: "para a nova reserva",
+    textoPagamentos:
+      "Quanto de cada método vai para a nova reserva (à direita).",
+    setaPagamento: "→",
+    avisoSemValor: {
+      original: "⚠ Lado esquerdo sem valor efetivo.",
+      nova: "⚠ Lado direito sem valor efetivo.",
+    },
+  };
+}

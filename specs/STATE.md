@@ -5,7 +5,7 @@
 > Quando uma decisão é revisitada, NÃO renumera: adiciona um novo AD-NNN com `(supersedes AD-XXX)` e marca o antigo com `Superseded by AD-NNN em YYYY-MM-DD`.
 > `CLAUDE.md` é canônico para stack, índice, invariantes que sangraram e convenções gerais; `conventions/X.md` é canônica para o domínio X; este ledger registra decisões com data e contexto. Inversão registrada em AD-020 (2026-05-25).
 > Phase B do harness (AD-018) adicionou hooks Node .mjs que bloqueiam arquivamento de spec sem atualização aqui. O ritual agora é enforçado automaticamente. Phase C do harness (AD-019) adicionou enforcement local (lefthook) + CI gates em PR + branch protection assimétrica.
-> Próxima entrada disponível: AD-080, B-002, L-019.
+> Próxima entrada disponível: AD-081, B-002, L-019.
 
 ---
 
@@ -1121,6 +1121,18 @@ testes `cliente_test.go`, `fontes_test.go`, `almoco_test.go`, `executor_almoco_t
 **Pendente (dona):** rodar a migração — emulador → `test-evinha` → produção, com backup (runbook `MIGRACAO_CONTATOS.md`); a ordem de rollout (deploy de `test` com backend e frontend juntos, depois migrar, depois `main`) está no runbook.
 
 ---
+
+### AD-080: Lançamento do almoço — walk-in anônimo, gate por fase (2 vs 3 contadores) com estouros estruturados, pagamento junto, remoção sempre permitida e compras de emergência (`lancamento-almoco`)
+
+**Decisão (2026-12-04).** Pacote de D1 a D5 da spec `specs/lancamento-almoco`, tudo aditivo (sem migração):
+
+- **D1, anônimo persistido:** `reservas.anonimo: bool` (ausente = `false`), invariante `anonimo ⇒ pessoaId == ""`, só nascido do walk-in do Caixa; distingue o anônimo da órfã legada (BR-ALM-RSV-027). Entra em `reservaData`/`snapToReserva` e nos literais campo a campo de `UpdateReserva`/`SplitReserva`. **Revoga em parte o AD-046** (vínculo obrigatório) só no walk-in; Nova reserva e importador seguem exigindo pessoa.
+- **D2, gate por fase:** decidido no servidor por `todayToronto()` + vagas. `date > hoje` fora do Caixa = gate de 2 grupos (só com `Δ > 0`, Q6 (b)); do dia do evento em diante (datas passadas na janela incluídas, Q8 (a)) ou pelo Caixa = gate de 3 tipos de vaga, que só gera "vaga" com vagas abertas (Q7 (a)). 409 com `estouros` (`vaga`, `estoque`, `pessoa-duplicada`) = confirmável, e uma confirmação lista tudo; 409 sem `estouros` (ex.: janela de 90 dias) não é. Flag `caixa` no PATCH (e `walkIn` no POST) só serve à exceção E (Caixa no período de reservas não checa prato). Sai a checkbox "Forçar" do Caixa.
+- **D3, pagamento junto:** `payments` opcional em POST/PATCH da reserva (append no PATCH), validado pré-I/O, na mesma transação do pedido e do audit. `PaymentForm` ganha modo embutido com rascunho no chamador.
+- **D4, remoção:** **revoga a BR-ALM-RSV-015**; `DeleteReserva` sempre permitido, audit rico (`detalheRemocao`), UI "Remover" com avisos (`RemoverReservaConfirm`).
+- **D5, compras de emergência:** subcoleção `eventos/{id}/compras` (rules novas, leitura `roles.almoco`; escrita só pelo backend), realtime no Caixa, soma na Diferença do fundo e no Relatório; descritor no inventário do reset do importador; cascata no `DeleteEvento`.
+
+**Divergências do Architect.md registradas no código:** o teste de `writeServiceError` vive em `handler_estouros_internal_test.go` (package interno, a função não é exportada); `PaymentForm` usa o próprio `rascunho` como estado em todos os modos (default interno quando não há `bind:`).
 
 ## Considerações abertas (C)
 

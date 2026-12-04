@@ -5,6 +5,8 @@ import {
   sortRows,
   hasDineIn,
   paymentMethods,
+  resumoItensCaixa,
+  totalPago,
   type Linha,
 } from "$lib/caixaTable";
 
@@ -25,6 +27,7 @@ function makeLinha(overrides: Partial<Linha> = {}): Linha {
     createdBy: "uid1",
     updatedAt: "2026-06-01T00:00:00Z",
     pessoaId: "",
+    anonimo: false,
     anotacao: "",
     ...overrides,
   };
@@ -384,5 +387,76 @@ describe("paymentMethods", () => {
       ],
     });
     expect(paymentMethods(r)).toEqual(["dinheiro", "square"]);
+  });
+});
+
+describe("walk-in anônimo (lancamento-almoco D1)", () => {
+  const anon = (id: string, createdAt: string) =>
+    makeLinha({ id, name: "", anonimo: true, pessoaId: "", createdAt });
+
+  it("filterBySearch com termo não casa linha anônima; termo vazio mantém", () => {
+    const rows = [anon("a1", "2026-06-01T10:00:00Z"), makeLinha({ id: "n1" })];
+    expect(filterBySearch(rows, "ana").map((r) => r.id)).toEqual(["n1"]);
+    expect(filterBySearch(rows, "").map((r) => r.id)).toEqual(["a1", "n1"]);
+  });
+
+  it("sortRows por nome (e padrão, ord null) põe anônimas depois, entre si por createdAt", () => {
+    const rows = [
+      anon("a2", "2026-06-01T11:00:00Z"),
+      makeLinha({ id: "z", name: "Zélia" }),
+      anon("a1", "2026-06-01T10:00:00Z"),
+      makeLinha({ id: "b", name: "Bia" }),
+    ];
+    const ids = (o: Parameters<typeof sortRows>[1]) =>
+      sortRows(rows, o).map((r) => r.id);
+    expect(ids({ coluna: "nome", dir: "asc" })).toEqual(["b", "z", "a1", "a2"]);
+    expect(ids(null)).toEqual(["b", "z", "a1", "a2"]);
+    expect(ids({ coluna: "nome", dir: "desc" })).toEqual([
+      "a2",
+      "a1",
+      "z",
+      "b",
+    ]);
+  });
+});
+
+describe("resumoItensCaixa", () => {
+  it("lista pratos, produtos e acréscimo, nessa ordem", () => {
+    const r = makeLinha({
+      items: [
+        { type: "tradicional", categoria: "adulto", quantidade: 2 },
+        { type: "vegana", categoria: "infantil", quantidade: 1 },
+      ],
+      productItems: [
+        { produtoId: "p", name: "Pudim", price: 500, quantity: 1 },
+      ],
+      extraCharge: 500,
+    });
+    expect(resumoItensCaixa(r)).toEqual([
+      "2× tradicional (adulto)",
+      "1× vegana (infantil)",
+      "1× Pudim",
+      "Acréscimo $5.00",
+    ]);
+  });
+
+  it("sem produtos nem acréscimo, só os pratos", () => {
+    expect(resumoItensCaixa(makeLinha())).toEqual(["1× tradicional (adulto)"]);
+  });
+});
+
+describe("totalPago", () => {
+  it("soma os pagamentos", () => {
+    expect(totalPago(makeLinha())).toBe(0);
+    expect(
+      totalPago(
+        makeLinha({
+          payments: [
+            { method: "dinheiro", amount: 1000 },
+            { method: "square", amount: 250 },
+          ],
+        }),
+      ),
+    ).toBe(1250);
   });
 });

@@ -71,3 +71,33 @@ describe("subscribeReservas — pessoaId", () => {
     expect(reservas[0].pessoaId).toBe("");
   });
 });
+
+// anonimo (lancamento-almoco D1): true só com `anonimo === true`; ausente = false.
+describe("subscribeReservas — anonimo", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lê anonimo: true e trata ausente como false", () => {
+    let capturedCallback: ((snap: unknown) => void) | undefined;
+    vi.mocked(onSnapshot).mockImplementation((_ref, cb) => {
+      capturedCallback = cb as (snap: unknown) => void;
+      return () => {};
+    });
+    const onData = vi.fn();
+    subscribeReservas("evt-1", onData, vi.fn());
+    capturedCallback!(
+      fireSnapshot([
+        { id: "a", data: { anonimo: true, pessoaId: "" } },
+        { id: "b", data: { pessoaId: "" } },
+        { id: "c", data: { anonimo: "true" } },
+      ]),
+    );
+    const [reservas] = onData.mock.calls[0];
+    expect(reservas.map((r: { anonimo: boolean }) => r.anonimo)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+});

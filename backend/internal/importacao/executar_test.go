@@ -50,6 +50,7 @@ func TestVerificarAlvo_EstadoAntes_ContaTodosOsDescritores(t *testing.T) {
 			"eventos":                       5,
 			chaveContagem("reservas", true): 431,
 			chaveContagem("produtos", true): 17,
+			chaveContagem("compras", true):  6,
 			"agendamentos":                  9,
 			"passes":                        3,
 			"prescricoes":                   2,
@@ -66,7 +67,7 @@ func TestVerificarAlvo_EstadoAntes_ContaTodosOsDescritores(t *testing.T) {
 	}
 
 	esperado := map[string]int{
-		"eventos": 5, "reservas": 431, "produtos": 17,
+		"eventos": 5, "reservas": 431, "produtos": 17, "compras": 6,
 		"agendamentos": 9, "passes": 3, "prescricoes": 2, "inscricoesServicoMensal": 1, "servicosMensais": 4,
 		"membros": 20,
 	}

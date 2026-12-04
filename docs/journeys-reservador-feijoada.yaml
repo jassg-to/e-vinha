@@ -23,7 +23,7 @@ resumo_regras:
   - "Evento mensal com capacidade de carne (meat) e vegana independentes; remaining = 0 bloqueia novas reservas de carne ou vegana respectivamente (BR-ALM-EVT-007 a BR-ALM-EVT-013)"
   - "Itens de prato definidos por (type, mode, adults, children); a reserva tem uma anotação de texto livre, até 500 caracteres (BR-ALM-RSV-031), no lugar da antiga nota por item; combinação (type, mode) única por reserva (BR-ALM-RSV-003, BR-ALM-RSV-004)"
   - "Meia-entrada (children > 0) é exclusivamente presencial (mode = aqui); takeout com children rejeita (BR-ALM-RSV-005, BR-ALM-EVT-023)"
-  - "Reservas com check-in feito não podem ser canceladas; botão de cancelamento não exibido (BR-ALM-RSV-015)"
+  - "Remover reserva é sempre permitido, inclusive com check-in; a confirmação avisa do check-in e dos pagamentos (BR-ALM-RSV-015 revogada, lancamento-almoco AD-080)"
   - "reservations_open = false bloqueia o formulário público; caixa pode ignorar este bloqueio (BR-ALM-EVT-014)"
   - "Preços dependem do modo — presencial adulto, presencial criança (metade), takeout-completa e takeout-só-pote (BR-ALM-EVT-021)"
   - "Tipo de prato (tradicional, simples, vegana) não influencia o preço (BR-ALM-EVT-022)"
@@ -197,7 +197,7 @@ jornadas:
     pos_condicoes:
       - Reserva cancelada; meat_remaining e vegan_remaining restaurados em transação
     regras_de_negocio_aplicadas:
-      - regra: "BR-ALM-RSV-015 — reservas com check-in não podem ser canceladas; botão não exibido"
+      - regra: "BR-ALM-RSV-015 — REVOGADA (lancamento-almoco, AD-080): botão Remover reserva sempre visível"
         arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
       - regra: "BR-ALM-RSV-017 — cancelamento restaura remaining do evento e de produtos em transação"
         arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
@@ -336,21 +336,21 @@ jornadas:
         feature_necessaria: Validação de unicidade (type, mode) no carrinho de itens com mensagem de orientação
 
   - id: J14
-    nome: Tentativa de cancelar reserva após check-in feito
+    nome: Remover reserva após check-in feito (RSV-015 revogada)
     job_to_be_done: Cancelar reserva de convidado que já chegou ao evento
     tipo: edge_case
     pre_condicoes:
       - Reserva com checked_in_at != null
     pos_condicoes:
-      - Botão de cancelamento não exibido; usuário informado que reserva com check-in não pode ser cancelada
+      - Botão "Remover reserva" visível; a confirmação avisa que a reserva já tem check-in; remoção permitida
     regras_de_negocio_aplicadas:
-      - regra: "BR-ALM-RSV-015 — reservas com check-in não podem ser canceladas; botão de cancelamento não exibido"
+      - regra: "BR-ALM-RSV-015 — REVOGADA (lancamento-almoco, AD-080): remoção permitida com aviso de check-in"
         arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
     etapas:
       - passo: 1
         acao_do_usuario: Acessa reserva com check-in realizado
-        expectativa: Botão de cancelamento ausente; indicador de check-in exibido
-        feature_necessaria: Ocultação do botão de cancelamento para reservas com checked_in_at preenchido
+        expectativa: Botão "Remover reserva" visível; indicador de check-in exibido; a confirmação traz o aviso de check-in
+        feature_necessaria: Botão "Remover reserva" sempre visível, com RemoverReservaConfirm e avisosRemocao
 
   - id: J15
     nome: Acessar o módulo em mês sem feijoada

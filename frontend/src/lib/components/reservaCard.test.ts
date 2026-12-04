@@ -19,10 +19,21 @@ function makeReserva(overrides: Partial<Reserva> = {}): Reserva {
     createdBy: "uid1",
     updatedAt: "2026-01-01T00:00:00Z",
     pessoaId: "",
+    anonimo: false,
     anotacao: "",
     ...overrides,
   };
 }
+
+describe("deriveReservaCardData — anônimo (lancamento-almoco D1)", () => {
+  it("mostra o rótulo fixo no lugar do nome vazio", () => {
+    const d = deriveReservaCardData(makeReserva({ name: "", anonimo: true }));
+    expect(d.nome).toBe("Walk-in anônimo");
+  });
+  it("reserva nomeada mantém o nome", () => {
+    expect(deriveReservaCardData(makeReserva()).nome).toBe("João Silva");
+  });
+});
 
 describe("deriveReservaCardData", () => {
   it("calcula totalCents via productItems + extraCharge", () => {

@@ -135,6 +135,7 @@ describe("calcularDiferenca", () => {
         inicial: null,
         final: { ...zero, c20: 5 },
         somaDinheiroCents: 1000,
+        somaComprasCents: 0,
         incluiInicial: true,
       });
       expect(r.completo).toBe(false);
@@ -145,6 +146,7 @@ describe("calcularDiferenca", () => {
         inicial: { ...zero, c20: 5 },
         final: null,
         somaDinheiroCents: 1000,
+        somaComprasCents: 0,
         incluiInicial: true,
       });
       expect(r.completo).toBe(false);
@@ -155,6 +157,7 @@ describe("calcularDiferenca", () => {
         inicial: null,
         final: null,
         somaDinheiroCents: 0,
+        somaComprasCents: 0,
         incluiInicial: true,
       });
       expect(r.completo).toBe(false);
@@ -166,6 +169,7 @@ describe("calcularDiferenca", () => {
         inicial: { ...zero },
         final: { ...zero, c20: 1 },
         somaDinheiroCents: 2000,
+        somaComprasCents: 0,
         incluiInicial: true,
       });
       expect(r.completo).toBe(true);
@@ -179,6 +183,7 @@ describe("calcularDiferenca", () => {
         inicial: { ...zero },
         final: { ...zero, c20: 1, c10: 1 }, // $30
         somaDinheiroCents: 2000,
+        somaComprasCents: 0,
         incluiInicial: true,
       });
       expect(r.completo).toBe(true);
@@ -192,6 +197,7 @@ describe("calcularDiferenca", () => {
         inicial: { ...zero },
         final: { ...zero, c10: 1 }, // $10
         somaDinheiroCents: 2000,
+        somaComprasCents: 0,
         incluiInicial: true,
       });
       expect(r.completo).toBe(true);
@@ -205,6 +211,7 @@ describe("calcularDiferenca", () => {
         inicial: { ...zero, c50: 1 },
         final: { ...zero, c50: 1, c20: 1 },
         somaDinheiroCents: 0,
+        somaComprasCents: 0,
         incluiInicial: true,
       });
       expect(r.esperado).toBe(2000); // $20 em centavos
@@ -216,6 +223,7 @@ describe("calcularDiferenca", () => {
         inicial: null,
         final: null,
         somaDinheiroCents: 4500,
+        somaComprasCents: 0,
         incluiInicial: true,
       });
       expect(r.somaDinheiroCents).toBe(4500);
@@ -231,6 +239,7 @@ describe("calcularDiferenca", () => {
         inicial: null,
         final: { ...zero, c20: 1, c10: 1 }, // $30
         somaDinheiroCents: 2000,
+        somaComprasCents: 0,
         incluiInicial: false,
       });
       expect(r.completo).toBe(true);
@@ -244,6 +253,7 @@ describe("calcularDiferenca", () => {
         inicial: { ...zero, c20: 3 },
         final: null,
         somaDinheiroCents: 0,
+        somaComprasCents: 0,
         incluiInicial: false,
       });
       expect(r.completo).toBe(false);
@@ -254,6 +264,7 @@ describe("calcularDiferenca", () => {
         inicial: null,
         final: null,
         somaDinheiroCents: 0,
+        somaComprasCents: 0,
         incluiInicial: false,
       });
       expect(r.completo).toBe(false);
@@ -265,6 +276,7 @@ describe("calcularDiferenca", () => {
         inicial: { ...zero, c50: 1 }, // $50 — não deve entrar no cálculo
         final: { ...zero, c20: 1, c5: 1 }, // $25
         somaDinheiroCents: 2500,
+        somaComprasCents: 0,
         incluiInicial: false,
       });
       expect(r.completo).toBe(true);
@@ -279,6 +291,7 @@ describe("calcularDiferenca", () => {
         inicial: null,
         final: { ...zero, c20: 1 }, // $20
         somaDinheiroCents: 2500,
+        somaComprasCents: 0,
         incluiInicial: false,
       });
       expect(r.completo).toBe(true);
@@ -292,6 +305,7 @@ describe("calcularDiferenca", () => {
         inicial: { ...zero, c100: 1 }, // $100
         final: { ...zero, c20: 1, c10: 1 }, // $30
         somaDinheiroCents: 0,
+        somaComprasCents: 0,
         incluiInicial: false,
       });
       expect(r.esperado).toBe(3000); // totalConta(final) = $30
@@ -303,9 +317,56 @@ describe("calcularDiferenca", () => {
         inicial: null,
         final: null,
         somaDinheiroCents: 3300,
+        somaComprasCents: 0,
         incluiInicial: false,
       });
       expect(r.somaDinheiroCents).toBe(3300);
     });
+  });
+});
+
+describe("calcularDiferenca — compras de emergência (lancamento-almoco D5)", () => {
+  const z: ContaDenominacoes = {
+    c100: 0,
+    c50: 0,
+    c20: 0,
+    c10: 0,
+    c5: 0,
+    c2: 0,
+    c1: 0,
+    c025: 0,
+    c010: 0,
+    c005: 0,
+  };
+  const final = { ...z, c20: 5 }; // $100
+  it("compras = 0 dá o mesmo valor de antes, nas duas variantes", () => {
+    const base = { inicial: { ...z, c20: 1 }, final, somaDinheiroCents: 3000 };
+    expect(
+      calcularDiferenca({ ...base, somaComprasCents: 0, incluiInicial: false })
+        .valor,
+    ).toBe(7000);
+    expect(
+      calcularDiferenca({ ...base, somaComprasCents: 0, incluiInicial: true })
+        .valor,
+    ).toBe(5000);
+  });
+  it("compras somam à Diferença e voltam no resultado", () => {
+    const r = calcularDiferenca({
+      inicial: null,
+      final,
+      somaDinheiroCents: 3000,
+      somaComprasCents: 1200,
+      incluiInicial: false,
+    });
+    expect(r.valor).toBe(7000 + 1200);
+    expect(r.somaComprasCents).toBe(1200);
+    const r2 = calcularDiferenca({
+      inicial: { ...z, c20: 1 },
+      final,
+      somaDinheiroCents: 3000,
+      somaComprasCents: 1200,
+      incluiInicial: true,
+    });
+    expect(r2.valor).toBe(5000 + 1200);
   });
 });

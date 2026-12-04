@@ -17,6 +17,7 @@
 
 import type { Reserva } from "$lib/types";
 import { casaNomeOuContato } from "$lib/buscaContato";
+import { formatCAD } from "$lib/format";
 
 /**
  * Linha agrega RawReserva (doc cru sem aPagar persistido) com aPagar derivado.
@@ -130,9 +131,17 @@ export function sortRows(rows: Linha[], ord: Ordenacao | null): Linha[] {
   sorted.sort((a, b) => {
     let cmp = 0;
     switch (coluna) {
-      case "nome":
-        cmp = a.name.localeCompare(b.name, "pt-BR");
+      case "nome": {
+        // Anônimos (lancamento-almoco D1, Critic R1-W3) depois dos nomeados, entre si por
+        // createdAt crescente; `dir: "desc"` inverte tudo (sign abaixo). Sem isto, name ""
+        // cai no topo pelo localeCompare e empurra as reservas nomeadas para baixo.
+        const aAnon = a.anonimo === true;
+        const bAnon = b.anonimo === true;
+        if (aAnon !== bAnon) cmp = aAnon ? 1 : -1;
+        else if (aAnon) cmp = a.createdAt.localeCompare(b.createdAt);
+        else cmp = a.name.localeCompare(b.name, "pt-BR");
         break;
+      }
       case "aPagar":
         cmp = a.aPagar - b.aPagar;
         break;
@@ -166,4 +175,26 @@ export function paymentMethods(r: Pick<Reserva, "payments">): string[] {
     }
   }
   return result;
+}
+
+/**
+ * resumoItensCaixa lista tudo que a reserva leva, um item por string, na ordem: pratos
+ * ("2× tradicional (adulto)"), produtos ("1× Pudim") e o acréscimo avulso ("Acréscimo
+ * $5.00") quando extraCharge > 0 (D7). A célula renderiza cada item num span que quebra
+ * linha, sem ellipsis.
+ */
+export function resumoItensCaixa(
+  r: Pick<Reserva, "items" | "productItems" | "extraCharge">,
+): string[] {
+  const out: string[] = r.items.map(
+    (i) => `${i.quantidade}× ${i.type} (${i.categoria})`,
+  );
+  for (const p of r.productItems) out.push(`${p.quantity}× ${p.name}`);
+  if (r.extraCharge > 0) out.push(`Acréscimo ${formatCAD(r.extraCharge)}`);
+  return out;
+}
+
+/** totalPago soma os payments da reserva (centavos). */
+export function totalPago(r: Pick<Reserva, "payments">): number {
+  return r.payments.reduce((acc, p) => acc + p.amount, 0);
 }

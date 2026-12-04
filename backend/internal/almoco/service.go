@@ -30,6 +30,10 @@ const (
 type HTTPError struct {
 	Code    int
 	Message string
+	// Estouros: presente só no 409 de estouro do gate de 3 tipos (lancamento-almoco D2).
+	// É o discriminador de "confirmável": 409 com Estouros abre a confirmação no Caixa;
+	// qualquer outro 409 (ex.: janela de 90 dias) vai para o snackbar.
+	Estouros []Estouro
 }
 
 func (e *HTTPError) Error() string {
@@ -38,13 +42,12 @@ func (e *HTTPError) Error() string {
 
 // MsgPessoaDuplicadaNoEvento é a mensagem do 409 *soft* de pessoa já vinculada
 // a outra reserva no mesmo evento, dispensável por force. Constante exportada
-// única (P10, CriticReview R1-T2/§Risco 7): desde a mordida de vínculo editável
-// existem DOIS produtores (CreateReserva e UpdateReserva) e DOIS consumidores —
-// o próprio backend (comparação nos testes) e o frontend, que decide o
-// OverrideConfirm comparando por igualdade de string
-// (MOTIVO_PESSOA_DUPLICADA em frontend/src/routes/(app)/almoco/caixa/+page.svelte
-// e na edição inline de reserva). Mudar este texto sem atualizar o espelho do
-// Vitest desliga o override em silêncio nas duas telas.
+// única (P10, CriticReview R1-T2/§Risco 7): produtores CreateReserva e
+// UpdateReserva; consumidores o backend (gate de 2 grupos, importador, testes) e o
+// espelho MOTIVO_PESSOA_DUPLICADA do frontend (vinculoMensagens.test.ts). Desde
+// lancamento-almoco (D2) o Caixa NÃO decide o override por igualdade deste texto:
+// decide pela presença de `estouros` no 409 (motivo "pessoa-duplicada"). Mudar este
+// texto sem atualizar o espelho do Vitest quebra o teste de ancoragem.
 const MsgPessoaDuplicadaNoEvento = "já existe uma reserva vinculada a esta pessoa neste evento"
 
 // MsgReservaSemItem é a mensagem do 400 de reserva sem nenhum item de prato
@@ -474,9 +477,11 @@ func (s *Service) DeleteEvento(ctx context.Context, pr pessoas.Principal, id str
 
 	reservasRemovidas := 0
 	produtosRemovidos := 0
+	comprasRemovidas := 0
 	err = s.fs.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		reservasRemovidas = 0 // reset por tentativa de transação
 		produtosRemovidos = 0
+		comprasRemovidas = 0
 		ref := s.fs.Collection(collection).Doc(id)
 		snap, err := tx.Get(ref)
 		if status.Code(err) == codes.NotFound {
@@ -502,6 +507,10 @@ func (s *Service) DeleteEvento(ctx context.Context, pr pessoas.Principal, id str
 		if err != nil {
 			return err
 		}
+		compraSnaps, err := tx.Documents(ref.Collection(ComprasSubcollection)).GetAll()
+		if err != nil {
+			return err
+		}
 
 		for _, rs := range reservaSnaps {
 			if err := tx.Delete(rs.Ref); err != nil {
@@ -515,6 +524,12 @@ func (s *Service) DeleteEvento(ctx context.Context, pr pessoas.Principal, id str
 			}
 			produtosRemovidos++
 		}
+		for _, cs := range compraSnaps {
+			if err := tx.Delete(cs.Ref); err != nil {
+				return err
+			}
+			comprasRemovidas++
+		}
 
 		if err := tx.Delete(ref); err != nil {
 			return err
@@ -525,7 +540,7 @@ func (s *Service) DeleteEvento(ctx context.Context, pr pessoas.Principal, id str
 	if err != nil {
 		return nil, err
 	}
-	return &DeleteEventoResult{EventoID: id, ReservasRemovidas: reservasRemovidas, ProdutosRemovidos: produtosRemovidos}, nil
+	return &DeleteEventoResult{EventoID: id, ReservasRemovidas: reservasRemovidas, ProdutosRemovidos: produtosRemovidos, ComprasRemovidas: comprasRemovidas}, nil
 }
 
 // --- helpers internos ---

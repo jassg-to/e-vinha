@@ -253,7 +253,7 @@ jornadas:
       - passo: 1
         acao_do_usuario: Clica no botão/rótulo de Nome da linha permanente de walk-in na tabela do caixa
         expectativa: Linha expande com PessoaPicker (nome + contato + autocomplete do catálogo), itens e modo
-        feature_necessaria: Linha permanente de walk-in com expansão contendo PessoaPicker como única fonte de nome+contato (D3, catalogo-pessoas-almoco)
+        feature_necessaria: Linha permanente de walk-in com expansão contendo PessoaPicker como única fonte de nome+contato (D3, catalogo-pessoas-almoco); a pessoa é OPCIONAL no Caixa (lancamento-almoco D1): sem pessoa o walk-in vira reserva anônima ("há N minutos" no lugar do nome), com pagamento opcional junto
       - passo: 2
         acao_do_usuario: Digita o nome (ou seleciona sugestão do catálogo/cria pessoa nova) e seleciona itens; confirma
         expectativa: Reserva criada; check-in pode ser imediato; remaining decrementado; pessoaId vinculado quando aplicável
@@ -471,9 +471,9 @@ jornadas:
       - Reserva com checked_in_at = null
       - Evento nos 3 mais recentes (BR-ACL-014)
     pos_condicoes:
-      - Reserva cancelada; remaining restaurado em transação
+      - Reserva removida; remaining restaurado em transação
     regras_de_negocio_aplicadas:
-      - regra: "BR-ALM-RSV-015 — reservas com check-in não podem ser canceladas"
+      - regra: "BR-ALM-RSV-015 — REVOGADA (lancamento-almoco, AD-080): remoção sempre permitida, com aviso de check-in e de pagamentos na confirmação"
         arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
       - regra: "BR-ALM-RSV-017 — cancelamento restaura remaining em transação"
         arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
@@ -481,12 +481,12 @@ jornadas:
         arquivo_origem: docs/business-rules/almoco-fraterno/reservas.md
     etapas:
       - passo: 1
-        acao_do_usuario: Localiza reserva sem check-in e aciona cancelamento
+        acao_do_usuario: Localiza qualquer reserva (com ou sem check-in) e aciona "Remover"
         expectativa: Diálogo de confirmação exibido
-        feature_necessaria: Ação de cancelamento de reserva na tabela do caixa com confirmação
+        feature_necessaria: Ação de remover reserva na tabela do caixa com confirmação e avisos (check-in, pagamentos)
       - passo: 2
-        acao_do_usuario: Confirma o cancelamento
-        expectativa: Reserva cancelada; remaining restaurado; linha removida ou marcada como cancelada
+        acao_do_usuario: Confirma a remoção
+        expectativa: Reserva removida; remaining restaurado; linha removida (o audit registra check-in e pagamentos removidos)
         feature_necessaria: API de cancelamento de reserva com restauração transacional de remaining
 
   - id: J22

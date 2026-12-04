@@ -80,11 +80,17 @@ type Reserva struct {
 	CreatedAt    time.Time     `json:"createdAt"`
 	CreatedBy    string        `json:"createdBy"`
 	UpdatedAt    time.Time     `json:"updatedAt"`
-	// PessoaID: vínculo com o catálogo de Pessoas. Sempre não-vazio em
-	// documento novo (P11 — vínculo obrigatório na criação/divisão); mutável
-	// via PATCH de edição (P10, revoga D7), e o PATCH passa a rejeitar
-	// null/"" com 400 "pessoa é obrigatória" (P11, revoga o desvínculo).
+	// PessoaID: vínculo com o catálogo de Pessoas. Não-vazio em documento novo
+	// (P11 — vínculo obrigatório na criação/divisão), exceto o walk-in anônimo
+	// (Anonimo == true, lancamento-almoco D1), que nasce com ""; mutável
+	// via PATCH de edição (P10, revoga D7), e o PATCH rejeita null/"" com 400
+	// "pessoa é obrigatória" em reserva NÃO anônima (P11, revoga o desvínculo).
 	PessoaID string `json:"pessoaId"`
+	// Anonimo: walk-in registrado pelo Caixa sem escolher pessoa (lancamento-almoco D1).
+	// Invariante: Anonimo == true ⇒ PessoaID == "". Ausente no documento = false
+	// (toda reserva existente). Distingue o anônimo da órfã legada (pessoaId "" com
+	// anonimo false, BR-ALM-RSV-027, mostrada como "(pessoa não encontrada)").
+	Anonimo bool `json:"anonimo"`
 	// Anotacao: texto livre opcional (até 500 runas depois do trim), mostrado no card,
 	// no Caixa e na Folha de takeout. Reserva antiga sem o campo = "" (D1). Substitui
 	// o antigo items[].notes, que deixou de ser lido e escrito (D5).
@@ -116,20 +122,38 @@ type ReservaPayload struct {
 	Force        bool                 `json:"force"`
 	// WalkIn: criação pelo Caixa de quem chega sem reserva prévia — já presente,
 	// então a reserva nasce com checkedInAt = agora (RSV-016/AD-029). Só CreateReserva
-	// o respeita; UpdateReserva ignora (check-in tem endpoint próprio).
+	// o respeita; UpdateReserva ignora (check-in tem endpoint próprio). Com WalkIn,
+	// pessoaId vazio é aceito e grava reserva anônima (D1); também é o sinal de "Caixa"
+	// do gate (exceção E, D2): no período de reservas o Caixa não checa carne/vegana.
 	WalkIn bool `json:"walkIn"`
 	// PessoaID: vínculo com o catálogo de Pessoas, com semântica de três estados (AD-003).
 	// Compartilhado entre POST e PATCH, mas a tabela pós-P11 diverge do POST antigo:
 	//   - POST (CreateReserva): chave ausente/null/"" → 400 "pessoa é obrigatória" (vínculo
-	//     obrigatório na criação); "<id>" = valida + resolve cadeia (rejeita tombstone, D16) + grava.
+	//     obrigatório na criação), EXCETO com walkIn (anônimo, D1); "<id>" = valida + resolve
+	//     cadeia (rejeita tombstone, D16) + grava.
 	//   - PATCH (UpdateReserva): chave ausente = no-op, preserva o pessoaId atual;
-	//     null/"" → 400 "pessoa é obrigatória" (P11 revoga o desvínculo que a P10 entregava);
+	//     null/"" → 400 "pessoa é obrigatória" em reserva não anônima (P11 revoga o desvínculo
+	//     que a P10 entregava); em reserva anônima, no-op (continua anônima);
 	//     "<id>" = valida + resolve cadeia (tombstone → canônica) + grava.
 	// json.RawMessage em vez de string para distinguir ausente de null — ver parseNullableField em reserva_service.go.
 	PessoaID json.RawMessage `json:"pessoaId"`
 	// Anotacao: full replace, como o resto do payload — chave ausente = "" = apaga
 	// a anotação (D3). Quem edita reenvia sempre a anotação atual.
 	Anotacao string `json:"anotacao"`
+	// Payments: pagamentos registrados junto da operação (lancamento-almoco D3). Opcional;
+	// cada entrada é validada por validateSinglePayment antes de I/O. POST grava como a lista
+	// inicial; PATCH faz append à lista existente. Tudo na mesma tx do pedido e do audit.
+	Payments []Payment `json:"payments"`
+	// Caixa: só o PATCH lê (no POST o sinal é WalkIn). Quando true, a edição vem do Caixa:
+	// no período de reservas (date > hoje) não há gate de carne/vegana (exceção E, D2).
+	Caixa bool `json:"caixa"`
+}
+
+// Estouro descreve um motivo estruturado de confirmação do gate de 3 tipos (D2).
+// Motivo ∈ {"vaga","estoque","pessoa-duplicada"}; Nome = tipo de vaga, nome do produto ou "".
+type Estouro struct {
+	Motivo string `json:"motivo"`
+	Nome   string `json:"nome"`
 }
 
 // DeleteReservaResult é a resposta de DELETE /almoco/eventos/{id}/reservas/{reservaId}.
@@ -151,9 +175,10 @@ type SplitSide struct {
 	// = HERDA o pessoaId da reserva original (P11, revoga D7-split — nunca
 	// mais desvincula); "<id>" = autoritativo, valida + resolve cadeia
 	// (tombstone → canônica; D16 revogada SÓ para o split, diferente de
-	// CreateReserva que continua rejeitando). Se o valor herdado for ""
-	// (documento pré-P11), o split responde 400 "pessoa é obrigatória" para
-	// aquele lado — a herança nunca produz reserva órfã.
+	// CreateReserva que continua rejeitando). Se o valor herdado for "" e a original
+	// NÃO é anônima (documento pré-P11), o split responde 400 "pessoa é obrigatória"
+	// para aquele lado — a herança nunca produz órfã. Com original anônima (D1), "" é
+	// herdado e o lado nasce anônimo.
 	PessoaID string `json:"pessoaId"`
 	// Anotacao: autoritativa por lado, SEM herança no servidor — "" = lado sem
 	// anotação (D3). A herança da anotação original mora na tela (os dois lados

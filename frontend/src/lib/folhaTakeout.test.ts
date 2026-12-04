@@ -234,3 +234,26 @@ describe("linhasFolha", () => {
     expect(reservas.map((r) => r.name)).toEqual(["Zélia", "Ana"]);
   });
 });
+
+describe("linhasFolha — walk-in anônimo (lancamento-almoco D1)", () => {
+  const potes = [item({ categoria: "pote" })];
+  it("usa ROTULO_ANONIMO e ordena os anônimos no fim, por createdAt", () => {
+    const anon = (id: string, createdAt: string): FolhaReserva => ({
+      id,
+      name: "",
+      contact: "",
+      items: potes,
+      anotacao: "",
+      anonimo: true,
+      createdAt,
+    });
+    const linhas = linhasFolha([
+      anon("a2", "2026-12-04T11:00:00Z"),
+      reserva("Zélia", potes),
+      anon("a1", "2026-12-04T10:00:00Z"),
+      reserva("Bia", potes),
+    ]);
+    expect(linhas.map((l) => l.id)).toEqual(["Bia", "Zélia", "a1", "a2"]);
+    expect(linhas[2].name).toBe("Walk-in anônimo");
+  });
+});

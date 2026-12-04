@@ -9,11 +9,14 @@
   import { snackbarStore } from "$lib/stores/snackbar";
   import PessoaPicker from "$lib/components/pessoas/PessoaPicker.svelte";
   import AnotacaoField from "$lib/components/AnotacaoField.svelte";
+  import { textoSemPessoaEscolhida } from "$lib/vinculo";
   import {
     computeAPagar,
     aggregatePaymentsByMethod,
     suggestPaymentSplit,
     isDivisible,
+    rotulosDivisao,
+    type LadoDivisao,
     type SplitSideState,
   } from "$lib/split";
 
@@ -26,7 +29,13 @@
     ? `/almoco/caixa?evento=${encodeURIComponent(eventoId)}`
     : `/almoco/eventos/${eventoId}/reservas`;
 
+  // Ordem das colunas e textos (D8): pelo Caixa, "Agora" (nova) à esquerda e "Depois" (original).
+  const rotulos = rotulosDivisao(deCaixa);
+
   let reserva = $state<Reserva | null>(null);
+  // Original anônima (walk-in sem pessoa, D1): lado sem pessoa nasce anônimo; as guardas de
+  // pessoa obrigatória (e o `required` dos pickers) só valem para original NÃO anônima.
+  const anonima = $derived(reserva?.anonimo === true);
   let evento = $state<Evento | null>(null);
   let loaded = $state(false);
   let submitting = $state(false);
@@ -230,8 +239,7 @@
       leftEffective &&
       rightEffective &&
       divisivel &&
-      leftPessoaId !== "" &&
-      rightPessoaId !== "",
+      (anonima || (leftPessoaId !== "" && rightPessoaId !== "")),
   );
 
   // ─── Handlers ───────────────────────────────────────────────────────────────
@@ -257,9 +265,22 @@
     // Sem esta guarda, o backend HERDARIA o pessoaId da original para o lado
     // que ficou vazio — atribuindo o pedido à pessoa errada, sem erro nenhum
     // (Architect.md §Abordagem 8).
-    if (leftPessoaId === "" || rightPessoaId === "") {
+    if (!anonima && (leftPessoaId === "" || rightPessoaId === "")) {
       snackbarStore.show({
         text: "Selecione ou crie uma pessoa nos dois lados antes de dividir.",
+        severity: "error",
+      });
+      return;
+    }
+    // Original anônima: lado vazio = anônimo; mas texto no picker sem pessoa escolhida
+    // é recusado (mesma razão do walk-in do Caixa, Critic R2-W1).
+    if (
+      anonima &&
+      (textoSemPessoaEscolhida(leftPessoaId, leftName, leftContact) ||
+        textoSemPessoaEscolhida(rightPessoaId, rightName, rightContact))
+    ) {
+      snackbarStore.show({
+        text: "Escolha a pessoa na lista ou apague o que foi digitado para manter o lado sem pessoa.",
         severity: "error",
       });
       return;
@@ -346,213 +367,181 @@
     {/if}
 
     <form class="divisao-form" onsubmit={onConfirmar}>
-      <div class="colunas">
-        <!-- ══════════════════════════════════════════════ ESQUERDA (original) -->
+      <!-- Colunas em snippets (D8): a ordem visual vem de rotulosDivisao(deCaixa).ordem — o DOM
+           fica na ordem visual (acessível, sem `order` de CSS). O payload não muda: `left` =
+           original, `right` = nova. A linha EDITÁVEL de quantidade fica sempre na coluna da
+           ESQUERDA: `rótulo lq | [input rq]` fora do Caixa; `rótulo [input rq] | lq` pelo Caixa
+           (o input continua editando a quantidade da NOVA). A outra coluna é só leitura. -->
+      {#snippet linhaQty(
+        label: string,
+        lado: LadoDivisao,
+        lq: string,
+        rq: string,
+        input: {
+          rq: number;
+          max: number;
+          aria: string;
+          onset: (v: number) => void;
+        },
+      )}
+        {#if rotulos.ordem[0] === lado}
+          <div class="item-row">
+            <span class="item-label">{label}</span>
+            {#if !deCaixa}
+              <span class="item-qty">{lq}</span>
+              <span class="item-sep">|</span>
+            {/if}
+            <input
+              class="qty-input"
+              type="number"
+              min="0"
+              max={input.max}
+              value={input.rq}
+              onchange={(e) => {
+                const v = Number((e.target as HTMLInputElement).valueAsNumber);
+                input.onset(Math.max(0, Math.min(input.max, v || 0)));
+              }}
+              aria-label={input.aria}
+            />
+            {#if deCaixa}
+              <span class="item-sep">|</span>
+              <span class="item-qty">{lq}</span>
+            {/if}
+          </div>
+        {:else}
+          <div class="item-row">
+            <span class="item-label">{label}</span>
+            <span class="item-qty">{lado === "original" ? lq : rq}</span>
+          </div>
+        {/if}
+      {/snippet}
+
+      {#snippet coluna(lado: LadoDivisao)}
+        {@const ehOriginal = lado === "original"}
         <div class="coluna">
           <h2 class="coluna-titulo">
-            Original
-            <span class="coluna-badge">{reserva.id.slice(0, 6)}…</span>
+            {rotulos.titulo[lado]}
+            {#if ehOriginal}
+              <span class="coluna-badge">{reserva!.id.slice(0, 6)}…</span>
+            {:else}
+              <span class="coluna-badge coluna-badge--nova">nova</span>
+            {/if}
           </h2>
 
-          <!-- name/contact saíram do payload (P11) — o picker vira só
-               coletor de pessoaId; os dois campos seguem existindo aqui
-               como rascunho de criação de Pessoa e alimentam o cálculo
-               local de aPagar via SplitSideState (que não muda, R2-N1). -->
-          <PessoaPicker
-            bind:name={leftName}
-            bind:contact={leftContact}
-            bind:pessoaId={leftPessoaId}
-            contactLabel="Telefone ou usuário do WhatsApp"
-            required
-            requireVinculo
-          />
-
-          <AnotacaoField
-            bind:value={leftAnotacao}
-            label="Anotação (original)"
-          />
+          <!-- name/contact saíram do payload (P11) — o picker vira só coletor de pessoaId; os
+               dois campos seguem como rascunho de criação de Pessoa e alimentam o cálculo local
+               de aPagar via SplitSideState (que não muda, R2-N1). Com original ANÔNIMA (D1) o
+               `required` não vale (viraria o atributo HTML e o submit seria barrado antes da
+               guarda manual); `requireVinculo` fica: é só o aviso visual de "digitou sem escolher". -->
+          {#if ehOriginal}
+            <PessoaPicker
+              bind:name={leftName}
+              bind:contact={leftContact}
+              bind:pessoaId={leftPessoaId}
+              contactLabel="Telefone ou usuário do WhatsApp"
+              required={!anonima}
+              requireVinculo
+            />
+            <AnotacaoField
+              bind:value={leftAnotacao}
+              label={rotulos.anotacao.original}
+            />
+          {:else}
+            <PessoaPicker
+              bind:name={rightName}
+              bind:contact={rightContact}
+              bind:pessoaId={rightPessoaId}
+              contactLabel="Telefone ou usuário do WhatsApp"
+              required={!anonima}
+              requireVinculo
+            />
+            <AnotacaoField
+              bind:value={rightAnotacao}
+              label={rotulos.anotacao.nova}
+            />
+          {/if}
 
           <!-- Itens de prato -->
-          {#if reserva.items.length > 0}
+          {#if reserva!.items.length > 0}
             <div class="secao">
               <h3 class="secao-titulo">Itens de prato</h3>
-              {#each reserva.items as item (item.type + "|" + item.categoria)}
+              {#each reserva!.items as item (item.type + "|" + item.categoria)}
                 {@const key = item.type + "|" + item.categoria}
                 {@const rq = Number(rightItemQty[key] ?? 0)}
                 {@const lq = item.quantidade - rq}
-                <div class="item-row">
-                  <span class="item-label">
-                    {item.type} ({item.categoria})
-                  </span>
-                  <span class="item-qty">{lq}</span>
-                  <span class="item-sep">|</span>
-                  <input
-                    class="qty-input"
-                    type="number"
-                    min="0"
-                    max={item.quantidade}
-                    value={rq}
-                    onchange={(e) => {
-                      const v = Number(
-                        (e.target as HTMLInputElement).valueAsNumber,
-                      );
-                      rightItemQty = {
-                        ...rightItemQty,
-                        [key]: Math.max(0, Math.min(item.quantidade, v || 0)),
-                      };
-                    }}
-                    aria-label={`Quantidade de ${item.type} ${item.categoria} para a nova reserva`}
-                  />
-                </div>
+                {@render linhaQty(
+                  `${item.type} (${item.categoria})`,
+                  lado,
+                  String(lq),
+                  String(rq),
+                  {
+                    rq,
+                    max: item.quantidade,
+                    aria: `Quantidade de ${item.type} ${item.categoria} ${rotulos.ariaNova}`,
+                    onset: (v) =>
+                      (rightItemQty = { ...rightItemQty, [key]: v }),
+                  },
+                )}
               {/each}
             </div>
           {/if}
 
           <!-- Produtos -->
-          {#if reserva.productItems.length > 0}
+          {#if reserva!.productItems.length > 0}
             <div class="secao">
               <h3 class="secao-titulo">Produtos</h3>
-              {#each reserva.productItems as pi (pi.produtoId)}
+              {#each reserva!.productItems as pi (pi.produtoId)}
                 {@const rq = Number(rightProdQty[pi.produtoId] ?? 0)}
                 {@const lq = pi.quantity - rq}
-                <div class="item-row">
-                  <span class="item-label">{pi.name}</span>
-                  <span class="item-qty">{lq}</span>
-                  <span class="item-sep">|</span>
-                  <input
-                    class="qty-input"
-                    type="number"
-                    min="0"
-                    max={pi.quantity}
-                    value={rq}
-                    onchange={(e) => {
-                      const v = Number(
-                        (e.target as HTMLInputElement).valueAsNumber,
-                      );
-                      rightProdQty = {
-                        ...rightProdQty,
-                        [pi.produtoId]: Math.max(
-                          0,
-                          Math.min(pi.quantity, v || 0),
-                        ),
-                      };
-                    }}
-                    aria-label={`Quantidade de ${pi.name} para a nova reserva`}
-                  />
-                </div>
+                {@render linhaQty(pi.name, lado, String(lq), String(rq), {
+                  rq,
+                  max: pi.quantity,
+                  aria: `Quantidade de ${pi.name} ${rotulos.ariaNova}`,
+                  onset: (v) =>
+                    (rightProdQty = { ...rightProdQty, [pi.produtoId]: v }),
+                })}
               {/each}
             </div>
           {/if}
 
           <!-- Cobrança extra -->
-          {#if reserva.extraCharge > 0}
+          {#if reserva!.extraCharge > 0}
             <div class="secao">
               <h3 class="secao-titulo">Cobrança extra</h3>
-              <div class="item-row">
-                <span class="item-label">Extra</span>
-                <span class="item-qty"
-                  >{formatCAD(reserva.extraCharge - Number(rightExtra))}</span
-                >
-                <span class="item-sep">|</span>
-                <input
-                  class="qty-input"
-                  type="number"
-                  min="0"
-                  max={reserva.extraCharge}
-                  value={Number(rightExtra)}
-                  onchange={(e) => {
-                    const v = Number(
-                      (e.target as HTMLInputElement).valueAsNumber,
-                    );
-                    rightExtra = Math.max(
-                      0,
-                      Math.min(reserva!.extraCharge, v || 0),
-                    );
-                  }}
-                  aria-label="Cobrança extra para a nova reserva (centavos)"
-                />
-              </div>
-              <p class="hint">Centavos CAD. Máx: {reserva.extraCharge}.</p>
+              {@render linhaQty(
+                "Extra",
+                lado,
+                formatCAD(reserva!.extraCharge - Number(rightExtra)),
+                formatCAD(Number(rightExtra)),
+                {
+                  rq: Number(rightExtra),
+                  max: reserva!.extraCharge,
+                  aria: `Cobrança extra ${rotulos.ariaNova} (centavos)`,
+                  onset: (v) => (rightExtra = v),
+                },
+              )}
+              {#if rotulos.ordem[0] === lado}
+                <p class="hint">Centavos CAD. Máx: {reserva!.extraCharge}.</p>
+              {/if}
             </div>
           {/if}
 
           <p class="apagar">
-            A pagar: <strong>{formatCAD(aPagarLeft)}</strong>
+            A pagar: <strong
+              >{formatCAD(ehOriginal ? aPagarLeft : aPagarRight)}</strong
+            >
           </p>
 
-          {#if !leftEffective}
-            <p class="aviso-inefetivo">⚠ Lado esquerdo sem valor efetivo.</p>
+          {#if ehOriginal ? !leftEffective : !rightEffective}
+            <p class="aviso-inefetivo">{rotulos.avisoSemValor[lado]}</p>
           {/if}
         </div>
+      {/snippet}
 
-        <!-- ══════════════════════════════════════════════ DIREITA (nova) -->
-        <div class="coluna">
-          <h2 class="coluna-titulo">
-            Nova
-            <span class="coluna-badge coluna-badge--nova">nova</span>
-          </h2>
-
-          <PessoaPicker
-            bind:name={rightName}
-            bind:contact={rightContact}
-            bind:pessoaId={rightPessoaId}
-            contactLabel="Telefone ou usuário do WhatsApp"
-            required
-            requireVinculo
-          />
-
-          <AnotacaoField bind:value={rightAnotacao} label="Anotação (nova)" />
-
-          <!-- Itens de prato -->
-          {#if reserva.items.length > 0}
-            <div class="secao">
-              <h3 class="secao-titulo">Itens de prato</h3>
-              {#each reserva.items as item (item.type + "|" + item.categoria)}
-                {@const key = item.type + "|" + item.categoria}
-                {@const rq = Number(rightItemQty[key] ?? 0)}
-                <div class="item-row">
-                  <span class="item-label">
-                    {item.type} ({item.categoria})
-                  </span>
-                  <span class="item-qty">{rq}</span>
-                </div>
-              {/each}
-            </div>
-          {/if}
-
-          <!-- Produtos -->
-          {#if reserva.productItems.length > 0}
-            <div class="secao">
-              <h3 class="secao-titulo">Produtos</h3>
-              {#each reserva.productItems as pi (pi.produtoId)}
-                {@const rq = Number(rightProdQty[pi.produtoId] ?? 0)}
-                <div class="item-row">
-                  <span class="item-label">{pi.name}</span>
-                  <span class="item-qty">{rq}</span>
-                </div>
-              {/each}
-            </div>
-          {/if}
-
-          <!-- ExtraCharge direita: derivado (mostrar apenas) -->
-          {#if reserva.extraCharge > 0}
-            <div class="secao">
-              <h3 class="secao-titulo">Cobrança extra</h3>
-              <div class="item-row">
-                <span class="item-label">Extra</span>
-                <span class="item-qty">{formatCAD(Number(rightExtra))}</span>
-              </div>
-            </div>
-          {/if}
-
-          <p class="apagar">
-            A pagar: <strong>{formatCAD(aPagarRight)}</strong>
-          </p>
-
-          {#if !rightEffective}
-            <p class="aviso-inefetivo">⚠ Lado direito sem valor efetivo.</p>
-          {/if}
-        </div>
+      <div class="colunas">
+        {#each rotulos.ordem as lado (lado)}
+          {@render coluna(lado)}
+        {/each}
       </div>
 
       <!-- ══════════════════════════════════════════════ PAGAMENTOS -->
@@ -564,24 +553,30 @@
               Aplicar sugestão
             </Button>
           </div>
-          <p class="hint">
-            Quanto de cada método vai para a nova reserva (à direita).
-          </p>
+          <p class="hint">{rotulos.textoPagamentos}</p>
           <div class="pagamentos-grid">
             {#each payMethods as method (method)}
               {@const total = origPayAgg[method] ?? 0}
               {@const rightAmt = Number(rightPayAmt[method] ?? 0)}
               {@const leftAmt = total - rightAmt}
+              {@const inputPag = {
+                rq: rightAmt,
+                aria: `${method} ${rotulos.ariaNova} (centavos)`,
+              }}
+              <!-- Pelo Caixa (nova à esquerda): `método [input rq] ← lq / total`; fora do
+                   Caixa: `método lq → [input rq] / total` (Critic R2-W2). -->
               <div class="pay-row">
                 <span class="pay-method">{method}</span>
-                <span class="pay-left">{formatCAD(leftAmt)}</span>
-                <span class="pay-sep">→</span>
+                {#if !deCaixa}
+                  <span class="pay-left">{formatCAD(leftAmt)}</span>
+                  <span class="pay-sep">{rotulos.setaPagamento}</span>
+                {/if}
                 <input
                   class="qty-input"
                   type="number"
                   min="0"
                   max={total}
-                  value={rightAmt}
+                  value={inputPag.rq}
                   onchange={(e) => {
                     const v = Number(
                       (e.target as HTMLInputElement).valueAsNumber,
@@ -591,8 +586,12 @@
                       [method]: Math.max(0, Math.min(total, v || 0)),
                     };
                   }}
-                  aria-label={`${method} para a nova reserva (centavos)`}
+                  aria-label={inputPag.aria}
                 />
+                {#if deCaixa}
+                  <span class="pay-sep">{rotulos.setaPagamento}</span>
+                  <span class="pay-left">{formatCAD(leftAmt)}</span>
+                {/if}
                 <span class="hint">/ {formatCAD(total)}</span>
               </div>
             {/each}

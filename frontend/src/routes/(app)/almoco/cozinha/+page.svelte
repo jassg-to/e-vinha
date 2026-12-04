@@ -4,7 +4,7 @@
   import { Button } from "m3-svelte";
   import { api } from "$lib/api";
   import type { Evento, Produto } from "$lib/types";
-  import { todayTorontoISO } from "$lib/format";
+  import { todayTorontoISO, formatCapacity } from "$lib/format";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import LoadingFeedback from "$lib/components/LoadingFeedback.svelte";
@@ -17,6 +17,8 @@
   import {
     totaisVespera,
     naoChegaramPorTipo,
+    naoChegaramPesoPorTipo,
+    faltaServirPorTipo,
     MEAL_TYPES,
     type TipoRefeicao,
   } from "$lib/cozinhaPreparo";
@@ -76,6 +78,14 @@
 
   let totais = $derived(totaisVespera(reservas));
   let naoChegaram = $derived(naoChegaramPorTipo(reservas));
+  // "Falta servir" (lancamento-almoco D6): não chegaram (com peso, infantil ½) + vagas. null em
+  // véspera; um tipo com vaga null mostra "—". Tempo real pelos mesmos snapshots de reservas
+  // e evento (walk-in consome a vaga; check-in tira de "não chegaram"; remover devolve).
+  let faltaServir = $derived(
+    evento
+      ? faltaServirPorTipo(naoChegaramPesoPorTipo(reservas), evento)
+      : null,
+  );
 
   // ─── Lifecycle ───────────────────────────────────────────────────────────
 
@@ -443,6 +453,20 @@
         {/each}
       </div>
 
+      <h2 class="secao-titulo">Falta servir</h2>
+      <div class="dia-grid">
+        {#each MEAL_TYPES as tipo (tipo)}
+          {@const falta = faltaServir?.[tipo] ?? null}
+          <div class="dia-card">
+            <span class="dia-card-label">{LABELS[tipo]}</span>
+            <span class="dia-card-value">
+              {falta === null ? "—" : formatCapacity(falta)}
+            </span>
+          </div>
+        {/each}
+      </div>
+      <p class="falta-legenda">não chegaram + vagas; infantil conta ½</p>
+
       <h2 class="secao-titulo">Vagas walk-in</h2>
       <div class="pools-grid">
         {#each MEAL_TYPES as tipo (tipo)}
@@ -640,6 +664,11 @@
     line-height: 1;
   }
   .dia-card-value--zero {
+    color: var(--m3c-on-surface-variant);
+  }
+  .falta-legenda {
+    margin: 0;
+    font: var(--m3-body-small);
     color: var(--m3c-on-surface-variant);
   }
   .dia-card-sub {

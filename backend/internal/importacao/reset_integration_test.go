@@ -42,9 +42,9 @@ func limparParaReset(t *testing.T, client *firestore.Client) {
 	for _, col := range todasAsColecoesDoReset() {
 		clearImportacaoCollections1(t, client, col)
 	}
-	// subcoleções (reservas/produtos) via collection group, porque a
+	// subcoleções (reservas/produtos/compras) via collection group, porque a
 	// travessia por pai não pegaria órfãs deixadas por um teste anterior.
-	for _, nome := range []string{almoco.ReservasSubcollection, almoco.ProdutosSubcollection} {
+	for _, nome := range []string{almoco.ReservasSubcollection, almoco.ProdutosSubcollection, almoco.ComprasSubcollection} {
 		snaps, err := client.CollectionGroup(nome).Documents(ctx).GetAll()
 		if err != nil {
 			t.Fatalf("limpando collection group %s: %v", nome, err)
@@ -122,6 +122,9 @@ func seedModuloAlmoco(t *testing.T, client *firestore.Client, nEventos int) {
 		}
 		if _, err := evRef.Collection("produtos").NewDoc().Set(ctx, map[string]interface{}{"name": "Doce"}); err != nil {
 			t.Fatalf("seed produto: %v", err)
+		}
+		if _, err := evRef.Collection("compras").NewDoc().Set(ctx, map[string]interface{}{"descricao": "Farinha", "valor": 1200}); err != nil {
+			t.Fatalf("seed compra: %v", err)
 		}
 	}
 }
