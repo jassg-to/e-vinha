@@ -37,7 +37,7 @@
 
   **Done:** `just be` verde.
 - [ ] Passo 8: `backend/internal/almoco/reserva_service.go`, `UpdateReserva` (D1, D2, D3):
-  - a recusa de `pessoaId` `null`/`""` sai do pré-I/O e vai para a tx, depois de ler `old`: anônimo continua anônimo, não anônimo dá 400 como hoje;
+  - a recusa de `pessoaId` `null`/`""` sai do pré-I/O e vai para a tx, depois de ler `old`: anônimo continua anônimo, não anônimo dá 400 como hoje. Para a anônima, `pessoaId` presente com `null` ou `""` (após trim) segue o ramo no-op de vínculo (o `else` de hoje), nunca o ramo `if pessoaPresent`: esse ramo faz `strings.TrimSpace(*pessoaVal)`, e com `null` `pessoaVal` é `nil` (panic); com `""` chamaria `resolveVinculoChain("")` (Critic R4-W1);
   - anônimo com `"<id>"` vincula e grava `anonimo: false`;
   - mesmo gate por fase do Passo 7: gate de 3 tipos com `ev.Date <= hoje` (qualquer tela) ou com `p.Caixa` (exceção E), com `estourosVagas` sobre `old.Items`/`newItems` e estoque com `Δ > 0`, sem carne/vegana;
   - `Payments = append(old.Payments, p.Payments...)`, com validação pré-I/O;
@@ -80,7 +80,7 @@
 
 - [ ] Passo 17: `backend/internal/almoco/estouro_caixa_test.go` (sem emulator):
   - `estourosVagas`: pool nil (véspera) nunca dispara; pool 0 + 1 vegana → `vegana`; infantil com pool 0,5 não dispara; pool −2 e edição que só tira itens não dispara; take-out não dispara; três tipos estourados na ordem fixa.
-  - `mensagemEstouros`: ordem pessoa, vagas, produtos, e o texto exato.
+  - `mensagemEstouros`: ordem pessoa, vagas, produtos, e o texto exato (frase de pessoa = `MsgPessoaDuplicadaNoEvento` com inicial maiúscula, constante inalterada; Architect D2, Critic R4-N1).
   - `detalheRemocao`: sem nada → `""`; check-in; pagamentos mistos com total; os dois.
 
   **Done:** `just test` verde.
@@ -90,7 +90,7 @@
 - [ ] Passo 21: `backend/internal/almoco/lancamento_integration_test.go` (emulator):
   - (a) walk-in anônimo só com produto e com prato: doc com `anonimo: true`, `pessoaId: ""`, sem 409 de duplicidade com dois seguidos; resposta com `name: ""`; audit com "walk-in anônimo".
   - (b) `anonimo` sobrevive a `RegisterPayment`, `SetCheckin` e `UnsetCheckin` (Risco 2).
-  - (c) PATCH de anônima sem `pessoaId`, ou com `null`, continua anônima; com id, vincula e grava `anonimo: false`; PATCH `null` em reserva com pessoa → 400.
+  - (c) PATCH de anônima sem `pessoaId`, com `null` ou com `""`, continua anônima (200, sem panic; Critic R4-W1); com id, vincula e grava `anonimo: false`; PATCH `null` em reserva com pessoa → 400.
   - (d) walk-in, evento de hoje com vagas abertas: pool de vegana 0 + 1 vegana → 409 com `estouros` `[{vaga, vegana}]` e nada gravado; com `force` → 201 e pool −1.
   - (e) walk-in no dia: `meatRemaining` 0 e pool de tradicional 5 → cria direto, e `meatRemaining` fica negativo.
   - (e2) **Nova reserva (sem `walkIn`), evento de hoje com vagas abertas:** `meatRemaining` 0 e vaga de tradicional 5 → 201 direto; vaga de tradicional 0 → 409 com `estouros` nomeando `tradicional`.
@@ -205,7 +205,7 @@
   - snackbar de sucesso com `"e pagamento registrado"` quando houve pagamento.
 
   **Done:** `just check` limpo.
-- [ ] Passo 49: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, remover (D4): ação "Remover" em toda linha; expansão `{tipo: "remocao", id}` com `RemoverReservaConfirm` (rótulo = nome ou `"walk-in anônimo"`, avisos de `avisosRemocao`); `api.deleteReserva`; snackbar `"Reserva removida."`; erro → snackbar. Na máquina de expansão (Critic R2-W4):
+- [ ] Passo 49: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, remover (D4): ação "Remover" em toda linha; expansão `{tipo: "remocao", id}` com `RemoverReservaConfirm` (rótulo = nome ou `"walk-in anônimo"`, avisos de `avisosRemocao`); `api.deleteReserva`; snackbar `"Reserva removida."` e `fecharExpansao()` no sucesso, para a expansão não ficar apontando para uma linha que sumiu (Critic R4-N2); erro → snackbar. Na máquina de expansão (Critic R2-W4):
   - `expansaoAbertaSuja()` ganha o ramo `"remocao"` → `false`. Hoje todo tipo que não é edição nem walk-in cai em `return pagamentoSujo`, e `pagamentoSujo` não é zerado por `fecharExpansao` (fica com o último valor do `PaymentForm` desmontado): uma remoção aberta poderia ser tratada como "suja" e travar a troca de evento ou a abertura de outra expansão.
   - `class:tr--expandido` da linha inclui a remoção aberta.
   - durante o `api.deleteReserva`, o id entra em `emAndamento` (como no check-in), o que já desabilita os botões da linha e faz `escolherEvento` recusar a troca de evento com a remoção em voo.
@@ -219,7 +219,7 @@
   - `somaComprasCents` passado ao `FundoCaixaPanel`.
 
   **Done:** `just check` limpo.
-- [ ] Passo 51: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, lista completa (D7): `resumoItensCaixa` renderizado como itens que quebram linha (remover ellipsis/truncamento da célula), também no rascunho do walk-in; `"Pago $X"` na coluna A pagar quando `totalPago > 0`. **Done:** `just web` verde.
+- [ ] Passo 51: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, lista completa (D7): `resumoItensCaixa` renderizado como itens que quebram linha (remover ellipsis/truncamento da célula), também no rascunho do walk-in; `"Pago $X"` na coluna A pagar quando `totalPago > 0`, nos dois ramos da célula (o de doação e o do `PaymentBadge`). O `{@const totalPago = r.payments.reduce(...)}` que existe hoje na célula (l. ~1189) passa a usar o helper `totalPago(r)` do Passo 32, sem um `{@const}` de mesmo nome sombreando o import (Critic R4-N3). **Done:** `just web` verde.
 - [ ] Passo 52: `frontend/src/routes/(app)/almoco/cozinha/+page.svelte` (D6): `faltaServirPorTipo(naoChegaramPesoPorTipo(reservas), evento)` derivado; no modo dia, mostrar "Falta servir" por tipo com `formatCapacity` (tipo `null` → "—"), com a legenda `"não chegaram + vagas; infantil conta ½"` (Critic R1-N3), sem mudar os números atuais. **Done:** `just check` limpo.
 - [ ] Passo 53: `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/+page.svelte` (D4): botão `"Remover reserva"` (outlined, erro, ícone `delete`) sempre visível, sem o `{#if !r.checkedInAt}`; confirmação com `RemoverReservaConfirm` e `avisosRemocao`, com rótulo = nome ou `ROTULO_ANONIMO` (hoje a pergunta interpola `r.name`, vazio no anônimo); os dois snackbars (`"Reserva cancelada."` e `"Reserva cancelada, mas os totais..."`) passam a "removida"; sai o comentário RSV-015 do bloco (Critic R1-N6). **Done:** `just check` limpo.
 - [ ] Passo 54: `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/[reservaId]/+page.svelte` (D1): a guarda `"Selecione ou crie uma pessoa antes de salvar a reserva."` **e** o termo `pessoaId !== ""` do `$derived` `podeSalvar` (l. 66-70, que desabilita os dois "Salvar") só valem para reserva não anônima; anônima sem pessoa salva sem mandar `pessoaId` (Critic R2-B1). No mesmo passo, `frontend/src/lib/components/pessoas/VinculoPessoaControl.svelte`: só o comentário do ramo `pessoaId === ""` ("só alcançável por dado anterior") passa a citar o walk-in anônimo; o rótulo não muda (Critic R1-B2). **Done:** `just check` limpo.

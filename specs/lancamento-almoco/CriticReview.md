@@ -2,6 +2,60 @@
 
 > Fase 3 — Stress-test do plano, em rodadas. Rodada mais recente primeiro.
 
+## Round 4 — 2026-12-04
+
+**Resumo:** As correções da rodada 3 conferem com o código. R3-B1: `TestVerificarAlvo_EstadoAntes_ContaTodosOsDescritores` (`executar_test.go`) tem hoje 9 entradas no `esperado`, e `limparParaReset` (`reset_integration_test.go` l. 47) limpa só `reservas` e `produtos`; o Passo 16b nomeia os dois. Os outros leitores do inventário não quebram: `TestCarregarContagemModulo_SomaPorDescritor` (`catalogo_test.go`) só confere 3 chaves e tolera `compras = 0`. R3-W1: `CreateReservaPayload` (l. 207) e `UpdateReservaPayload` (l. 222) estão em `api.ts`, `deleteEvento` devolve um tipo inline (l. 530-534) e o `apiFetch` (l. 397-435) só anexa `status`, então o Passo 27 aponta o lugar certo. R3-W2: `ativarEvento` (Caixa l. 390-475) zera `reservasRaw`, `produtos` e os flags do fundo, e o listener de produtos falha em silêncio; o Passo 50 cobre os dois pontos e o `disabled` do `SeletorEvento`. R3-W3: a ordem do exemplo está certa. Nos pontos ambíguos (Complex), conferi de novo o gate por fase contra `CreateReserva`/`UpdateReserva` (l. 1000-1560): `dateOffset` dos testes de integração já é em Toronto, os testes de pool que vão a negativo (`reserva_walkin_integration_test.go` (h), (k)) usam +1 dia sem `walkIn` e ficam no gate de 2 grupos, e as telas de Reservas abrem o `OverrideConfirm` para qualquer 409 (`novo/+page.svelte` l. 70, `[reservaId]/+page.svelte` l. 170), então o 409 com `estouros` do dia do evento chega à confirmação sem mudar a UI. Os e2e que semeiam pools (`almoco-seletor-evento`) não criam walk-in com estouro, e o de override de Reservas usa +200 dias. AD-080 continua livre. **Nenhum blocker.** Achados menores: o PATCH de anônima com `pessoaId: null` cairia no ramo que desreferencia `pessoaVal` (panic) se o Coder só mover a checagem; a capitalização da frase de pessoa duplicada em `mensagemEstouros` estava indefinida; e três ajustes baratos no Caixa e no e2e. Lentes sem achado: Segurança, Integridade (AD-002), Tooling/env, Deploy/CI, Escopo, Contradição com STATE/memória.
+
+### Herdado da Round 3
+| Item | Resposta do user | Onde corrigido |
+|------|------------------|----------------|
+| — | Nenhuma decisão aberta na rodada 3 | — |
+
+### Verificação dos findings da Round 3
+| ID | Estado | Evidência |
+|----|--------|-----------|
+| R3-B1 | Corrigido | `executar_test.go` l. 46-84 (9 entradas), `reset_integration_test.go` l. 47; tasks 16b nomeia os dois |
+| R3-W1 | Corrigido | `api.ts` l. 207, 222, 530-534; tasks 26/27 |
+| R3-W2 | Corrigido | Caixa l. 394-402 (passo 1 de `ativarEvento`), l. 457-470 (produtos silencioso); tasks 50 |
+| R3-W3 | Corrigido | Architect D2, exemplo na ordem fixa |
+
+### Blockers (aplicados)
+| ID | Lente | Finding | Onde corrigido |
+|----|-------|---------|----------------|
+| — | — | Nenhum | — |
+
+### Warnings
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R4-W1 | Correção (D1) | Em `UpdateReserva`, o ramo `if pessoaPresent` faz `strings.TrimSpace(*pessoaVal)`; hoje só chega lá com valor não vazio porque o `null`/`""` volta 400 antes. Movida a checagem para a tx, uma anônima com `pessoaId: null` entraria nesse ramo com `pessoaVal == nil` (panic), e com `""` chamaria `resolveVinculoChain("")`. O plano dizia "continua anônima" sem dizer que o presente-vazio vai para o ramo no-op. O 21 (c) não testava `""`. | Architect D1 (Edição); tasks 8, 21 (c) |
+
+### Notes
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R4-N1 | Consistência (D2) | `MsgPessoaDuplicadaNoEvento` é minúscula ("já existe..."), e o exemplo de `mensagemEstouros` começa com "Já existe...". O Passo 17 trava o texto exato, e mudar a constante quebraria `TestMsgPessoaDuplicadaNoEvento_ValorTextualExato` e o espelho do Vitest. | Architect D2 (regra de frases); tasks 17 |
+| R4-N2 | Correção (D4) | Depois de remover pelo Caixa, `expansao` ficaria `{tipo: "remocao", id}` apontando para uma linha que sumiu. Inofensivo hoje (`expansaoAbertaSuja` → false), mas fechar é o certo. | tasks 49 |
+| R4-N3 | Convenção (D7) | A célula A pagar do Caixa tem `{@const totalPago = ...}` (l. ~1189); o helper novo `totalPago(r)` do Passo 32 teria o mesmo nome. O "Pago $X" também precisa aparecer no ramo de doação. | tasks 51 |
+| R4-N4 | Testes (e2e) | Caminho 7 do smoke: se a reserva não chegada for criada pela API com as vagas abertas, `walkinPoolUpdates` consome 2 da pool e o "Falta servir" inicial seria 3, não 5. | Architect §Smoke, caminho 7 |
+
+### Decisões (para o user)
+| ID | Severidade | Finding | Opções | Recomendação |
+|----|------------|---------|--------|--------------|
+| — | — | Nenhuma | — | — |
+
+### Sobrescreve rodadas anteriores
+- nenhuma
+
+### Riscos residuais (não verificáveis offline)
+- Os das Rounds 1 a 3 continuam.
+- Seletores posicionais nos e2e do Caixa (`acoes-grupo`) podem pegar o botão "Remover" novo; o Passo 58 cobre `caixa`/`caixa-tabela`, e o resto aparece no `just e2e` do Passo 64.
+
+### Veredito
+Aprovado
+
+Quatro rodadas, com achados cada vez menores (2B → 3B → 1B → 0B). Mais rodadas de critic não se pagam: o que sobra é de runtime e aparece nos primeiros passos do Coder.
+
+---
+
 ## Round 3 — 2026-12-04
 
 **Resumo:** Os três blockers da rodada 2 conferem com o código. R2-B1: `podeSalvar` (edição, l. 66-70) e `podeConfirmar` (divisão, l. 228-235) estão nas linhas citadas e os Passos 54/55 os nomeiam; o `VinculoPessoaControl` da edição não passa `required` ao picker interno e só muda `pessoaId` ao escolher, e `patchPessoaId("", "")` devolve `undefined`, então a anônima salva sem mandar `pessoaId`. R2-B3: os outros testes unit com `NewService(nil)` que chamam `UpdateReserva`/`SplitReserva` (`reserva_service_test.go`, `split_service_test.go`, `reserva_handler_test.go`) voltam na validação estrutural antes da tx; os testes de `CreateReserva` com pessoa vazia não mandam `walkIn` e seguem com 400 pré-I/O. R2-B2 está certo em `modulo.go`, mas incompleto: o inventário é lido também por `verificarAlvo`, cujo teste unit fixa 9 descritores e ficaria vermelho, e a limpeza dos testes de reset tem a lista de subcoleções fixa (R3-B1). Mais: o Passo 26 mandava os payloads para `types.ts`, mas eles moram em `api.ts`, e `DeleteEventoResult` não existe no SPA; o Caixa não zeraria `compras` na troca de evento e o tratamento de erro do listener era ambíguo, com a Diferença errada sem aviso; e o exemplo de `mensagemEstouros` contradizia a ordem fixa. Nos pontos ambíguos (Complex): gate por fase e importador conferidos de novo (`executor_almoco` com `Force: true`; `reserva_walkin_integration_test.go`, não citado antes, usa evento em +1 dia sem `walkIn`, fica no gate de 2 grupos e não muda de sentido); os 409 de pessoa duplicada esperados por mensagem exata nos testes de integração usam data futura sem `walkIn` e continuam com a mensagem de hoje; AD-080 continua livre depois do `d052d0b`. Lentes sem achado: Segurança, Integridade (AD-002), Tooling/env, Deploy/CI, Contradição com STATE/memória.
