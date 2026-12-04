@@ -98,8 +98,12 @@ Decisões numeradas D1 a D10. Tasks e o Critic se referem a elas pelo número.
   - **Ordenação no Relatório:** nomeados primeiro (pt-BR), depois anônimos por `createdAt`.
   - **Ordenação no Caixa e nas Reservas (Critic R1-W3):** a mesma regra vale para a ordem por nome do Caixa (`sortRows`, coluna `"nome"`, que é a ordem padrão) e das Reservas (`compararNome` em `reservasOrdenacao.ts`). Sem isso, `name: ""` cai no topo pelo `localeCompare` e, no pico, os anônimos empurram as reservas nomeadas para baixo. Anônimos vêm depois dos nomeados (e depois do placeholder de órfã nas Reservas, que hoje vem primeiro), entre si por `createdAt` crescente; com `dir: "desc"` no Caixa a ordem inteira inverte, como hoje.
 - **Busca do Caixa:** `filterBySearch` com termo não vazio nunca casa linha anônima (`name`/`contact` vazios já não casam; o teste trava isso).
-- **Walk-in do Caixa sem pessoa:** o botão "Adicionar" deixa de exigir `wiPessoaId`. Para evitar anonimato por engano, se `wiNome.trim() !== ""` e `wiPessoaId === ""` (a pessoa digitou um nome mas não escolheu ninguém no picker), o save é recusado com o snackbar `"Escolha a pessoa na lista ou apague o nome para registrar sem pessoa."`. Com nome vazio, o walk-in sai anônimo e `pessoaId` não vai no corpo. O botão "Adicionar" da linha recolhida perde a condição `wiPessoaId === ""` do `disabled`, e o `PessoaPicker` do walk-in perde `required` (fica `requireVinculo`, que só dá o aviso visual de "digitou sem escolher", coerente com a guarda acima) (Critic R1-B2).
-- **Divisão com original anônima no SPA (Critic R1-B2):** a página `dividir` está dentro de um `<form onsubmit>` e os dois `PessoaPicker` têm `required`, que vira o atributo HTML `required` do input de busca (`PessoaPicker.svelte` l. 263). Com original anônima e os dois lados vazios, o browser barra o submit antes da guarda manual. `required` e `requireVinculo` passam a valer só quando a original **não** é anônima (Passo 55).
+- **Walk-in do Caixa sem pessoa:** o botão "Adicionar" deixa de exigir `wiPessoaId`. Para evitar anonimato por engano, se `(wiNome.trim() !== "" || wiContato.trim() !== "")` e `wiPessoaId === ""` (a pessoa digitou algo no picker mas não escolheu ninguém), o save é recusado com o snackbar `"Escolha a pessoa na lista ou apague o que foi digitado para registrar sem pessoa."`. O `wiContato` entra porque o `PessoaPicker` manda telefone, `@usuário` e `ig:` digitados para `contact` com `name` vazio (`destino()`, `PessoaPicker.svelte` l. 148-161): só com `wiNome`, quem buscou pelo telefone e não escolheu ninguém criaria um anônimo em silêncio (Critic R2-W1). Com os dois vazios, o walk-in sai anônimo e `pessoaId` não vai no corpo. O botão "Adicionar" da linha recolhida perde a condição `wiPessoaId === ""` do `disabled`, e o `PessoaPicker` do walk-in perde `required` (fica `requireVinculo`, que só dá o aviso visual de "digitou sem escolher", coerente com a guarda acima) (Critic R1-B2).
+- **Divisão com original anônima no SPA (Critic R1-B2):** a página `dividir` está dentro de um `<form onsubmit>` e os dois `PessoaPicker` têm `required`, que vira o atributo HTML `required` do input de busca (`PessoaPicker.svelte` l. 263). Com original anônima e os dois lados vazios, o browser barra o submit antes da guarda manual. `required` passa a valer só quando a original **não** é anônima (Passo 55). `requireVinculo` fica sempre: é só o aviso visual de "digitou sem escolher".
+- **Condições de `disabled` derivadas, não só as guardas (Critic R2-B1):** além das guardas manuais, os botões têm um `$derived` próprio que exige pessoa e precisa da mesma exceção, senão o botão fica desabilitado e o anônimo continua impossível:
+  - página `dividir`: `podeConfirmar` (l. 228-235) exige `leftPessoaId !== "" && rightPessoaId !== ""`; com original anônima, esses dois termos saem;
+  - página de edição `[reservaId]/+page.svelte`: `podeSalvar` (l. 66-70) exige `pessoaId !== ""`; com reserva anônima, esse termo sai.
+- **Divisão de anônima, lado digitado sem escolher (Critic R2-W1):** com original anônima, um lado com texto no picker (`name` ou `contact` não vazio) e `pessoaId` vazio é recusado com o snackbar `"Escolha a pessoa na lista ou apague o que foi digitado para manter o lado sem pessoa."`, pela mesma razão do walk-in. Lado com picker vazio = anônimo.
 - **Comentário obsoleto:** `VinculoPessoaControl.svelte` (ramo `pessoaId === ""`) diz que o estado "só é alcançável por dado anterior" à P11. Passa a citar também o walk-in anônimo; o rótulo "Sem vínculo com o catálogo" + "Vincular" serve aos dois casos e não muda (Passo 54).
 
 ### D2. Gate por fase (2 vs 3 contadores), estouros estruturados, confirmação única
@@ -115,7 +119,7 @@ Decisões numeradas D1 a D10. Tasks e o Critic se referem a elas pelo número.
   gateTresTipos  := !gateDoisGrupos              // dia do evento ou depois (Q8) ou Caixa
   // em gateTresTipos, estourosVagas só gera "vaga" se vagasAbertas (sem vagas: só estoque e pessoa; Q7)
   ```
-- **Gate de 2 grupos (o de hoje):** mesmas mensagens, primeiro erro vence, sem `estouros`. A tela de Reservas continua com o `OverrideConfirm` por `err.message`. **Mudança decidida (Q6 (b)):** passa a exigir `Δgrupo > 0` (`meatΔ > 0 && newMeat < 0`; idem vegana). Só remover prato com o contador já negativo não pede mais "Forçar". A criação já tem `Δ ≥ 0`, então muda só na edição.
+- **Gate de 2 grupos (o de hoje):** mesmas mensagens, primeiro erro vence, sem `estouros`. A tela de Reservas continua com o `OverrideConfirm` por `err.message`. **Mudança decidida (Q6 (b)):** passa a exigir `Δgrupo > 0` (`meatΔ > 0 && newMeat < 0`; idem vegana). Só remover prato com o contador já negativo não pede mais "Forçar". Na criação muda também o caso `Δgrupo = 0`: uma reserva só vegana com carne já negativa deixa de receber 409 de carne (hoje recebe, porque o teste é só `newMeat < 0`). Era "muda só na edição" até a Critic R2-N1; o Passo 21 (e6) trava o caso.
 - **Flag `caixa`:** só o Caixa manda (`PATCH`; no `POST` vale `walkIn`). Só muda algo no período de reservas (exceção E).
 - **`todayToronto()` com erro** (infraestrutura) propaga como hoje em `DeleteEvento`. Nunca cai num default silencioso.
 - **Com o gate de 3 tipos sem `force`**, o service coleta **todos** os estouros antes de decidir, para que uma confirmação liste tudo (edge case "vaga de vegana e estoque do doce estourados → uma confirmação lista os dois"):
@@ -138,7 +142,7 @@ Decisões numeradas D1 a D10. Tasks e o Critic se referem a elas pelo número.
   - `apiFetch` anexa `estouros` (quando houver) ao `Error` lançado, junto de `status`. É aditivo, e os outros chamadores ignoram.
   - O Caixa (walk-in e edição) sempre manda primeiro sem `force`. Um 409 com `estouros` mostra o `OverrideConfirm` com `err.message`. Confirmar reenvia o mesmo corpo com `force: true`. Desistir não grava nada e mantém o rascunho.
   - `OverrideConfirm` ganha props opcionais `titulo`, `pergunta` e `rotuloConfirmar`. Os defaults atuais ficam, e a tela de Reservas não muda. O Caixa usa `"Confirmar mesmo assim?"`, sem pergunta extra, e `"Confirmar e salvar"`.
-- **Sai a checkbox `"Forçar (capacidade/disponibilidade esgotada)"`** da edição no Caixa, junto com o estado `edForce`. Sai também o `MOTIVO_PESSOA_DUPLICADA` como gatilho no Caixa, substituído por `estouros`. A constante continua servindo às telas de Reservas.
+- **Sai a checkbox `"Forçar (capacidade/disponibilidade esgotada)"`** da edição no Caixa, junto com o estado `edForce`. Sai também o `MOTIVO_PESSOA_DUPLICADA` como gatilho no Caixa, substituído por `estouros`. O Caixa é hoje o **único** consumidor da constante no SPA (as telas de Reservas não a usam; Critic R2-N2). Ela fica, ancorada por `vinculoMensagens.test.ts` e espelhando `MsgPessoaDuplicadaNoEvento`, que segue em uso no backend (gate de 2 grupos e `importacao/executor_almoco.go`). Os comentários que dizem que o Caixa decide o override por igualdade de texto (`vinculoMensagens.ts`, `service.go` l. 40-47) passam a dizer que o Caixa decide por `estouros` (Passo 47).
 
 ### D3. Pagar em um passo = `payments` opcional no corpo de POST/PATCH da reserva
 
@@ -184,6 +188,7 @@ Decisões numeradas D1 a D10. Tasks e o Critic se referem a elas pelo número.
   - `PATCH` é substituição completa (descrição e valor obrigatórios).
   - `PATCH`/`DELETE` de compra inexistente → 404 `"compra não encontrada"`.
 - **`DeleteEvento`** passa a apagar `compras` em cascata, na mesma transação, e `DeleteEventoResult` ganha `comprasRemovidas` (aditivo).
+- **Inventário do reset do importador (Critic R2-B2):** `importacao/modulo.go` (`DescritoresPorFonte[FonteAlmoco]`) lista toda coleção do módulo, e `TestModulos_InventarioCobreTodaColecaoDeDominio` (`importacao/modulo_test.go`) falha para qualquer constante de coleção exportada pelo pacote `almoco` que não esteja lá. A constante nova `ComprasSubcollection` derrubaria `just test`, e o reset do módulo Almoço deixaria `eventos/{id}/compras` órfãs ao apagar os eventos. Entra o descritor `{Caminho: "eventos/{id}/compras/{id}", Colecao: almoco.ComprasSubcollection, CollectionGroup: true, EntityType: "compra"}` (Passo 16b). Collection group é seguro: nenhuma outra subcoleção se chama `compras` no código.
 - **Realtime:** a regra nova em `firestore.rules` usa o mesmo predicado dos irmãos (rules não cascateiam, AD-031). `realtime/compras.ts` espelha `realtime/produtos.ts`. O Caixa assina no `onMount`/troca de evento, como reservas, evento e produtos.
 - **Relatório:** carga HTTP única via `api.listCompras` (`GET`), como já faz com reservas.
 - **Diferença:**
@@ -229,6 +234,7 @@ Decisões numeradas D1 a D10. Tasks e o Critic se referem a elas pelo número.
   - fora do Caixa (`Original` à esquerda): `rótulo  lq | [input rq]`, como hoje;
   - pelo Caixa (`Agora` = nova à esquerda): `rótulo  [input rq] | lq`; a coluna "Depois" (original) mostra `lq` só leitura.
   - O estado (`rightItemQty` etc.) e o payload não mudam: o input continua editando a quantidade da **nova**. Os aria-labels acompanham pelo helper.
+  - **Linhas de pagamento (Critic R2-W2):** a seção Pagamentos fica fora das colunas, mas cada linha hoje é `método  lq → [input rq] / total` (o valor da original à esquerda, o input da nova à direita, l. 575-596). Pelo Caixa, com "Agora" (nova) à esquerda, a mesma regra vale: `método  [input rq] ← lq / total`, ou seja, o valor de cada coluna do lado em que a coluna está. Os aria-labels do input de pagamento (`"<método> para a nova reserva (centavos)"`) e do input de cobrança extra (`"Cobrança extra para a nova reserva (centavos)"`) também vêm do helper (`"... para a reserva de agora ..."` pelo Caixa).
 - **Anônimo na divisão:** a guarda `"Selecione ou crie uma pessoa nos dois lados"` passa a valer só quando a original **não** é anônima. Com original anônima, lado vazio = anônimo (D1).
 
 ### D9. BRs, AD e STATE
@@ -239,7 +245,7 @@ Decisões numeradas D1 a D10. Tasks e o Critic se referem a elas pelo número.
   - EVT-012, 013, 019
   - CXA-003, 005, 006, 015, 018, 020 a 023, 027
   - BR nova para compras de emergência (CXA, próximo número livre)
-- **Jornadas e personas** (Critic R1-W5): `docs/journeys-caixa-feijoada.yaml` e `docs/journeys-reservador-feijoada.yaml` citam a BR-ALM-RSV-015 ("check-in não pode ser cancelada", "botão não exibido") e o walk-in com pessoa como única fonte de nome; `docs/user-personas.md` descreve a Cozinha no dia só com "não chegaram + pools" e o Caixa sem compras nem walk-in anônimo. Passam a refletir o comportamento novo (Passo 63b).
+- **Jornadas e personas** (Critic R1-W5): `docs/journeys-caixa-feijoada.yaml` e `docs/journeys-reservador-feijoada.yaml` citam a BR-ALM-RSV-015 ("check-in não pode ser cancelada", "botão não exibido") e o walk-in com pessoa como única fonte de nome; `docs/user-personas.md` descreve a Cozinha no dia só com "não chegaram + pools" e o Caixa sem compras nem walk-in anônimo. `docs/journeys-cozinha-feijoada.yaml` diz que walk-in com pool 0 é aceito porque a "UI avisa mas API decrementa" (l. 22, EVT-019 antiga) e o cenário do dia do evento (l. 58-64) não tem "falta servir" (Critic R2-W5). Passam a refletir o comportamento novo (Passo 63b).
 
 ### D10. Rules e deploy
 
@@ -422,6 +428,8 @@ Deploy pelo `deploy.yaml` (firebase.md §5). Até o deploy das rules num env, o 
 | `backend/internal/almoco/reserva_service.go` | D1 (anônimo em create/update, `identidadeDaReserva`, `reservaData`/`snapToReserva`), D2 (gate por fase, `estourosVagas`, `mensagemEstouros`), D3 (payments), D4 (sem RSV-015, `detalheRemocao`) |
 | `backend/internal/almoco/split_service.go` | D1: original anônima → lado vazio anônimo; `identidadeDaReserva` |
 | `backend/internal/almoco/*_test.go` existentes | os que afirmam o comportamento revogado: delete com check-in → 409 (`reserva_integration_test.go`), walk-in sem pessoa → 400 (`reserva_pessoa_obrigatoria_integration_test.go`), mensagem de audit "reserva cancelada" |
+| `backend/internal/almoco/reserva_service_test.go` | `TestUpdateReserva_PessoaIdNull_Returns400` e `..._PessoaIdVazio_Returns400` usam `NewService(nil)` e esperam o 400 pré-I/O; com a checagem dentro da tx (D1) eles entrariam em `RunTransaction` com cliente nil (panic). Saem do unit e o caso vira integração (Passo 21 (c)) (Critic R2-B3) |
+| `backend/internal/importacao/modulo.go` (+ `reset_integration_test.go`) | descritor de `compras` no inventário do reset do Almoço (D5, Critic R2-B2) |
 | `backend/internal/pessoasmerge/*_integration_test.go` | 1 caso: mesclagem não toca reserva anônima |
 | `firestore.rules` | bloco `compras` (D10) |
 | `frontend/src/lib/types.ts` | `Reserva.anonimo`; `CreateReservaPayload`/`UpdateReservaPayload` com `payments?`, `caixa?`, `pessoaId?` opcional no create; `Compra`, `CompraPayload`; `Estouro` |
@@ -438,19 +446,20 @@ Deploy pelo `deploy.yaml` (firebase.md §5). Até o deploy das rules num env, o 
 | `frontend/src/lib/folhaTakeout.ts` | rótulo do anônimo |
 | `frontend/src/lib/split.ts` | `rotulosDivisao` |
 | `frontend/src/lib/components/OverrideConfirm.svelte` | props opcionais `titulo`, `pergunta`, `rotuloConfirmar` |
-| `frontend/src/lib/components/PaymentForm.svelte` | modo embutido (`mostrarBotao`, bindables `pagamentos`, `valido`) |
+| `frontend/src/lib/components/PaymentForm.svelte` | modo embutido (`mostrarBotao={false}` + bindable `rascunho: RascunhoPagamento`, sem `<form>`; D3 revisada na Critic R1-B1, tabela corrigida na R2-W3) |
+| `frontend/src/lib/vinculoMensagens.ts` | só o comentário: o Caixa deixa de comparar a mensagem (D2, Critic R2-N2) |
 | `frontend/src/lib/components/FundoCaixaPanel.svelte` | prop `somaComprasCents` e linha condicional |
 | `frontend/src/lib/components/ReservaCard.svelte` | rótulo do anônimo |
 | `frontend/src/routes/(app)/almoco/caixa/+page.svelte` | D1 a D5, D7: walk-in sem pessoa, idade relativa, gate por `estouros`, sem checkbox, pagamento junto, Remover, compras, resumo completo |
 | `frontend/src/routes/(app)/almoco/cozinha/+page.svelte` | "Falta servir" (D6) |
 | `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/+page.svelte` | botão "Remover reserva" sempre visível + `RemoverReservaConfirm` (D4) |
-| `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/[reservaId]/+page.svelte` | salvar sem pessoa quando a reserva é anônima (D1) |
-| `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/[reservaId]/dividir/+page.svelte` | snippets por coluna + `rotulosDivisao`; guarda de pessoa só para não anônima (D8, D1) |
+| `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/[reservaId]/+page.svelte` | salvar sem pessoa quando a reserva é anônima: guarda **e** `podeSalvar` (D1, Critic R2-B1) |
+| `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/[reservaId]/dividir/+page.svelte` | snippets por coluna + `rotulosDivisao`, linhas de pagamento na mesma regra (D8, Critic R2-W2); guarda de pessoa, `required` e `podeConfirmar` só para não anônima (D1, Critic R2-B1) |
 | `frontend/src/routes/(print)/almoco/folha-takeout/+page.svelte` | rótulo do anônimo (se a página monta nome fora de `folhaTakeout.ts`) |
 | `frontend/src/routes/(print)/almoco/relatorio-financeiro/+page.svelte` | carga de compras + bloco Compras na seção Dinheiro |
 | `frontend/e2e/*.test.ts` listados na seção Smoke | ajuste ao comportamento novo |
 | `docs/business-rules/almoco-fraterno/{reservas,caixa,eventos}.md` | revisão de BRs (D9) |
-| `docs/journeys-caixa-feijoada.yaml`, `docs/journeys-reservador-feijoada.yaml`, `docs/user-personas.md` | RSV-015 revogada, walk-in anônimo, remoção, compras, "falta servir" (D9, Critic R1-W5) |
+| `docs/journeys-caixa-feijoada.yaml`, `docs/journeys-reservador-feijoada.yaml`, `docs/journeys-cozinha-feijoada.yaml`, `docs/user-personas.md` | RSV-015 revogada, walk-in anônimo, remoção, compras, "falta servir", EVT-019 revisada (D9, Critic R1-W5, R2-W5) |
 | `specs/STATE.md` | AD-080 (D9) |
 
 ## Dependências entre passos
@@ -462,7 +471,7 @@ Numeração de `tasks.md`.
   - Passo 5 (`identidadeDaReserva`, `reservaData`) antes de 7 a 10.
   - Passo 6 (funções puras) antes de 7 a 9.
   - Passo 11 antes de 12, 12 antes de 13, e 13 antes de 14.
-  - Passo 11 (`ComprasSubcollection`) antes de 16 (cascata).
+  - Passo 11 (`ComprasSubcollection`) antes de 16 (cascata) e de 16b (inventário do reset). O 16b precisa entrar antes de qualquer `just test` depois do 11, senão `TestModulos_InventarioCobreTodaColecaoDeDominio` fica vermelho (Critic R2-B2).
   - Passo 15 antes de 16.
 - **Testes backend:**
   - 17 depende de 6; 18 de 4; 19 de 7 e 8.
@@ -505,7 +514,7 @@ Com mais de um agente na Fase 4, usar worktree (CLAUDE.md §Workflow). **File lo
 **Trilhas independentes**, que podem correr em paralelo:
 
 - **Trilha A (backend de reserva):** 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10, depois os testes 17 a 21 e 25.
-- **Trilha B (backend de compras):** 11 → 12 → 13 → 15 → 16, depois 22 a 24. A trilha A segura os locks de `handler.go` e `service.go` primeiro, então os Passos 14 e 16 esperam os Passos 4 e 3. Na prática, B pode adiantar 11 a 13 enquanto A anda.
+- **Trilha B (backend de compras):** 11 → 16b → 12 → 13 → 15 → 16, depois 22 a 24 (o 16b vai logo depois do 11 para o `just test` não ficar vermelho). A trilha A segura os locks de `handler.go` e `service.go` primeiro, então os Passos 14 e 16 esperam os Passos 4 e 3. Na prática, B pode adiantar 11 a 13 enquanto A anda.
 - **Trilha C (libs puras do frontend):** 26 e 27 primeiro, depois 28 a 39 em paralelo entre si (cada um no seu arquivo e no seu teste).
 - **Trilha D (componentes):** 40 a 45 em paralelo entre si, depois das libs de que dependem.
 - **Trilha E (rotas):**

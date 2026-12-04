@@ -2,6 +2,57 @@
 
 > Fase 3 — Stress-test do plano, em rodadas. Rodada mais recente primeiro.
 
+## Round 2 — 2026-12-04
+
+**Resumo:** As correções da rodada 1 estão de pé no spec: o rascunho do pagamento é do chamador e o Caixa não tem `<form>` (o modo embutido sem submit é suficiente); `required` sai dos pickers do walk-in e da divisão de anônima; a regra "linha editável sempre à esquerda" da divisão bate com o markup atual; `Anonimo` está nos literais campo a campo de `UpdateReserva`/`SplitReserva`; AD-080 continua livre no `STATE.md`; o e2e roda com `workers: 1` e `timezoneId: America/Toronto`, então a limpeza no `beforeAll`/`afterAll` basta para isolar o evento de hoje. Nos pontos ambíguos (Complex), achei três blockers de verificação. (1) O anônimo continua impossível em duas telas por um `$derived` de `disabled` que exige pessoa (`podeConfirmar` na divisão, `podeSalvar` na edição), que os passos não citavam. (2) A constante nova `ComprasSubcollection` derruba `TestModulos_InventarioCobreTodaColecaoDeDominio` do importador e deixaria compras órfãs no reset. (3) Dois testes unit de PATCH com `NewService(nil)` entrariam em `RunTransaction` com cliente nil quando a checagem de pessoa for para dentro da tx. Mais: a guarda de anonimato por engano ignorava o telefone digitado, as linhas de pagamento da divisão ficariam invertidas pelo Caixa, a expansão de remoção herdaria o `pagamentoSujo` velho e a jornada da Cozinha ficou de fora dos docs. Gate por data: o pseudocódigo bate com o código (`todayToronto`, `ev.Date` ISO, `checkEditWindow` antes; importador com `Force: true`); os testes de integração existentes usam datas futuras (+1, +30) e não mudam de sentido; nenhum componente do SPA bloqueia item ou produto esgotado no cliente. Lentes sem achado: Segurança, Tooling/env, Deploy/CI, Contradição com STATE/memória.
+
+### Herdado da Round 1
+| Item | Resposta do user | Onde corrigido |
+|------|------------------|----------------|
+| — | Nenhuma decisão aberta na rodada 1 | — |
+
+### Blockers (aplicados)
+| ID | Lente | Finding | Onde corrigido |
+|----|-------|---------|----------------|
+| R2-B1 | Verificação (D1) | Além das guardas manuais, os botões têm `$derived` de `disabled` que exigem pessoa: `podeConfirmar` na página `dividir` (l. 228-235, `leftPessoaId !== "" && rightPessoaId !== ""`) e `podeSalvar` na edição `[reservaId]/+page.svelte` (l. 66-70, `pessoaId !== ""`). Os Passos 54/55 só citavam a guarda (e o `required`): com original/reserva anônima, "Confirmar divisão" e "Salvar" ficariam desabilitados e o anônimo continuaria impossível nessas telas. Mesma classe da R1-B2. | Architect D1 (bullet novo) + Arquivos a modificar; tasks 54, 55 |
+| R2-B2 | Verificação (D5, item 11) | `importacao/modulo_test.go` (`TestModulos_InventarioCobreTodaColecaoDeDominio`) falha para toda constante de coleção exportada pelo pacote `almoco` fora de `DescritoresPorFonte`. O Passo 11 cria `ComprasSubcollection` e nada a registrava: `just test` vermelho, e o reset do módulo Almoço deixaria `eventos/{id}/compras` órfãs. | Architect D5 + Arquivos a modificar + Dependências/Trilha B; tasks Passo 16b (novo) |
+| R2-B3 | Testes (D1) | `TestUpdateReserva_PessoaIdNull_Returns400` e `..._PessoaIdVazio_Returns400` (`reserva_service_test.go`) usam `NewService(nil)` e esperam 400 pré-I/O. Com a checagem movida para dentro da tx (D1), entrariam em `s.fs.RunTransaction` com cliente nil e derrubariam o binário de teste do pacote com panic no Passo 8. O Passo 20 só olhava testes de integração. | Architect Arquivos a modificar; tasks 8 (remove os dois, coberto pelo 21 (c)) |
+
+### Warnings
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R2-W1 | Correção (D1) | A guarda contra anonimato por engano olhava só `wiNome`. O `PessoaPicker` manda telefone, `@usuário` e `ig:` para `contact` com `name` vazio (`destino()`, l. 148-161): quem buscou pelo telefone e não escolheu ninguém criaria um anônimo em silêncio. Na divisão de anônima, o plano tirava `requireVinculo` e não tinha guarda nenhuma para lado digitado sem escolher. | Architect D1 (texto do snackbar ajustado); tasks 46, 55 |
+| R2-W2 | Correção (D8) | A seção Pagamentos da divisão fica fora das colunas, mas cada linha é `método lq → [input rq]` (original à esquerda). Pelo Caixa, com "Agora" (nova) à esquerda, ficaria invertida, mesma falha da R1-W2. Os aria-labels do input de pagamento e da cobrança extra também dizem "para a nova reserva" e não estavam no helper. | Architect D8; tasks 38, 55, 58 |
+| R2-W3 | Consistência entre arquivos | Arquivos a modificar ainda descrevia o `PaymentForm` com bindables `pagamentos`/`valido`, o desenho que a R1-B1 trocou pelo `rascunho` do chamador. | Architect Arquivos a modificar |
+| R2-W4 | Correção (D4) | `expansaoAbertaSuja()` devolve `pagamentoSujo` para todo tipo que não é edição nem walk-in, e `pagamentoSujo` não é zerado por `fecharExpansao` (guarda o último valor do `PaymentForm` desmontado). A expansão `"remocao"` cairia nesse ramo e poderia travar troca de evento ou abertura de outra expansão. Faltavam também o destaque da linha e o lock de `emAndamento` durante o delete (é o que faz `escolherEvento` recusar a troca). | tasks 49 |
+| R2-W5 | Completude (docs) | `docs/journeys-cozinha-feijoada.yaml` diz que walk-in com pool 0 é aceito porque "UI avisa mas API decrementa" (EVT-019 antiga, l. 22) e o cenário do dia (l. 58-64) não tem "falta servir". O Passo 63b cobria só as jornadas do Caixa e do Reservador. | Architect D9 + Arquivos a modificar; tasks 63b |
+
+### Notes
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R2-N1 | Correção (D2) | D2 dizia que a Q6 (b) "muda só na edição" porque a criação tem `Δ ≥ 0`. Com `Δgrupo = 0` muda também: reserva só vegana com carne negativa deixa de receber 409 de carne. Coerente com a Q6 (b), mas sem teste. | Architect D2; tasks 21 (e6) |
+| R2-N2 | Verificação | D2 dizia que `MOTIVO_PESSOA_DUPLICADA` "continua servindo às telas de Reservas"; o único consumidor é o Caixa. A constante fica (teste + espelho Go usado pelo importador), mas os comentários de `vinculoMensagens.ts` e `service.go` ficariam falsos. | Architect D2 + Arquivos a modificar; tasks 47 |
+| R2-N3 | Convenção | Passo 50 não dizia que o listener de compras entra no `assinatura.trocar` com `vivo()` (frontend-svelte.md, seleção de evento). | tasks 50 |
+| R2-N4 | Correção | Audits da divisão montam o texto com o nome; lado anônimo sairia com nome vazio. | tasks 10 |
+
+### Decisões (para o user)
+| ID | Severidade | Finding | Opções | Recomendação |
+|----|------------|---------|--------|--------------|
+| — | — | Nenhuma. R2-W1 (guarda olhando também o contato) e R2-W2 (linhas de pagamento) aplicam regras que o plano já tinha. | — | — |
+
+### Sobrescreve rodadas anteriores
+- R1-B2 dizia que `required` **e** `requireVinculo` dos pickers da divisão valem só para original não anônima. Agora só o `required` sai; `requireVinculo` fica (aviso visual), com a guarda nova de lado digitado sem escolher (R2-W1). Estado final em Architect D1 e Passo 55.
+- R1-B2 trazia o snackbar `"Escolha a pessoa na lista ou apague o nome para registrar sem pessoa."`; passa a `"... apague o que foi digitado ..."`, porque a guarda agora cobre o contato.
+
+### Riscos residuais (não verificáveis offline)
+- Os da Round 1 continuam (re-render do `agora` a cada 30 s, `bind:` dentro de `{#snippet}` na divisão, ordem de deploy das rules de `compras`).
+- `seedModuloAlmoco` em `importacao/reset_integration_test.go` ganha compras: conferir no `just test-emu` que a contagem do registro de execução (`apagados`) por coleção bate.
+
+### Veredito
+Blockers corrigidos, verificar na próxima rodada
+
+---
+
 ## Round 1 — 2026-12-03
 
 **Resumo:** O plano cobre o Analyst e respeita as decisões da dona: modelo de capacidade, gate por fase, decisão E, Q6 (b), Q7 (a), Q8 (a), remoção sempre permitida, anônimo em todo walk-in do Caixa e rótulos "Agora"/"Depois" só pelo Caixa. Os símbolos e paths citados existem: `todayToronto`, `checkEditWindow`, `getEventoInTx`, `walkinPoolUpdates`, `dineInWeightByType`, `ResolveChainSoft("")` sem leitura, `patchPessoaId("", "") → undefined`, `just e2e`/`test-emu`. O risco real está no SPA. (1) O rascunho do pagamento embutido mora dentro do `PaymentForm`, mas a expansão do walk-in é desmontada ao recolher enquanto o "Adicionar" segue clicável: um pagamento invisível poderia ser enviado ou perdido. (2) O `required` HTML dos `PessoaPicker` barraria a divisão de reserva anônima antes de qualquer guarda. (3) A troca de colunas da divisão deixaria os inputs de quantidade no lado errado. (4) O e2e do "evento de hoje" seria instável à noite (data em UTC) e poderia sequestrar o evento padrão de outros e2e. Mais: número de AD errado, edição anônima sem instrução de preservar o flag e ordenação dos anônimos no topo. Tudo corrigido no spec. Lentes sem achado: Segurança (rotas no grupo `RequirePrincipal`, `requireAlmoco` antes de I/O, rule de `compras` igual à das irmãs); Tooling/env (nenhuma env var nova; `just` cobre emuladores); Deploy/CI (rules pelo `deploy.yaml`, sem secret novo, sem CORS); Contradição com STATE (nenhum B-NNN ativo; AD-046 revogado em parte de forma explícita). Integridade: AD-002 coberto em todas as transações. O importador usa `Force: true` e não é afetado pelo gate por fase.

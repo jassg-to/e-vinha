@@ -42,6 +42,7 @@
   - mesmo gate por fase do Passo 7: gate de 3 tipos com `ev.Date <= hoje` (qualquer tela) ou com `p.Caixa` (exceção E), com `estourosVagas` sobre `old.Items`/`newItems` e estoque com `Δ > 0`, sem carne/vegana;
   - `Payments = append(old.Payments, p.Payments...)`, com validação pré-I/O;
   - `Anonimo` montado campo a campo (como o resto do `reserva` desta função): `old.Anonimo && newPessoaID == ""`. Sem isso o `tx.Set(reservaData(reserva))` grava `anonimo: false` e a reserva anônima vira órfã legada na primeira edição (Critic R1-W6);
+  - no mesmo passo, `reserva_service_test.go`: `TestUpdateReserva_PessoaIdNull_Returns400` e `TestUpdateReserva_PessoaIdVazio_Returns400` usam `NewService(nil)` e esperam o 400 **antes** de I/O; com a checagem movida para a tx, eles chamariam `RunTransaction` num cliente nil e derrubariam o binário de teste do pacote com panic. Remover os dois (o caso passa a ser coberto pelo Passo 21 (c), sob emulador) e deixar um comentário apontando para lá; o teste de JSON inválido no PATCH (`"valor inválido para pessoaId"`) continua pré-I/O e fica (Critic R2-B3);
   - identidade e audit por `identidadeDaReserva`: o texto `"reserva editada em evento X: walk-in anônimo"` no lugar do nome vazio, mais o sufixo de pagamento;
   - no período de reservas fora do Caixa, o gate de 2 grupos com `meatΔ > 0`/`veganΔ > 0` (Q6 (b)), e mensagens inalteradas.
 
@@ -58,10 +59,12 @@
   - a resolução de cadeia e as leituras de `pessoas` só para ids não vazios;
   - `identidadeDaReserva` nos dois lados;
   - `!orig.Anonimo`: inalterado;
-  - os dois `&Reserva{...}` (esquerda e direita) recebem `Anonimo` explicitamente, porque são montados campo a campo e regravados por `reservaData` (Critic R1-W6).
+  - os dois `&Reserva{...}` (esquerda e direita) recebem `Anonimo` explicitamente, porque são montados campo a campo e regravados por `reservaData` (Critic R1-W6);
+  - os dois audits da divisão usam `"walk-in anônimo"` no lugar do nome vazio do lado anônimo, como em create/update/delete (Critic R2-N4).
 
   **Done:** `just be` verde.
 - [ ] Passo 11: `backend/internal/almoco/compra_types.go`: `ComprasSubcollection = "compras"`, `Compra`, `CompraPayload` e `DeleteCompraResult`, conforme o Architect §Contrato (D5). **Done:** `just vet` limpo.
+- [ ] Passo 16b: `backend/internal/importacao/modulo.go` (D5, Critic R2-B2): em `DescritoresPorFonte[FonteAlmoco]`, adicionar `{Caminho: "eventos/{id}/compras/{id}", Colecao: almoco.ComprasSubcollection, CollectionGroup: true, EntityType: "compra"}`. Sem isso, `TestModulos_InventarioCobreTodaColecaoDeDominio` falha assim que o Passo 11 exporta a constante, e o reset do Almoço deixaria compras órfãs. Em `reset_integration_test.go`, `seedModuloAlmoco` semeia também 1 compra por evento e a asserção de contagem/coleção vazia cobre `compras`. Fazer logo depois do Passo 11 (numerado aqui para não renumerar). **Done:** `just test` verde (o teste de inventário passa) e `just test-emu` verde no pacote `importacao`.
 - [ ] Passo 12: `backend/internal/almoco/compra_service.go` (D5):
   - `validateCompraPayload`: trim, 1 a 200 runas, `valor > 0`, mensagens do §Contrato.
   - `ListCompras(ctx, callerRoles, eventoID)`: 404 para evento inexistente, `OrderBy createdAt`.
@@ -94,7 +97,7 @@
   - (e3) **PATCH sem `caixa`, evento de hoje**, que só tira itens com `meatRemaining` negativo → 200 sem 409 (efeito colateral R5 dissolvido).
   - (e4) **Evento de hoje, vagas `null`** (Q7 (a)): Nova reserva estourando carne → 201 direto; produto com estoque 0 → 409 só com `estoque`.
   - (e5) **Evento de data passada dentro da janela** (Q8 (a)): mesmo comportamento de (e2).
-  - (e6) **Evento de data futura:** Nova reserva estourando carne → 409 com a mensagem de hoje, sem `estouros`; edição que só remove prato com carne negativa → 200 (Q6 (b)); edição que acrescenta carne com carne em 0 → 409 como hoje.
+  - (e6) **Evento de data futura:** Nova reserva estourando carne → 409 com a mensagem de hoje, sem `estouros`; edição que só remove prato com carne negativa → 200 (Q6 (b)); edição que acrescenta carne com carne em 0 → 409 como hoje; Nova reserva só vegana com `meatRemaining` negativo e vegana sobrando → 201 (Δcarne = 0, Critic R2-N1).
   - (f) Caixa, evento de data futura (vagas nil) + produto com `remaining 0` → 409 só com `estoque`; com `force`, o estoque fica em 0.
   - (f2) Caixa, evento de data futura **com vagas abertas** (Cozinha abriu na véspera, Architect §Esquema, Critic R1-N4): walk-in com pool de simples 0 + 1 simples → 409 com `[{vaga, simples}]`; Nova reserva (sem `walkIn`) no mesmo evento segue o gate de 2 grupos.
   - (g) PATCH `caixa: true` que só tira itens, com pool negativa → 200 sem 409.
@@ -161,7 +164,7 @@
   **Done:** teste verde.
 - [ ] Passo 37: `frontend/src/lib/folhaTakeout.ts` + teste: linha anônima com `ROTULO_ANONIMO`; a ordenação por nome coloca os anônimos no fim. **Done:** teste verde.
 - [ ] Passo 37b: `frontend/src/lib/reservasOrdenacao.ts` + teste existente (D1, Critic R1-W3): `compararNome` põe a reserva anônima (`anonimo === true`) depois das nomeadas e do placeholder de órfã, entre si por `createdAt` crescente; vale nas duas ordens (`"nome"` e o desempate de `"atualizacao"`). **Done:** teste verde.
-- [ ] Passo 38: `frontend/src/lib/split.ts` + `split.test.ts` (D8): `rotulosDivisao(deCaixa)` com ordem, títulos, rótulos de anotação, sufixo de aria, texto de pagamentos e os avisos de lado sem valor efetivo (valores no Architect D8). **Done:** teste verde.
+- [ ] Passo 38: `frontend/src/lib/split.ts` + `split.test.ts` (D8): `rotulosDivisao(deCaixa)` com ordem, títulos, rótulos de anotação, sufixo de aria (quantidades, pagamento por método e cobrança extra), texto de pagamentos e os avisos de lado sem valor efetivo (valores no Architect D8, Critic R2-W2). **Done:** teste verde.
 - [ ] Passo 39: `frontend/src/lib/remocaoReserva.ts` + teste (D4): `avisosRemocao(r)` sem avisos, só check-in, só pagamentos (com o total formatado `formatCAD`) e os dois. **Done:** teste verde.
 
 ### Camada: Frontend (componentes)
@@ -182,14 +185,14 @@
 ### Camada: Frontend (rotas)
 
 - [ ] Passo 46: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, walk-in anônimo e idade relativa (D1):
-  - sai a guarda `wiPessoaId === ""` (na função **e** no `disabled` do botão "Adicionar" da linha recolhida); entra a guarda "nome digitado sem pessoa" (snackbar do Architect D1); `pessoaId` só vai quando não vazio; o `PessoaPicker` do walk-in perde `required` e mantém `requireVinculo` (Critic R1-B2);
+  - sai a guarda `wiPessoaId === ""` (na função **e** no `disabled` do botão "Adicionar" da linha recolhida); entra a guarda "digitou no picker sem escolher pessoa", que olha `wiNome` **e** `wiContato` (telefone e `@usuário` vão para `contact` com `name` vazio), com o snackbar do Architect D1 (Critic R2-W1); `pessoaId` só vai quando não vazio; o `PessoaPicker` do walk-in perde `required` e mantém `requireVinculo` (Critic R1-B2);
   - `agora` avança a cada 30 s (o `setInterval` é limpo no `onDestroy`);
   - célula Nome de linha anônima = `idadeRelativa(r.createdAt, agora)`;
   - a guarda de edição só exige pessoa se a reserva aberta não é anônima.
 
   **Done:** `just check` limpo.
 - [ ] Passo 47: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, gate por estouros (D2):
-  - sai `edForce`, a checkbox "Forçar" e o uso de `MOTIVO_PESSOA_DUPLICADA` como gatilho;
+  - sai `edForce`, a checkbox "Forçar" e o uso de `MOTIVO_PESSOA_DUPLICADA` como gatilho; a constante fica em `vinculoMensagens.ts` (ancorada pelo teste e espelho do Go), mas o comentário dela e o de `MsgPessoaDuplicadaNoEvento` (`backend/internal/almoco/service.go` l. 40-47) deixam de dizer que o Caixa decide o override por igualdade de texto (Critic R2-N2);
   - walk-in e edição mandam `caixa: true` no PATCH; um 409 com `estouros` → `OverrideConfirm` (`titulo "Confirmar mesmo assim?"`, `rotuloConfirmar "Confirmar e salvar"`, sem pergunta) com `err.message`;
   - confirmar reenvia o mesmo corpo com `force: true`; "Voltar" mantém o rascunho;
   - qualquer mudança no rascunho (itens, produtos, acréscimo, anotação, pessoa, pagamento) com a confirmação aberta fecha a confirmação, para nunca confirmar um estouro diferente do que foi mostrado (Critic R1-N7);
@@ -204,9 +207,14 @@
   - snackbar de sucesso com `"e pagamento registrado"` quando houve pagamento.
 
   **Done:** `just check` limpo.
-- [ ] Passo 49: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, remover (D4): ação "Remover" em toda linha; expansão `{tipo: "remocao", id}` com `RemoverReservaConfirm` (rótulo = nome ou `"walk-in anônimo"`, avisos de `avisosRemocao`); `api.deleteReserva`; snackbar `"Reserva removida."`; erro → snackbar. **Done:** `just check` limpo.
+- [ ] Passo 49: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, remover (D4): ação "Remover" em toda linha; expansão `{tipo: "remocao", id}` com `RemoverReservaConfirm` (rótulo = nome ou `"walk-in anônimo"`, avisos de `avisosRemocao`); `api.deleteReserva`; snackbar `"Reserva removida."`; erro → snackbar. Na máquina de expansão (Critic R2-W4):
+  - `expansaoAbertaSuja()` ganha o ramo `"remocao"` → `false`. Hoje todo tipo que não é edição nem walk-in cai em `return pagamentoSujo`, e `pagamentoSujo` não é zerado por `fecharExpansao` (fica com o último valor do `PaymentForm` desmontado): uma remoção aberta poderia ser tratada como "suja" e travar a troca de evento ou a abertura de outra expansão.
+  - `class:tr--expandido` da linha inclui a remoção aberta.
+  - durante o `api.deleteReserva`, o id entra em `emAndamento` (como no check-in), o que já desabilita os botões da linha e faz `escolherEvento` recusar a troca de evento com a remoção em voo.
+
+  **Done:** `just check` limpo.
 - [ ] Passo 50: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, compras (D5):
-  - `subscribeCompras` no mesmo ciclo de vida dos outros listeners, incluindo a troca de evento e o tratamento de erro;
+  - `subscribeCompras` no mesmo ciclo de vida dos outros listeners: dentro da lista do `assinatura.trocar((vivo) => [...])` de `ativarEvento`, com `if (!vivo()) return;` nos dois callbacks (frontend-svelte.md, seleção de evento; Critic R2-N3), e o mesmo tratamento de erro;
   - `ComprasEmergenciaPanel` acima do `FundoCaixaPanel`, com `bind:sujo`/`bind:salvando` na guarda de troca de evento;
   - `somaComprasCents` passado ao `FundoCaixaPanel`.
 
@@ -214,14 +222,16 @@
 - [ ] Passo 51: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, lista completa (D7): `resumoItensCaixa` renderizado como itens que quebram linha (remover ellipsis/truncamento da célula), também no rascunho do walk-in; `"Pago $X"` na coluna A pagar quando `totalPago > 0`. **Done:** `just web` verde.
 - [ ] Passo 52: `frontend/src/routes/(app)/almoco/cozinha/+page.svelte` (D6): `faltaServirPorTipo(naoChegaramPesoPorTipo(reservas), evento)` derivado; no modo dia, mostrar "Falta servir" por tipo com `formatCapacity` (tipo `null` → "—"), com a legenda `"não chegaram + vagas; infantil conta ½"` (Critic R1-N3), sem mudar os números atuais. **Done:** `just check` limpo.
 - [ ] Passo 53: `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/+page.svelte` (D4): botão `"Remover reserva"` (outlined, erro, ícone `delete`) sempre visível, sem o `{#if !r.checkedInAt}`; confirmação com `RemoverReservaConfirm` e `avisosRemocao`, com rótulo = nome ou `ROTULO_ANONIMO` (hoje a pergunta interpola `r.name`, vazio no anônimo); os dois snackbars (`"Reserva cancelada."` e `"Reserva cancelada, mas os totais..."`) passam a "removida"; sai o comentário RSV-015 do bloco (Critic R1-N6). **Done:** `just check` limpo.
-- [ ] Passo 54: `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/[reservaId]/+page.svelte` (D1): a guarda `"Selecione ou crie uma pessoa antes de salvar a reserva."` só vale para reserva não anônima; anônima sem pessoa salva sem mandar `pessoaId`. No mesmo passo, `frontend/src/lib/components/pessoas/VinculoPessoaControl.svelte`: só o comentário do ramo `pessoaId === ""` ("só alcançável por dado anterior") passa a citar o walk-in anônimo; o rótulo não muda (Critic R1-B2). **Done:** `just check` limpo.
-- [ ] Passo 55: `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/[reservaId]/dividir/+page.svelte` (D8, D1): colunas em `{#snippet}` renderizadas na ordem de `rotulosDivisao(deCaixa).ordem`; títulos, anotações, aria-labels, texto de pagamentos e avisos de lado inefetivo vindos do helper; a linha editável de quantidade fica sempre na coluna da esquerda, `rótulo lq | [input rq]` fora do Caixa e `rótulo [input rq] | lq` pelo Caixa, com a coluna da direita só leitura (Architect D8, Critic R1-W2); o payload `left`/`right` fica inalterado; a guarda de pessoa nos dois lados **e** os props `required`/`requireVinculo` dos dois `PessoaPicker` só para original não anônima (o `required` vira atributo HTML e o `<form onsubmit>` barraria o submit antes da guarda, Critic R1-B2). **Done:** `just check` limpo.
+- [ ] Passo 54: `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/[reservaId]/+page.svelte` (D1): a guarda `"Selecione ou crie uma pessoa antes de salvar a reserva."` **e** o termo `pessoaId !== ""` do `$derived` `podeSalvar` (l. 66-70, que desabilita os dois "Salvar") só valem para reserva não anônima; anônima sem pessoa salva sem mandar `pessoaId` (Critic R2-B1). No mesmo passo, `frontend/src/lib/components/pessoas/VinculoPessoaControl.svelte`: só o comentário do ramo `pessoaId === ""` ("só alcançável por dado anterior") passa a citar o walk-in anônimo; o rótulo não muda (Critic R1-B2). **Done:** `just check` limpo.
+- [ ] Passo 55: `frontend/src/routes/(app)/almoco/eventos/[id]/reservas/[reservaId]/dividir/+page.svelte` (D8, D1): colunas em `{#snippet}` renderizadas na ordem de `rotulosDivisao(deCaixa).ordem`; títulos, anotações, aria-labels, texto de pagamentos e avisos de lado inefetivo vindos do helper; a linha editável de quantidade fica sempre na coluna da esquerda, `rótulo lq | [input rq]` fora do Caixa e `rótulo [input rq] | lq` pelo Caixa, com a coluna da direita só leitura (Architect D8, Critic R1-W2); as linhas de pagamento seguem a mesma regra (`método lq → [input rq]` fora do Caixa, `método [input rq] ← lq` pelo Caixa, Critic R2-W2); o payload `left`/`right` fica inalterado. Para original anônima:
+  - a guarda de pessoa nos dois lados, o prop `required` dos dois `PessoaPicker` (vira atributo HTML e o `<form onsubmit>` barraria o submit, Critic R1-B2) **e** os termos `leftPessoaId !== "" && rightPessoaId !== ""` do `$derived` `podeConfirmar` (l. 228-235, que desabilita "Confirmar divisão", Critic R2-B1) deixam de valer;
+  - `requireVinculo` fica, e entra a guarda "lado com texto no picker e sem pessoa" com o snackbar do Architect D1 (Critic R2-W1). **Done:** `just check` limpo.
 - [ ] Passo 56: `frontend/src/routes/(print)/almoco/folha-takeout/+page.svelte`: conferir que o nome exibido vem de `linhasFolha` (Passo 37); se a página monta o nome por conta própria, usar `ROTULO_ANONIMO`. **Done:** `just check` limpo (pode não ter mudança de código; anotar no `status.json`).
 - [ ] Passo 57: `frontend/src/routes/(print)/almoco/relatorio-financeiro/+page.svelte` (D5): carregar `api.listCompras` junto das reservas, também no "Atualizar"; bloco "Compras de emergência" na seção Dinheiro (`secaoCompras`); `resumoFundo(evento, reservas, compras)`. **Done:** `just web` verde.
 
 ### Camada: Smoke e2e (Playwright)
 
-- [ ] Passo 58: Ajustar os e2e existentes listados em Architect §Smoke (`vinculo-obrigatorio-almoco`, `reservas`, `caixa`, `caixa-tabela`, `divisao`, `caixa-split` e, se quebrarem, `fundo-caixa` e `relatorio-financeiro`), preservando a intenção de cada caso. Em `divisao`/`caixa-split`, os seletores por aria-label de quantidade (`"... para a nova reserva"`) mudam no modo `de=caixa` (Architect D8). Validação: `grep -n "Forçar (capacidade\|Cancelar reserva\|Confirmar cancelamento\|Selecione ou crie uma pessoa antes de adicionar" e2e/*.ts` sem resultado obsoleto. **Done:** esses arquivos verdes no `just e2e`.
+- [ ] Passo 58: Ajustar os e2e existentes listados em Architect §Smoke (`vinculo-obrigatorio-almoco`, `reservas`, `caixa`, `caixa-tabela`, `divisao`, `caixa-split` e, se quebrarem, `fundo-caixa` e `relatorio-financeiro`), preservando a intenção de cada caso. Em `divisao`/`caixa-split`, os seletores por aria-label de quantidade, de pagamento e de cobrança extra (`"... para a nova reserva"`) mudam no modo `de=caixa` (Architect D8). Validação: `grep -n "Forçar (capacidade\|Cancelar reserva\|Confirmar cancelamento\|Selecione ou crie uma pessoa antes de adicionar" e2e/*.ts` sem resultado obsoleto. **Done:** esses arquivos verdes no `just e2e`.
 - [ ] Passo 59: Criar `frontend/e2e/lancamento-almoco.test.ts` com os 9 happy-paths do Architect §Smoke, `role: "almoco"`, idempotente (`beforeEach` re-semeia evento, pools e produtos; `beforeAll` **e** `afterAll` limpam, incluindo as subcoleções `reservas`, `produtos` e `compras`), seguindo as regras de seed e navegação do Architect §Smoke (Critic R1-W4): data de hoje calculada em Toronto (nunca `toISOString().slice(0, 10)`), evento de hoje só no caminho 9, os demais em +7 dias com vagas semeadas, e toda navegação com `?evento=<id>`. **Done:** o arquivo verde 2× seguidas, e `caixa-tabela.test.ts` verde logo depois dele na mesma execução.
 
 ### Camada: Docs (BRs, AD)
@@ -233,6 +243,7 @@
 - [ ] Passo 63b: Jornadas e personas (D9, Critic R1-W5):
   - `docs/journeys-caixa-feijoada.yaml`: o passo de walk-in (PessoaPicker como "única fonte de nome", ~l. 256-260) passa a dizer que a pessoa é opcional no Caixa; o fluxo de cancelamento (~l. 474-490) cita a RSV-015 como revogada, a remoção pelo Caixa com avisos e o vocabulário "remover".
   - `docs/journeys-reservador-feijoada.yaml`: as menções à RSV-015 (~l. 26, 200) e o cenário "Tentativa de cancelar reserva após check-in feito" (~l. 339) passam ao comportamento novo (remoção sempre permitida, com aviso de check-in).
+  - `docs/journeys-cozinha-feijoada.yaml` (Critic R2-W5): a regra de walk-in com pool 0 ("UI avisa mas API decrementa", ~l. 22) passa à EVT-019 revisada (confirmação sob demanda, vaga pode ficar negativa), e o cenário "Visualizar painel no dia do evento com pools alocadas" (~l. 58-64) ganha o "falta servir" por tipo (infantil ½).
   - `docs/user-personas.md`: Cozinha no dia ganha "falta servir"; Caixa ganha walk-in sem pessoa, remoção, pagamento junto e compras de emergência.
   - Validação: `grep -n "RSV-015" docs/journeys-*.yaml` só devolve linhas que dizem "revogada".
 
