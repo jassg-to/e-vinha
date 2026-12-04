@@ -1,0 +1,14 @@
+{
+  "feature": "lancamento-almoco",
+  "status": "ready",
+  "phase": 3,
+  "scope": "Complex",
+  "branch": "develop",
+  "current_step": 0,
+  "total_steps": 67,
+  "completed_steps": [],
+  "errors": [],
+  "notes": [
+    "Critic round 1 (2026-12-03): 2B/7W/7N aplicados, 0 decisões abertas, veredito Blockers corrigidos, verificar na próxima rodada."
+  ]
+}
