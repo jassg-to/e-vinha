@@ -127,7 +127,7 @@ Decisões numeradas D1 a D10. Tasks e o Critic se referem a elas pelo número.
   2. **Vaga de walk-in, por tipo `t ∈ {tradicional, simples, vegana}`:** estoura quando a pool de `t` não é `nil`, `Δt > 0` e `pool_t − Δt < 0`. `Δt` é o peso dine-in novo menos o velho (`dineInWeightByType`), e `Δt > 0` quer dizer que a operação consome mais vaga de `t`. A condição `Δt > 0` é deliberada: uma edição que só tira itens, ou só mexe na anotação, numa pool que já está negativa **não** pede confirmação (edge case "editar só tirando itens → salva direto"). Pool `nil` (véspera) nunca dispara (decisão E).
   3. **Estoque de produto:** estoura quando `remaining != -1`, `Δ > 0` e `remaining − Δ < 0`, mesma condição de hoje (`remaining` nunca é negativo, então já exige `Δ > 0`).
   4. **2 grupos (carne/vegana): nunca checados.** Os contadores continuam sendo gravados e podem ficar negativos em silêncio (decisão D da dona).
-- **Estouros não vazios → 409** com `HTTPError.Estouros` preenchido e `Message` em pt-BR composta por `mensagemEstouros`. Exemplo: `"Sem vaga de walk-in: vegana. Estoque esgotado: Pudim. Já existe uma reserva vinculada a esta pessoa neste evento."`. Ordem fixa: pessoa duplicada, vagas (tradicional, simples, vegana), produtos na ordem do payload.
+- **Estouros não vazios → 409** com `HTTPError.Estouros` preenchido e `Message` em pt-BR composta por `mensagemEstouros`. Exemplo: `"Já existe uma reserva vinculada a esta pessoa neste evento. Sem vaga de walk-in: vegana. Estoque esgotado: Pudim."`. Ordem fixa: pessoa duplicada, vagas (tradicional, simples, vegana), produtos na ordem do payload. (O exemplo seguia outra ordem até a Critic R3-W3; vale a ordem fixa, que o Passo 17 trava pelo texto exato.)
 - **Com o gate de 3 tipos e `force`:** grava como o override atual, com pool negativa, produto com piso em 0 e carne/vegana negativos. Uma vaga consumida por outra operadora entre o aviso e a confirmação não pede uma segunda confirmação (edge case).
 - **Funções puras novas, testáveis sem emulador:**
   - `estourosVagas(ev *Evento, oldItems, newItems []ReservaItem) []Estouro`
@@ -188,8 +188,8 @@ Decisões numeradas D1 a D10. Tasks e o Critic se referem a elas pelo número.
   - `PATCH` é substituição completa (descrição e valor obrigatórios).
   - `PATCH`/`DELETE` de compra inexistente → 404 `"compra não encontrada"`.
 - **`DeleteEvento`** passa a apagar `compras` em cascata, na mesma transação, e `DeleteEventoResult` ganha `comprasRemovidas` (aditivo).
-- **Inventário do reset do importador (Critic R2-B2):** `importacao/modulo.go` (`DescritoresPorFonte[FonteAlmoco]`) lista toda coleção do módulo, e `TestModulos_InventarioCobreTodaColecaoDeDominio` (`importacao/modulo_test.go`) falha para qualquer constante de coleção exportada pelo pacote `almoco` que não esteja lá. A constante nova `ComprasSubcollection` derrubaria `just test`, e o reset do módulo Almoço deixaria `eventos/{id}/compras` órfãs ao apagar os eventos. Entra o descritor `{Caminho: "eventos/{id}/compras/{id}", Colecao: almoco.ComprasSubcollection, CollectionGroup: true, EntityType: "compra"}` (Passo 16b). Collection group é seguro: nenhuma outra subcoleção se chama `compras` no código.
-- **Realtime:** a regra nova em `firestore.rules` usa o mesmo predicado dos irmãos (rules não cascateiam, AD-031). `realtime/compras.ts` espelha `realtime/produtos.ts`. O Caixa assina no `onMount`/troca de evento, como reservas, evento e produtos.
+- **Inventário do reset do importador (Critic R2-B2):** `importacao/modulo.go` (`DescritoresPorFonte[FonteAlmoco]`) lista toda coleção do módulo, e `TestModulos_InventarioCobreTodaColecaoDeDominio` (`importacao/modulo_test.go`) falha para qualquer constante de coleção exportada pelo pacote `almoco` que não esteja lá. A constante nova `ComprasSubcollection` derrubaria `just test`, e o reset do módulo Almoço deixaria `eventos/{id}/compras` órfãs ao apagar os eventos. Entra o descritor `{Caminho: "eventos/{id}/compras/{id}", Colecao: almoco.ComprasSubcollection, CollectionGroup: true, EntityType: "compra"}` (Passo 16b). Collection group é seguro: nenhuma outra subcoleção se chama `compras` no código. O inventário é lido por mais três caminhos, e um deles tem teste que fixa o tamanho (Critic R3-B1): `verificarAlvo` conta todo descritor de todas as fontes (`TestVerificarAlvo_EstadoAntes_ContaTodosOsDescritores` espera exatamente 9 hoje), a verificação pós-escrita do `Executar` compara a contagem de cada descritor da fonte com `rel.Contagens` (compras = 0 depois do reset, e o importador não escreve compras, então bate) e `CarregarContagemModulo` só soma. A limpeza dos testes de reset (`limparParaReset`) tem a lista de subcoleções fixa e também precisa de `compras`.
+- **Realtime:** a regra nova em `firestore.rules` usa o mesmo predicado dos irmãos (rules não cascateiam, AD-031). `realtime/compras.ts` espelha `realtime/produtos.ts`. O Caixa assina no `onMount`/troca de evento, como reservas, evento e produtos. Na troca de evento, `ativarEvento` zera `compras` junto de `reservasRaw` e `produtos`; o erro do listener segue o de reservas (snackbar e banner "Recarregar"), não o silencioso de produtos, porque sem compras a Diferença fica errada sem aviso (Critic R3-W2).
 - **Relatório:** carga HTTP única via `api.listCompras` (`GET`), como já faz com reservas.
 - **Diferença:**
   - `calcularDiferenca` ganha o parâmetro **obrigatório** `somaComprasCents`. Obrigatório para o compilador apontar todo chamador: `FundoCaixaPanel` e `resumoFundo`.
@@ -199,7 +199,7 @@ Decisões numeradas D1 a D10. Tasks e o Critic se referem a elas pelo número.
 - **UI do Caixa:**
   - Componente novo `ComprasEmergenciaPanel.svelte`, logo acima do `FundoCaixaPanel`.
   - Conteúdo: lista (descrição, valor, editar e remover com confirmação inline), total, e formulário (Descrição, Valor `$`, "Registrar compra").
-  - Bindables `sujo`/`salvando` entram na guarda de troca de evento, como no `fundoSujo`.
+  - Bindables `sujo`/`salvando` entram na guarda de troca de evento, como `fundoSujo`/`fundoSalvando`: as duas recusas de `escolherEvento` e o `disabled` do `SeletorEvento`. O painel fica dentro do mesmo `{#key}` do `FundoCaixaPanel` (Critic R3-W2).
 - **`FundoCaixaPanel`** recebe a prop `somaComprasCents` e mostra a linha `"+ Compras de emergência"` na tabela da Diferença **só quando > 0**. Sem compras, o painel fica visualmente idêntico.
 - **Relatório:** a seção Dinheiro ganha o bloco "Compras de emergência" (descrição e valor, mais o total). `resumoFundo(evento, reservas, compras)` repassa a soma, e o valor fica idêntico ao do Caixa (BR-ALM-CXA-021).
 
@@ -429,11 +429,11 @@ Deploy pelo `deploy.yaml` (firebase.md §5). Até o deploy das rules num env, o 
 | `backend/internal/almoco/split_service.go` | D1: original anônima → lado vazio anônimo; `identidadeDaReserva` |
 | `backend/internal/almoco/*_test.go` existentes | os que afirmam o comportamento revogado: delete com check-in → 409 (`reserva_integration_test.go`), walk-in sem pessoa → 400 (`reserva_pessoa_obrigatoria_integration_test.go`), mensagem de audit "reserva cancelada" |
 | `backend/internal/almoco/reserva_service_test.go` | `TestUpdateReserva_PessoaIdNull_Returns400` e `..._PessoaIdVazio_Returns400` usam `NewService(nil)` e esperam o 400 pré-I/O; com a checagem dentro da tx (D1) eles entrariam em `RunTransaction` com cliente nil (panic). Saem do unit e o caso vira integração (Passo 21 (c)) (Critic R2-B3) |
-| `backend/internal/importacao/modulo.go` (+ `reset_integration_test.go`) | descritor de `compras` no inventário do reset do Almoço (D5, Critic R2-B2) |
+| `backend/internal/importacao/modulo.go` (+ `reset_integration_test.go`, `executar_test.go`) | descritor de `compras` no inventário do reset do Almoço (D5, Critic R2-B2); `limparParaReset` limpa também `compras` por collection group, e `TestVerificarAlvo_EstadoAntes_ContaTodosOsDescritores` passa a esperar 10 descritores contados (Critic R3-B1) |
 | `backend/internal/pessoasmerge/*_integration_test.go` | 1 caso: mesclagem não toca reserva anônima |
 | `firestore.rules` | bloco `compras` (D10) |
-| `frontend/src/lib/types.ts` | `Reserva.anonimo`; `CreateReservaPayload`/`UpdateReservaPayload` com `payments?`, `caixa?`, `pessoaId?` opcional no create; `Compra`, `CompraPayload`; `Estouro` |
-| `frontend/src/lib/api.ts` | `apiFetch` anexa `estouros`; `listCompras`/`createCompra`/`updateCompra`/`deleteCompra` |
+| `frontend/src/lib/types.ts` | `Reserva.anonimo` (`RawReserva` herda por `Omit`); `Compra`; `Estouro` |
+| `frontend/src/lib/api.ts` | payloads, que moram aqui e não em `types.ts` (Critic R3-W1): `CreateReservaPayload`/`UpdateReservaPayload` com `payments?`, `caixa?`, `pessoaId?` opcional no create, e comentários de obrigatoriedade revistos; `CompraPayload`; retorno inline de `deleteEvento` com `comprasRemovidas`. `apiFetch` anexa `estouros`; `listCompras`/`createCompra`/`updateCompra`/`deleteCompra` |
 | `frontend/src/lib/realtime/reservas.ts` | `normalizeReserva` lê `anonimo` |
 | `frontend/src/lib/identidadeReservas.ts` | anônimo → `name/contact ""`; `ROTULO_ANONIMO` |
 | `frontend/src/lib/format.ts` | `idadeRelativa(createdAtISO, agoraMs)` |
@@ -481,7 +481,7 @@ Numeração de `tasks.md`.
 - **Rules:** Passo 1 antes de 29 (listener) e de 59 (e2e de compras no emulador).
 - **Frontend:**
   - Passo 26 (tipos) antes de todos os passos frontend.
-  - Passo 27 (API) antes de 44, 47 a 50, 53 e 57.
+  - Passo 27 (API e, desde a Critic R3-W1, os payloads de reserva) antes de 44, 46 a 50, 53, 54 e 57.
   - 29 antes de 50.
   - 30 antes de 36, 37, 45 e 46.
   - 31 antes de 46.

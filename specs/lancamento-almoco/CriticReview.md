@@ -2,6 +2,58 @@
 
 > Fase 3 — Stress-test do plano, em rodadas. Rodada mais recente primeiro.
 
+## Round 3 — 2026-12-04
+
+**Resumo:** Os três blockers da rodada 2 conferem com o código. R2-B1: `podeSalvar` (edição, l. 66-70) e `podeConfirmar` (divisão, l. 228-235) estão nas linhas citadas e os Passos 54/55 os nomeiam; o `VinculoPessoaControl` da edição não passa `required` ao picker interno e só muda `pessoaId` ao escolher, e `patchPessoaId("", "")` devolve `undefined`, então a anônima salva sem mandar `pessoaId`. R2-B3: os outros testes unit com `NewService(nil)` que chamam `UpdateReserva`/`SplitReserva` (`reserva_service_test.go`, `split_service_test.go`, `reserva_handler_test.go`) voltam na validação estrutural antes da tx; os testes de `CreateReserva` com pessoa vazia não mandam `walkIn` e seguem com 400 pré-I/O. R2-B2 está certo em `modulo.go`, mas incompleto: o inventário é lido também por `verificarAlvo`, cujo teste unit fixa 9 descritores e ficaria vermelho, e a limpeza dos testes de reset tem a lista de subcoleções fixa (R3-B1). Mais: o Passo 26 mandava os payloads para `types.ts`, mas eles moram em `api.ts`, e `DeleteEventoResult` não existe no SPA; o Caixa não zeraria `compras` na troca de evento e o tratamento de erro do listener era ambíguo, com a Diferença errada sem aviso; e o exemplo de `mensagemEstouros` contradizia a ordem fixa. Nos pontos ambíguos (Complex): gate por fase e importador conferidos de novo (`executor_almoco` com `Force: true`; `reserva_walkin_integration_test.go`, não citado antes, usa evento em +1 dia sem `walkIn`, fica no gate de 2 grupos e não muda de sentido); os 409 de pessoa duplicada esperados por mensagem exata nos testes de integração usam data futura sem `walkIn` e continuam com a mensagem de hoje; AD-080 continua livre depois do `d052d0b`. Lentes sem achado: Segurança, Integridade (AD-002), Tooling/env, Deploy/CI, Contradição com STATE/memória.
+
+### Herdado da Round 2
+| Item | Resposta do user | Onde corrigido |
+|------|------------------|----------------|
+| — | Nenhuma decisão aberta na rodada 2 | — |
+
+### Verificação dos blockers da Round 2
+| ID | Estado | Evidência |
+|----|--------|-----------|
+| R2-B1 | Corrigido | `[reservaId]/+page.svelte` l. 66-70 e `dividir/+page.svelte` l. 228-235 batem com Architect D1 e tasks 54/55 |
+| R2-B2 | Corrigido em `modulo.go`, incompleto | ver R3-B1 |
+| R2-B3 | Corrigido | nenhum outro teste com cliente nil chega à checagem movida para a tx |
+
+### Blockers (aplicados)
+| ID | Lente | Finding | Onde corrigido |
+|----|-------|---------|----------------|
+| R3-B1 | Verificação (D5, item 11) / Testes | `importacao/executar_test.go`, `TestVerificarAlvo_EstadoAntes_ContaTodosOsDescritores`, compara `len(estado.ContagensModulos)` com um `esperado` de 9 entradas. `verificarAlvo` conta todo descritor de todas as fontes, então o descritor de `compras` do Passo 16b leva a 10 e `just test` fica vermelho (o Done do 16b pedia `just test` verde e não citava esse teste). `limparParaReset` (`reset_integration_test.go` l. 47) limpa por collection group só `reservas` e `produtos`, e compras órfãs de uma execução anterior sobrariam no emulador. | tasks 16b; Architect D5 + Arquivos a modificar |
+
+### Warnings
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R3-W1 | Verificação (paths) | O Passo 26 punha `CreateReservaPayload`/`UpdateReservaPayload` e `DeleteEventoResult` em `types.ts`. Os payloads moram em `api.ts` (l. 207, 222), e `deleteEvento` devolve um tipo inline (l. 530-534); não há `DeleteEventoResult` no SPA. `RawReserva` é `Omit<Reserva, ...>` e herda `anonimo` sozinha. | tasks 26, 27; Architect Arquivos a modificar + Dependências (27 antes de 46 e 54) |
+| R3-W2 | Correção (D5, Caixa) | `ativarEvento` zera `reservasRaw`, `produtos` e os flags do fundo na troca de evento; o Passo 50 não zerava `compras`, então a Diferença do evento novo somaria as compras do anterior até o primeiro snapshot, e para sempre se o listener falhasse (R8, `permission-denied` antes do deploy das rules). "Mesmo tratamento de erro" era ambíguo: reservas mostram banner e "Recarregar"; produtos falham em silêncio, o que deixaria a Diferença errada sem aviso. O `disabled` do `SeletorEvento` (l. 988-991) é um terceiro lugar, separado de `escolherEvento`, que precisa do `salvando` das compras. | tasks 50; Architect D5 (Realtime, UI do Caixa) |
+| R3-W3 | Consistência (D2) | D2 fixa a ordem "pessoa duplicada, vagas, produtos", mas o exemplo de `mensagemEstouros` punha a pessoa duplicada por último. O Passo 17 trava o texto exato. | Architect D2 (exemplo reordenado, nota) |
+
+### Notes
+| ID | Lente | Finding | Onde corrigido / por que pulado |
+|----|-------|---------|---------------------------------|
+| R3-N1 | UX (D3/D1) | O "Adicionar" do walk-in fica na linha recolhida. Com a expansão fechada, as recusas "Confira o valor do pagamento." e "Escolha a pessoa na lista..." apontariam para campos fora da tela. | tasks 48 (abre a expansão do walk-in nessas recusas) |
+| R3-N2 | Correção (D1) | Na edição de uma anônima (página e Caixa), abrir "Vincular", digitar e salvar sem escolher mantém a reserva anônima e descarta o texto, porque o picker do `VinculoPessoaControl` é interno. | Pulado: é o mesmo comportamento do "Trocar" de hoje numa reserva com pessoa, nada é perdido além da intenção, e expor o rascunho do picker exige prop nova num componente compartilhado |
+| R3-N3 | Convenção | Os comentários de `CreateReservaPayload` ("pessoaId passa a ser OBRIGATÓRIO") e `UpdateReservaPayload` ("o servidor sempre devolve 400") em `api.ts` ficariam falsos. | tasks 27 |
+
+### Decisões (para o user)
+| ID | Severidade | Finding | Opções | Recomendação |
+|----|------------|---------|--------|--------------|
+| — | — | Nenhuma. R3-W2 (erro do listener de compras com banner) aplica o que o Architect §Modelo de dados já dizia ("trata como os outros listeners: snackbar + Recarregar"). | — | — |
+
+### Sobrescreve rodadas anteriores
+- R2-B2 dizia que o descritor em `modulo.go` e a semeadura em `reset_integration_test.go` bastavam para o `just test`. Faltavam `executar_test.go` e `limparParaReset`. Estado final no Passo 16b.
+
+### Riscos residuais (não verificáveis offline)
+- Os das Rounds 1 e 2 continuam.
+- `erroListener` é compartilhado: os callbacks de sucesso de evento e reservas o zeram a cada snapshot, então um erro só do listener de compras pode sumir do banner no próximo snapshot dos outros (mesma limitação que já existe entre reservas e evento). Conferir no browser com as rules de `compras` ausentes; o snackbar aparece de qualquer jeito.
+
+### Veredito
+Blockers corrigidos, verificar na próxima rodada
+
+---
+
 ## Round 2 — 2026-12-04
 
 **Resumo:** As correções da rodada 1 estão de pé no spec: o rascunho do pagamento é do chamador e o Caixa não tem `<form>` (o modo embutido sem submit é suficiente); `required` sai dos pickers do walk-in e da divisão de anônima; a regra "linha editável sempre à esquerda" da divisão bate com o markup atual; `Anonimo` está nos literais campo a campo de `UpdateReserva`/`SplitReserva`; AD-080 continua livre no `STATE.md`; o e2e roda com `workers: 1` e `timezoneId: America/Toronto`, então a limpeza no `beforeAll`/`afterAll` basta para isolar o evento de hoje. Nos pontos ambíguos (Complex), achei três blockers de verificação. (1) O anônimo continua impossível em duas telas por um `$derived` de `disabled` que exige pessoa (`podeConfirmar` na divisão, `podeSalvar` na edição), que os passos não citavam. (2) A constante nova `ComprasSubcollection` derruba `TestModulos_InventarioCobreTodaColecaoDeDominio` do importador e deixaria compras órfãs no reset. (3) Dois testes unit de PATCH com `NewService(nil)` entrariam em `RunTransaction` com cliente nil quando a checagem de pessoa for para dentro da tx. Mais: a guarda de anonimato por engano ignorava o telefone digitado, as linhas de pagamento da divisão ficariam invertidas pelo Caixa, a expansão de remoção herdaria o `pagamentoSujo` velho e a jornada da Cozinha ficou de fora dos docs. Gate por data: o pseudocódigo bate com o código (`todayToronto`, `ev.Date` ISO, `checkEditWindow` antes; importador com `Force: true`); os testes de integração existentes usam datas futuras (+1, +30) e não mudam de sentido; nenhum componente do SPA bloqueia item ou produto esgotado no cliente. Lentes sem achado: Segurança, Tooling/env, Deploy/CI, Contradição com STATE/memória.

@@ -64,7 +64,7 @@
 
   **Done:** `just be` verde.
 - [ ] Passo 11: `backend/internal/almoco/compra_types.go`: `ComprasSubcollection = "compras"`, `Compra`, `CompraPayload` e `DeleteCompraResult`, conforme o Architect §Contrato (D5). **Done:** `just vet` limpo.
-- [ ] Passo 16b: `backend/internal/importacao/modulo.go` (D5, Critic R2-B2): em `DescritoresPorFonte[FonteAlmoco]`, adicionar `{Caminho: "eventos/{id}/compras/{id}", Colecao: almoco.ComprasSubcollection, CollectionGroup: true, EntityType: "compra"}`. Sem isso, `TestModulos_InventarioCobreTodaColecaoDeDominio` falha assim que o Passo 11 exporta a constante, e o reset do Almoço deixaria compras órfãs. Em `reset_integration_test.go`, `seedModuloAlmoco` semeia também 1 compra por evento e a asserção de contagem/coleção vazia cobre `compras`. Fazer logo depois do Passo 11 (numerado aqui para não renumerar). **Done:** `just test` verde (o teste de inventário passa) e `just test-emu` verde no pacote `importacao`.
+- [ ] Passo 16b: `backend/internal/importacao/modulo.go` (D5, Critic R2-B2): em `DescritoresPorFonte[FonteAlmoco]`, adicionar `{Caminho: "eventos/{id}/compras/{id}", Colecao: almoco.ComprasSubcollection, CollectionGroup: true, EntityType: "compra"}`. Sem isso, `TestModulos_InventarioCobreTodaColecaoDeDominio` falha assim que o Passo 11 exporta a constante, e o reset do Almoço deixaria compras órfãs. Em `reset_integration_test.go`, `seedModuloAlmoco` semeia também 1 compra por evento e a asserção de contagem/coleção vazia cobre `compras`; `limparParaReset` (l. 47) tem a lista fixa `[]string{almoco.ReservasSubcollection, almoco.ProdutosSubcollection}` para a limpeza por collection group e ganha `almoco.ComprasSubcollection`, senão compras órfãs de uma execução anterior sobram no emulador (Critic R3-B1). Em `executar_test.go`, `TestVerificarAlvo_EstadoAntes_ContaTodosOsDescritores` (l. 44-84) compara `len(estado.ContagensModulos)` com um mapa `esperado` de 9 entradas: o descritor novo faz `verificarAlvo` contar 10 e o teste fica vermelho no `just test`. A `sondaFake` ganha `chaveContagem("compras", true)` e o `esperado` ganha `"compras"` (Critic R3-B1). Fazer logo depois do Passo 11 (numerado aqui para não renumerar). **Done:** `just test` verde (os testes de inventário e de `verificarAlvo` passam) e `just test-emu` verde no pacote `importacao`.
 - [ ] Passo 12: `backend/internal/almoco/compra_service.go` (D5):
   - `validateCompraPayload`: trim, 1 a 200 runas, `valor > 0`, mensagens do §Contrato.
   - `ListCompras(ctx, callerRoles, eventoID)`: 404 para evento inexistente, `OrderBy createdAt`.
@@ -125,15 +125,13 @@
 
 ### Camada: Frontend (tipos, API, libs puras)
 
-- [ ] Passo 26: `frontend/src/lib/types.ts`:
-  - `Reserva.anonimo: boolean`.
-  - `CreateReservaPayload`: `pessoaId?` opcional, `payments?: Payment[]`.
-  - `UpdateReservaPayload`: `payments?: Payment[]`, `caixa?: boolean`.
-  - Tipos novos `Estouro`, `Compra`, `CompraPayload`.
-  - `DeleteEventoResult.comprasRemovidas?`.
+- [ ] Passo 26: `frontend/src/lib/types.ts` (só os tipos de leitura, que moram aqui; os payloads moram em `api.ts` e vão no Passo 27, Critic R3-W1):
+  - `Reserva.anonimo: boolean` (`RawReserva` em `realtime/reservas.ts` é `Omit<Reserva, ...>` e herda o campo sozinha).
+  - Tipos novos `Estouro`, `Compra`.
 
   **Done:** `just check` aponta só os consumidores a ajustar nos passos seguintes, ou fica limpo.
 - [ ] Passo 27: `frontend/src/lib/api.ts` + `api.test.ts`:
+  - payloads, que moram neste arquivo e não em `types.ts` (Critic R3-W1): `CreateReservaPayload` (l. 207) com `pessoaId?` opcional e `payments?: Payment[]`; `UpdateReservaPayload` (l. 222) com `payments?: Payment[]` e `caixa?: boolean`; `CompraPayload` novo; o tipo de retorno inline de `deleteEvento` (l. 530-534) ganha `comprasRemovidas: number` (não existe `DeleteEventoResult` no SPA). Os comentários dos dois payloads de reserva que ficam falsos ("pessoaId passa a ser OBRIGATÓRIO", "o servidor sempre devolve 400") passam a citar o walk-in anônimo e a reserva anônima (Critic R3-N3);
   - `apiFetch` anexa `estouros` do corpo ao erro lançado (aditivo);
   - `listCompras`, `createCompra`, `updateCompra` e `deleteCompra`.
   - Teste: 409 com `estouros` → erro com `status` e `estouros`; 409 sem → `estouros` indefinido.
@@ -202,7 +200,7 @@
 - [ ] Passo 48: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, pagamento junto (D3):
   - estados `wiPagamento` e `edPagamento` (`RascunhoPagamento`, Passo 35b) no Caixa; `PaymentForm` embutido com `bind:rascunho` na linha do walk-in e no rodapé da edição (Critic R1-B1);
   - `resetWalkIn` zera `wiPagamento`; `fecharExpansao` e `abrirEdicao` zeram `edPagamento`; recolher o walk-in **não** zera `wiPagamento` (mesma regra dos outros `wi*`);
-  - o save manda `payments: pagamentosDoRascunho(...)` só quando não vazio, e é recusado com `!rascunhoPagamentoValido(...)` (snackbar `"Confira o valor do pagamento."`);
+  - o save manda `payments: pagamentosDoRascunho(...)` só quando não vazio, e é recusado com `!rascunhoPagamentoValido(...)` (snackbar `"Confira o valor do pagamento."`). No walk-in, o "Adicionar" fica na linha recolhida: quando essa recusa (ou a guarda de "digitou no picker sem escolher" do Passo 46) acontece com a expansão do walk-in fechada, ela é aberta por `tentarAbrir({tipo: "walkin"})`, para o campo citado no snackbar ficar à vista (Critic R3-N1);
   - o rascunho de pagamento entra em `walkInSujo`/`expansaoAbertaSuja` via `rascunhoPagamentoSujo`;
   - snackbar de sucesso com `"e pagamento registrado"` quando houve pagamento.
 
@@ -214,8 +212,10 @@
 
   **Done:** `just check` limpo.
 - [ ] Passo 50: `frontend/src/routes/(app)/almoco/caixa/+page.svelte`, compras (D5):
-  - `subscribeCompras` no mesmo ciclo de vida dos outros listeners: dentro da lista do `assinatura.trocar((vivo) => [...])` de `ativarEvento`, com `if (!vivo()) return;` nos dois callbacks (frontend-svelte.md, seleção de evento; Critic R2-N3), e o mesmo tratamento de erro;
-  - `ComprasEmergenciaPanel` acima do `FundoCaixaPanel`, com `bind:sujo`/`bind:salvando` na guarda de troca de evento;
+  - `subscribeCompras` no mesmo ciclo de vida dos outros listeners: dentro da lista do `assinatura.trocar((vivo) => [...])` de `ativarEvento`, com `if (!vivo()) return;` nos dois callbacks (frontend-svelte.md, seleção de evento; Critic R2-N3);
+  - erro do listener de compras com o tratamento do de reservas (`console.error`, snackbar e `erroListener = true`, que mostra o banner com "Recarregar"), não o silencioso do de produtos: sem compras a Diferença fica errada sem aviso nenhum (Architect §Modelo de dados, R8; Critic R3-W2);
+  - o passo 1 de `ativarEvento` ("Zera o estado do evento anterior") zera também `compras = []`, junto de `reservasRaw` e `produtos`. Sem isso, na troca de evento a Diferença do evento novo soma as compras do anterior até o primeiro snapshot, e para sempre se o listener falhar (Critic R3-W2);
+  - `ComprasEmergenciaPanel` acima do `FundoCaixaPanel`, dentro do mesmo `{#key}` (remonta por evento, como o fundo), com `bind:sujo`/`bind:salvando` (`comprasSujo`/`comprasSalvando`) nos três lugares que hoje olham `fundoSujo`/`fundoSalvando`: a recusa por gravação em voo e a recusa por rascunho sujo de `escolherEvento` (com scroll até o painel) e o `disabled` do `SeletorEvento` (l. 988-991); `ativarEvento` zera os dois como zera os do fundo (Critic R3-W2);
   - `somaComprasCents` passado ao `FundoCaixaPanel`.
 
   **Done:** `just check` limpo.
