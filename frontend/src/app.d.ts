@@ -1,4 +1,5 @@
 // See https://kit.svelte.dev/docs/types#app
+// teste de canal de preview (descartável)
 declare global {
 	namespace App {
 		// interface Error {}
