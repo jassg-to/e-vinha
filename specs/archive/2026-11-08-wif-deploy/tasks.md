@@ -41,11 +41,11 @@
 - [x] Passo 17b: `specs/STATE.md`: AD-078 novo (D1–D6, link do run do Passo 13 como prova de test, prod/preview/cleanup "pendente — Passos 19–20, dona"); a linha **Pendente** do AD-077 passa a "em andamento, ver AD-078"; cabeçalho "Próxima entrada disponível" passa a AD-079. Commit do coder. Done: `grep -n "AD-078" specs/STATE.md` mostra a entrada e a referência no AD-077.
 
 ### Camada: Eval → prova de prod
-- [ ] Passo 18: `sdd-avaliador` (Fase 5) sobre os Passos 1–17b. Os Passos 19–23 são da dona, depois do arquivamento (precedente `mise-cicd`/AD-076), e não contam como gap (Architect, *Dependências*).
-- [ ] Passo 19 **⏸ dona**: abrir PR `develop`→`main`. Done: job `Deploy preview channel` verde, URL do canal no resumo do run responde 200.
-- [ ] Passo 20 **⏸ dona**: merge do PR. Done: run do `Prod` verde, `cleanup` verde (canal `pr-N` some de `firebase hosting:channel:list`), app de prod responde 200. Anotar os links.
+- [x] Passo 18 _(PASS em 2026-11-09)_: `sdd-avaliador` (Fase 5) sobre os Passos 1–17b. Os Passos 19–23 são da dona, depois do arquivamento (precedente `mise-cicd`/AD-076), e não contam como gap (Architect, *Dependências*).
+- [x] Passo 19 **⏸ dona** _(2026-11-28/29; runs de preview 46160836000, 46177641598, 46221270584, links no AD-078)_: abrir PR `develop`→`main`. Done: job `Deploy preview channel` verde, URL do canal no resumo do run responde 200.
+- [x] Passo 20 **⏸ dona** _(2026-11-28/29; prod 46162146116, 46188556273, 46222057216; job `cleanup` verde nos runs de fechamento 46162146761, 46188556447, 46222057615. **Ressalva, a confirmar:** o sumiço do canal `pr-N` em `hosting:channel:list` não foi conferido separadamente)_: merge do PR. Done: run do `Prod` verde, `cleanup` verde (canal `pr-N` some de `firebase hosting:channel:list`), app de prod responde 200. Anotar os links.
 
 ### Camada: Remoção da credencial longa (só depois dos Passos 13, 19 e 20)
-- [ ] Passo 21 **⏸ dona**: `gh secret delete DEPLOY_SA_KEY --env test` e `--env prod`. Done: os secrets dos dois environments não listam mais `DEPLOY_SA_KEY`.
-- [ ] Passo 22 **⏸ dona**: revogar `d954d9c6…` e `12a1459b…` (`deploy@test-evinha`), `b863f4cd…` e `23651d8d…` (`evinha-deploy@evinha-6fc89`). Done: `keys list --managed-by=user` vazio nas duas SAs.
-- [ ] Passo 23 **⏸ dona** (ou sessão de quick task): `specs/STATE.md`: links dos runs de preview, prod e cleanup no AD-078; linha Pendente do AD-077 resolvida, apontando para o AD-078; entrada em *Quick Tasks Completed*. Atualizar `.claude/memory/abertura-codigo.DNP.md` (o spec já está em `specs/archive/`).
+- [x] Passo 21 **⏸ dona** _(2026-11-16)_: `gh secret delete DEPLOY_SA_KEY --env test` e `--env prod`. Done: os secrets dos dois environments não listam mais `DEPLOY_SA_KEY`.
+- [x] Passo 22 **⏸ dona** _(2026-11-16)_: revogar `d954d9c6…` e `12a1459b…` (`deploy@test-evinha`), `b863f4cd…` e `23651d8d…` (`evinha-deploy@evinha-6fc89`). Done: `keys list --managed-by=user` vazio nas duas SAs.
+- [x] Passo 23 **⏸ dona** _(2026-12-03; AD-077/AD-078 e Quick Tasks atualizados; `.claude/memory/abertura-codigo.DNP.md` não tocado)_ (ou sessão de quick task): `specs/STATE.md`: links dos runs de preview, prod e cleanup no AD-078; linha Pendente do AD-077 resolvida, apontando para o AD-078; entrada em *Quick Tasks Completed*. Atualizar `.claude/memory/abertura-codigo.DNP.md` (o spec já está em `specs/archive/`).
