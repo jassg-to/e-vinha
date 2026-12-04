@@ -1,6 +1,6 @@
 /**
  * lancamento-almoco.test.ts — smoke dos 9 happy-paths da spec lancamento-almoco
- * (specs/lancamento-almoco/Architect.md §Smoke). Role `almoco`.
+ * (specs/archive/2026-12-04-lancamento-almoco/Architect.md §Smoke). Role `almoco`.
  *
  * Seed por Admin REST (Bearer owner), idempotente: `beforeEach` re-semeia evento, vagas e
  * produtos; `beforeAll` e `afterAll` limpam (inclusive as subcoleções reservas, produtos e
