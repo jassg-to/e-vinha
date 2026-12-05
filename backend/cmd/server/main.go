@@ -58,6 +58,10 @@ func main() {
 	r.Use(chimw.Recoverer)
 	r.Use(corsMiddleware(cfg.FrontendOrigins, cfg.CORSPreviewPrefix))
 
+	// Liveness pública: fora de /api/v1, sem auth e sem I/O (nada de Firestore
+	// nem Auth) — responde mesmo com dependências fora do ar.
+	r.Get("/healthz", healthz)
+
 	// All API routes require a valid Firebase ID token. InjectPrincipal
 	// resolve uid→pessoaId→roles e injeta no context — só injeta, nunca barra
 	// (D11): /auth/sync roda sem Pessoa existente ainda, então o gate
@@ -81,6 +85,13 @@ func main() {
 	if err := http.ListenAndServe(addr, r); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
+}
+
+// healthz responde 200 "ok" sem tocar em Firestore/Auth.
+func healthz(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("ok"))
 }
 
 // corsMiddleware reflects the Origin header only for allowed origins.
