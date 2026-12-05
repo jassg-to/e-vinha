@@ -1465,7 +1465,7 @@ não contra o relatório anterior, que expôs os dois relatórios errados de uma
 
 - 2026-12-04 — Verificação de token passa a `VerifyIDTokenAndCheckRevoked` (revogação de sessão, decisão da Liz; supera o D4.6 do AD-065): interface `TokenVerifier` em `internal/firebase/client.go`, `Authenticator`, mocks de admin/almoco/membros/middleware e exemplos em `testing.md`/skill `testing-specialist`; teste novo `TestAuthenticator_RevokedToken` (401). Único ponto de verificação de token no backend (o stream SSE só autentica na conexão). Runtime `evinha-api@` ganhou `roles/firebaseauth.viewer` nos dois projetos (AD-077 emendado, `GITHUB_ENVIRONMENTS.md` Passo 8, `git-workflow.md`). O papel precisa existir antes do deploy (senão tudo 401); +1 ida ao Auth por request.
 
-- 2026-12-04 — Rota pública `GET /healthz` (200 `ok`, fora de `/api/v1`, sem auth e sem Firestore/Auth) em `backend/cmd/server/main.go`, com `TestHealthz` em `main_test.go`. Resolve o item de liveness pendente; as flags de probe do Cloud Run nos workflows ficam fora deste commit.
+- 2026-12-04 — Rota pública `GET /health` (200 `ok`, fora de `/api/v1`, sem auth e sem Firestore/Auth) em `backend/cmd/server/main.go`, com `TestHealth` em `main_test.go`. Renomeada de `/healthz`: o Cloud Run reserva paths terminados em `z` (404 no front do Google), então o path é `/health`. Resolve o item de liveness pendente; as flags de probe do Cloud Run nos workflows ficam fora deste commit.
 
 - 2026-12-04 — Fecha o resíduo do AD-078 (canal `pr-N` some no cleanup, provado no PR #4; evidências no próprio AD-078) e registra `lancamento-almoco` (AD-080, arquivada, Fase 5 PASS) na tabela Almoço de "Mordidas concluídas".
 
