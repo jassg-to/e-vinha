@@ -35,6 +35,10 @@ func (h *Handler) Router() chi.Router {
 		r.Post("/eventos/{id}/produtos", h.createProduto)
 		r.Patch("/eventos/{id}/produtos/{produtoId}", h.updateProduto)
 		r.Delete("/eventos/{id}/produtos/{produtoId}", h.deleteProduto)
+		r.Get("/eventos/{id}/compras", h.listCompras)
+		r.Post("/eventos/{id}/compras", h.createCompra)
+		r.Patch("/eventos/{id}/compras/{compraId}", h.updateCompra)
+		r.Delete("/eventos/{id}/compras/{compraId}", h.deleteCompra)
 		r.Get("/eventos/{id}/reservas", h.listReservas)
 		r.Post("/eventos/{id}/reservas", h.createReserva)
 		r.Patch("/eventos/{id}/reservas/{reservaId}", h.updateReserva)
@@ -151,6 +155,10 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 
 func writeServiceError(w http.ResponseWriter, err error) {
 	if he, ok := err.(*HTTPError); ok {
+		if len(he.Estouros) > 0 {
+			writeJSON(w, he.Code, map[string]interface{}{"error": he.Message, "estouros": he.Estouros}) // any: corpo heterogêneo (string + lista)
+			return
+		}
 		writeError(w, he.Code, he.Message)
 		return
 	}

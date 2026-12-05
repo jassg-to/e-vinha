@@ -10,8 +10,10 @@ import (
 )
 
 // TokenVerifier allows mocking Firebase token verification in tests.
+// Usa VerifyIDTokenAndCheckRevoked (checa revokeRefreshTokens): custa uma ida ao
+// Auth por request e exige roles/firebaseauth.viewer na SA de runtime (AD-077).
 type TokenVerifier interface {
-	VerifyIDToken(ctx context.Context, idToken string) (*auth.Token, error)
+	VerifyIDTokenAndCheckRevoked(ctx context.Context, idToken string) (*auth.Token, error)
 }
 
 var (

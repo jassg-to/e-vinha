@@ -141,7 +141,9 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 		if rightPessoaID == "" {
 			rightPessoaID = orig.PessoaID
 		}
-		if leftPessoaID == "" || rightPessoaID == "" {
+		// Original anônima (lancamento-almoco D1): lado vazio herda "" e nasce anônimo,
+		// sem o 400. Para original não anônima nada muda (P11).
+		if !orig.Anonimo && (leftPessoaID == "" || rightPessoaID == "") {
 			return &HTTPError{Code: http.StatusBadRequest, Message: "pessoa é obrigatória"}
 		}
 
@@ -161,6 +163,9 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 			return tx.Get(s.fs.Collection(pessoas.Collection).Doc(id))
 		}
 		for _, pid := range []string{leftPessoaID, rightPessoaID} {
+			if pid == "" {
+				continue // lado anônimo: nada a resolver nem ler
+			}
 			if _, done := resolved[pid]; done {
 				continue
 			}
@@ -173,6 +178,9 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 		}
 		leftPessoaID = resolved[leftPessoaID]
 		rightPessoaID = resolved[rightPessoaID]
+		// resolved[""] não existe → "" (lado anônimo continua vazio).
+		leftAnonimo := orig.Anonimo && leftPessoaID == ""
+		rightAnonimo := orig.Anonimo && rightPessoaID == ""
 
 		// --- VALIDAÇÃO DE CONSERVAÇÃO (usa orig — dentro da tx) ---
 		// 1. Itens de prato: indexar por (type|categoria)
@@ -358,11 +366,8 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 		// Já validada em validateSplitStructural (pré-tx); a função é pura, então o
 		// erro aqui é inalcançável e só o valor normalizado interessa (R1-N2).
 		leftAnotacao, _ := normalizarAnotacao(p.Left.Anotacao)
-		leftIdentName, leftIdentContact := pessoaIdentity(pessoaSnaps[leftPessoaID])
 		leftReserva := &Reserva{
 			ID:           reservaID,
-			Name:         leftIdentName,
-			Contact:      leftIdentContact,
 			Items:        leftItems,
 			ProductItems: leftProductItems,
 			ExtraCharge:  p.Left.ExtraCharge,
@@ -372,8 +377,10 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 			CreatedBy:    orig.CreatedBy,
 			UpdatedAt:    now,
 			PessoaID:     leftPessoaID, // herda o da original se ausente/"" (P11 — nunca desvincula)
+			Anonimo:      leftAnonimo,  // montado campo a campo (Critic R1-W6): sem isto o lado anônimo vira órfão legado
 			Anotacao:     leftAnotacao, // autoritativa por lado, sem herança no servidor (D3)
 		}
+		leftReserva.Name, leftReserva.Contact = identidadeDaReserva(leftReserva, pessoaSnaps[leftPessoaID])
 		if leftReserva.Items == nil {
 			leftReserva.Items = []ReservaItem{}
 		}
@@ -421,11 +428,8 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 
 		novaRef := eventoRef.Collection(reservasSub).NewDoc()
 		rightAnotacao, _ := normalizarAnotacao(p.Right.Anotacao) // ver leftAnotacao
-		rightIdentName, rightIdentContact := pessoaIdentity(pessoaSnaps[rightPessoaID])
 		rightReserva := &Reserva{
 			ID:           novaRef.ID,
-			Name:         rightIdentName,
-			Contact:      rightIdentContact,
 			Items:        rightItems,
 			ProductItems: rightProductItems,
 			ExtraCharge:  p.Right.ExtraCharge,
@@ -440,8 +444,10 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 			CreatedBy: pr.PessoaID,
 			UpdatedAt: now,
 			PessoaID:  rightPessoaID, // herda o da original se ausente/"" (P11 — nunca desvincula)
+			Anonimo:   rightAnonimo,  // campo a campo (Critic R1-W6)
 			Anotacao:  rightAnotacao, // autoritativa por lado (D3)
 		}
+		rightReserva.Name, rightReserva.Contact = identidadeDaReserva(rightReserva, pessoaSnaps[rightPessoaID])
 		if rightReserva.Items == nil {
 			rightReserva.Items = []ReservaItem{}
 		}
@@ -461,12 +467,12 @@ func (s *Service) SplitReserva(ctx context.Context, pr pessoas.Principal, evento
 		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
 			audit.Data(pr.PessoaID, pr.Nome, "reserva", reservaID,
-				fmt.Sprintf("reserva dividida (original) em evento %s: %s", eventoID, leftReserva.Name))); err != nil {
+				fmt.Sprintf("reserva dividida (original) em evento %s: %s", eventoID, rotuloAudit(leftReserva)))); err != nil {
 			return err
 		}
 		if err := tx.Create(s.fs.Collection(audit.Collection).NewDoc(),
 			audit.Data(pr.PessoaID, pr.Nome, "reserva", novaRef.ID,
-				fmt.Sprintf("reserva criada por divisão em evento %s: %s", eventoID, rightReserva.Name))); err != nil {
+				fmt.Sprintf("reserva criada por divisão em evento %s: %s", eventoID, rotuloAudit(rightReserva)))); err != nil {
 			return err
 		}
 

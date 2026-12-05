@@ -294,7 +294,7 @@ func TestIntegration_PessoaObrigatoria_AuditCitaNomeResolvido(t *testing.T) {
 		t.Fatalf("DeleteReserva: %v", err)
 	}
 	cancelamento := auditDetalheParaAlvo(t, client, rsv.ID)
-	if !strings.Contains(cancelamento, "reserva cancelada em evento") {
+	if !strings.Contains(cancelamento, "reserva removida em evento") {
 		t.Fatalf("audit de cancelamento = %q, esperava mencionar o cancelamento", cancelamento)
 	}
 	if strings.HasSuffix(cancelamento, ": ") {

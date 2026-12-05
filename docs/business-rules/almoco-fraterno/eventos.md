@@ -49,7 +49,11 @@ Prefixo: `BR-ALM-EVT`
 
 **BR-ALM-EVT-012** — Quando `meat_remaining = 0`, a API rejeita novas reservas com pratos de carne, exceto quando forçado pelo caixa.
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** **Revisada (lancamento-almoco, AD-080).** O gate de carne só existe no **período de reservas** (`date > hoje` em Toronto), **fora do Caixa**, e só pede confirmação (`force`) quando a operação aumenta o grupo (`Δ > 0`, Q6 (b)). Do dia do evento em diante (inclusive datas passadas na janela de 90 dias, Q8 (a)), carne/vegana são atualizadas mas nunca gateiam.
+
 **BR-ALM-EVT-013** — Quando `vegan_remaining = 0`, a API rejeita novas reservas com pratos da vegana, exceto quando forçado pelo caixa. O fechamento da vegana é independente do estado da carne.
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** **Revisada (lancamento-almoco, AD-080).** Idem EVT-012 para vegana: gate de 2 grupos só no período de reservas, fora do Caixa, com `Δ > 0`.
 
 > ~~**BR-ALM-EVT-014**~~ **DESCARTADO (2026-06-15)** — Dependia da flag `reservations_open`, que foi removida. O gate "reservas encerradas" não existe mais como conflito possível. O override do caixa permanece para capacidade esgotada (EVT-012/013).
 
@@ -63,6 +67,8 @@ Prefixo: `BR-ALM-EVT`
 - `vegan_walkin_remaining`
 
 **BR-ALM-EVT-016** — Semântica dos valores de pool:
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** A fase de gate é pela **data**; o modo de **exibição** (véspera × dia) continua pelas vagas `null` × abertas. Com vagas `null` no dia do evento a Cozinha segue em totais de véspera, e não há gate de prato (Q7 (a)): só estoque e pessoa duplicada.
 
 | Valor | Significado |
 |---|---|
@@ -80,6 +86,8 @@ Prefixo: `BR-ALM-EVT`
 O ajuste usa `infantil → 0.5` e `adulto → 1.0` (mesmo peso de BR-ALM-EVT-009). Itens takeout (`pote`, `takeout-completo`) não movem as pools. Em modo véspera (pools `null`) a operação é no-op — só `meatRemaining`/`veganRemaining` mudam. Ver cross-refs em RSV-024/025 (add/remove item dine-in) e RSV-017 (cancelamento). _(Antes desta revisão: a regra cobria apenas o registro de walk-in de balcão, com decremento fixo de −1.)_
 
 **BR-ALM-EVT-019** — _(revisado 2026-06-12, caixa-walkin-decremento)_ A pool de walk-in nunca bloqueia uma operação do caixa — ela é um contador informativo de folga dine-in, independente do gate de capacidade (`meatRemaining`/`veganRemaining`). Quando um ajuste levaria a pool abaixo de zero (overbooking), o valor negativo é persistido. A UI do caixa exibe aviso informativo nos chips de pool (`< 0`), mas não impede a confirmação. _(Antes desta revisão: a regra mencionava apenas walk-in de balcão com pool = 0; não descrevia o comportamento com pools fracionárias resultantes do peso 0.5 do infantil.)_
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** **Revisada (lancamento-almoco, AD-080).** Do dia do evento em diante, com vagas abertas, a vaga do tipo abaixo de 0 quando a operação aumenta aquele tipo (`Δt > 0`) **pede confirmação em qualquer tela** (409 com `estouros`; uma confirmação lista vaga, estoque e pessoa duplicada); nunca é bloqueio duro e a vaga pode ficar negativa sob `force`. O Caixa é exceção apenas no período de reservas (E): ali não checa prato.
 
 **BR-ALM-EVT-020** — _(revisado 2026-06-10)_ A cozinha PODE editar `vegan_remaining` diretamente, do mesmo jeito que edita as disponibilidades das outras modalidades. A edição direta coexiste com as atualizações transacionais da API (BR-ALM-EVT-008); o controle de walk-ins da vegana permanece via `vegan_walkin_remaining` (BR-ALM-EVT-015 a 018). _(Antes desta revisão: a regra proibia a edição direta de `vegan_remaining` pela cozinha — retratado pela dona do domínio em 2026-06-10 como erro de spec.)_
 
@@ -113,3 +121,13 @@ O ajuste usa `infantil → 0.5` e `adulto → 1.0` (mesmo peso de BR-ALM-EVT-009
 **BR-ALM-EVT-027** — _(adicionado 2026-05-28)_ Um evento com `date` estritamente futura (`date > hoje`) PODE ser excluído. A exclusão é em **cascata**: remove o evento e **todas as suas reservas** na mesma operação atômica (transação Firestore). Eventos com `date` no passado ou **hoje** NÃO PODEM ser excluídos — a API rejeita, preservando o histórico de eventos realizados ou em andamento.
 
 **BR-ALM-EVT-028** — _(adicionado 2026-05-28)_ Antes de prosseguir, a UI DEVE exibir um relatório do que será removido na tela de confirmação: o evento (mês, data) e a contagem de reservas afetadas. A confirmação é obrigatória.
+
+## Esquema de contadores: 2 vs 3 (lancamento-almoco, AD-080, 2026-12-04)
+
+"No dia do evento, os 3 contadores sobrepujam os 2 contadores; os 2 contadores só são relevantes durante o período de reservas."
+
+- **Fase por data** (`todayToronto()`): `date > hoje` = período de reservas (gate de 2 grupos, fora do Caixa); `date <= hoje` = dia do evento ou depois (Q8 (a): datas passadas na janela seguem a regra do dia).
+- **Gate de 3 tipos** (dia do evento, ou Caixa em qualquer data): só gera "vaga" com as vagas abertas (Q7 (a)); sem vagas, só estoque e pessoa duplicada. O Caixa nunca checa carne/vegana (Q3 (a)).
+- **Q6 (b):** o gate de 2 grupos só pede confirmação quando a operação aumenta o grupo.
+- Toda operação continua **atualizando** carne/vegana e, com vagas abertas, as 3 vagas; do dia em diante elas podem ficar negativas em silêncio.
+- Vagas abertas antes da data (a Cozinha pode abrir na véspera): Reservas fica no gate de 2 grupos e o Caixa passa a gatear pelas 3 vagas.

@@ -93,6 +93,8 @@ function normalizeReserva(
     createdBy: String(data.createdBy ?? ""),
     updatedAt: toIso(data.updatedAt),
     pessoaId: String(data.pessoaId ?? ""),
+    // Ausente (toda reserva anterior ao lancamento-almoco) = false (D1).
+    anonimo: data.anonimo === true,
     anotacao: String(data.anotacao ?? ""),
   };
 }

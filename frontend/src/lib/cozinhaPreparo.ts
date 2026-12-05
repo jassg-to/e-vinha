@@ -4,7 +4,7 @@
  */
 
 import { hasDineIn } from "$lib/caixaTable";
-import type { Reserva } from "$lib/types";
+import type { Evento, Reserva } from "$lib/types";
 
 export type TipoRefeicao = "tradicional" | "simples" | "vegana";
 
@@ -93,6 +93,63 @@ export function naoChegaramPorTipo(
   }
 
   return result;
+}
+
+/**
+ * naoChegaramPesoPorTipo é o irmão ponderado de naoChegaramPorTipo (D6): mesmo filtro
+ * (checkedInAt null, hasDineIn, só itens dine-in) mas soma quantidade × PESO (infantil 0,5,
+ * adulto 1), para bater com a comida na panela. O número "Não chegaram" exibido continua
+ * sendo a contagem; só o subtotal "Falta servir" usa o peso.
+ */
+export function naoChegaramPesoPorTipo(
+  reservas: NaoChegouSource[],
+): Record<TipoRefeicao, number> {
+  const result: Record<TipoRefeicao, number> = {
+    tradicional: 0,
+    simples: 0,
+    vegana: 0,
+  };
+  for (const r of reservas) {
+    if (r.checkedInAt !== null) continue;
+    if (!hasDineIn(r)) continue;
+    for (const item of r.items) {
+      if (!DINE_IN.has(item.categoria)) continue;
+      const tipo = item.type;
+      if (!(tipo in result)) continue;
+      result[tipo] += item.quantidade * (PESO[item.categoria] ?? 1.0);
+    }
+  }
+  return result;
+}
+
+type PoolsEvento = Pick<
+  Evento,
+  | "tradicionalWalkinRemaining"
+  | "simplesWalkinRemaining"
+  | "veganWalkinRemaining"
+>;
+
+/**
+ * faltaServirPorTipo (D6) = não chegaram (peso) + vaga de walk-in, por tipo. `null` em
+ * véspera (vagas fechadas: mesmo critério do modoVespera da Cozinha,
+ * tradicionalWalkinRemaining === null). Vaga negativa soma o valor real. Uma vaga isolada
+ * `null` (PATCH parcial de pools) dá `null` só naquele tipo, exibido como "—".
+ */
+export function faltaServirPorTipo(
+  naoChegaramPeso: Record<TipoRefeicao, number>,
+  evento: PoolsEvento,
+): Record<TipoRefeicao, number | null> | null {
+  if (evento.tradicionalWalkinRemaining === null) return null;
+  const soma = (peso: number, pool: number | null): number | null =>
+    pool === null ? null : peso + pool;
+  return {
+    tradicional: soma(
+      naoChegaramPeso.tradicional,
+      evento.tradicionalWalkinRemaining,
+    ),
+    simples: soma(naoChegaramPeso.simples, evento.simplesWalkinRemaining),
+    vegana: soma(naoChegaramPeso.vegana, evento.veganWalkinRemaining),
+  };
 }
 
 export { MEAL_TYPES };

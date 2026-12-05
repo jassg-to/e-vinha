@@ -627,25 +627,11 @@ func TestCreateReserva_PessoaIdSomenteEspacos_Returns400(t *testing.T) {
 	mustPessoaObrigatoria(t, err)
 }
 
-func TestUpdateReserva_PessoaIdNull_Returns400(t *testing.T) {
-	svc := NewService(nil)
-	_, err := svc.UpdateReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: reservaRoles()}, "ev-1", "rsv-1",
-		ReservaPayload{
-			Items:    []ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
-			PessoaID: json.RawMessage(`null`),
-		})
-	mustPessoaObrigatoria(t, err)
-}
-
-func TestUpdateReserva_PessoaIdVazio_Returns400(t *testing.T) {
-	svc := NewService(nil)
-	_, err := svc.UpdateReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: reservaRoles()}, "ev-1", "rsv-1",
-		ReservaPayload{
-			Items:    []ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
-			PessoaID: json.RawMessage(`""`),
-		})
-	mustPessoaObrigatoria(t, err)
-}
+// TestUpdateReserva_PessoaIdNull/Vazio_Returns400 saíram deste arquivo (lancamento-almoco D1,
+// Critic R2-B3): a recusa de pessoaId null/"" em PATCH passou a depender do estado atual
+// (a reserva anônima segue anônima) e é decidida dentro da tx, depois de ler old. Com
+// NewService(nil) entrariam em RunTransaction e derrubariam o binário de teste. O caso é
+// coberto sob emulador em lancamento_integration_test.go (Passo 21 (c)).
 
 // --- matriz dos três estados no nível do parse (parseNullableField é puro, sem I/O) ---
 
@@ -799,5 +785,39 @@ func TestUpdateReserva_SoAnotacaoSemItem_MsgReservaSemItem(t *testing.T) {
 	mustHTTPError(t, err, http.StatusBadRequest)
 	if he := err.(*HTTPError); he.Message != MsgReservaSemItem {
 		t.Fatalf("mensagem = %q, want %q", he.Message, MsgReservaSemItem)
+	}
+}
+
+// --- lancamento-almoco: 403 e validação pré-I/O (NewService(nil), sem emulador) ---
+
+func TestCreateReserva_SemPapelAlmoco_403_ComESemWalkIn(t *testing.T) {
+	svc := NewService(nil)
+	for _, walkIn := range []bool{false, true} {
+		_, err := svc.CreateReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: map[string]string{"gestao": "admin"}}, "ev-1",
+			ReservaPayload{Items: []ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}}, WalkIn: walkIn})
+		mustHTTPError(t, err, http.StatusForbidden)
+	}
+}
+
+func TestCreateReserva_SemWalkInSemPessoa_400(t *testing.T) {
+	svc := NewService(nil)
+	_, err := svc.CreateReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: reservaRoles()}, "ev-1",
+		ReservaPayload{Items: []ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}}})
+	mustPessoaObrigatoria(t, err)
+}
+
+func TestReserva_PaymentsInvalidos_400AntesDeIO(t *testing.T) {
+	svc := NewService(nil)
+	itens := []ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}}
+	for _, pays := range [][]Payment{
+		{{Method: "dinheiro", Amount: 0}},
+		{{Method: "cheque", Amount: 100}},
+	} {
+		_, err := svc.CreateReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: reservaRoles()}, "ev-1",
+			ReservaPayload{Items: itens, WalkIn: true, Payments: pays})
+		mustHTTPError(t, err, http.StatusBadRequest)
+		_, err = svc.UpdateReserva(context.Background(), pessoas.Principal{PessoaID: "actor", Roles: reservaRoles()}, "ev-1", "rsv-1",
+			ReservaPayload{Items: itens, Payments: pays})
+		mustHTTPError(t, err, http.StatusBadRequest)
 	}
 }

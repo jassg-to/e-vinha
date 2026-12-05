@@ -229,7 +229,7 @@ test.describe("almoço — fluxo de reservas", () => {
     await expect(page.getByText(/A pagar: \$10\.00/)).toBeVisible();
   });
 
-  test("lista mostra Cancelar reserva e Registrar pagamento, sem Check-in nem Dividir", async ({
+  test("lista mostra Remover reserva e Registrar pagamento, sem Check-in nem Dividir", async ({
     authedPage: page,
   }) => {
     // Criar reserva para garantir que a lista não está vazia neste teste isolado.
@@ -249,16 +249,16 @@ test.describe("almoço — fluxo de reservas", () => {
       page.getByRole("button", { name: "Dividir" }),
     ).not.toBeVisible();
 
-    // Asserir que "Cancelar reserva" e "Registrar pagamento" estão presentes.
+    // Asserir que "Remover reserva" e "Registrar pagamento" estão presentes.
     await expect(
-      page.getByRole("button", { name: "Cancelar reserva" }).first(),
+      page.getByRole("button", { name: "Remover reserva" }).first(),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Registrar pagamento" }).first(),
     ).toBeVisible();
   });
 
-  test("cancelar reserva na lista com confirmação inline → reserva some", async ({
+  test("remover reserva na lista com confirmação inline → reserva some", async ({
     authedPage: page,
   }) => {
     // Criar reserva para cancelar neste teste.
@@ -272,15 +272,15 @@ test.describe("almoço — fluxo de reservas", () => {
 
     // Localizar o item pelo nome e acionar cancelamento.
     const item = page.locator("li.item").filter({ hasText: "Cancelar E2E" });
-    await item.getByRole("button", { name: "Cancelar reserva" }).click();
+    await item.getByRole("button", { name: "Remover reserva" }).click();
 
     // Confirmação inline aparece dentro do mesmo item.
     await expect(
-      item.getByRole("button", { name: "Confirmar cancelamento" }),
+      item.getByRole("button", { name: "Remover", exact: true }),
     ).toBeVisible();
 
-    // Confirmar cancelamento.
-    await item.getByRole("button", { name: "Confirmar cancelamento" }).click();
+    // Confirmar remoção.
+    await item.getByRole("button", { name: "Remover", exact: true }).click();
 
     // Reserva é removida da lista. Escopar ao <li> e usar toHaveCount(0):
     // "Cancelar E2E" casa 2 nós enquanto o card de confirmação está aberto
@@ -316,8 +316,8 @@ test.describe("almoço — fluxo de reservas", () => {
 
     // Cancelar a reserva — os totais devem voltar SEM reload (refetch pontual).
     const item = page.locator("li.item").filter({ hasText: "Totais E2E" });
-    await item.getByRole("button", { name: "Cancelar reserva" }).click();
-    await item.getByRole("button", { name: "Confirmar cancelamento" }).click();
+    await item.getByRole("button", { name: "Remover reserva" }).click();
+    await item.getByRole("button", { name: "Remover", exact: true }).click();
     await expect(item).toHaveCount(0);
 
     // Asserção do bug: total de Carne voltou ao valor original, sem refresh manual.

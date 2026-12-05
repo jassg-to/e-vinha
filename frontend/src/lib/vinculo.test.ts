@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { patchPessoaId } from "./vinculo";
+import { patchPessoaId, textoSemPessoaEscolhida } from "./vinculo";
 
 describe("patchPessoaId", () => {
   it("iguais (vinculada, sem mudança) → undefined (omite a chave, no-op)", () => {
@@ -20,5 +20,26 @@ describe("patchPessoaId", () => {
 
   it("original órfã, atual preenchido → atual (adoção)", () => {
     expect(patchPessoaId("", "pessoa-1")).toBe("pessoa-1");
+  });
+});
+
+describe("textoSemPessoaEscolhida", () => {
+  it("nome digitado sem pessoa escolhida → true", () => {
+    expect(textoSemPessoaEscolhida("", "Maria", "")).toBe(true);
+  });
+
+  it("só contato (telefone/@usuário, name vazio) sem pessoa → true", () => {
+    expect(textoSemPessoaEscolhida("", "", "+1 416 555 0100")).toBe(true);
+    expect(textoSemPessoaEscolhida("", "", "@maria")).toBe(true);
+  });
+
+  it("campos vazios ou só espaços → false (anônimo legítimo)", () => {
+    expect(textoSemPessoaEscolhida("", "", "")).toBe(false);
+    expect(textoSemPessoaEscolhida("", "  ", "\t")).toBe(false);
+  });
+
+  it("pessoa escolhida → false, mesmo com texto no picker", () => {
+    expect(textoSemPessoaEscolhida("p-1", "Maria", "@maria")).toBe(false);
+    expect(textoSemPessoaEscolhida("p-1", "", "")).toBe(false);
   });
 });

@@ -1223,3 +1223,53 @@ func TestIntegration_Merge_Consolida_TelefoneLegadoSaiNormalizado(t *testing.T) 
 		t.Errorf("telefone consolidado = %v, esperava '+15145552002' (normalizado)", snap.Data()["telefone"])
 	}
 }
+
+// TestIntegration_Merge_NaoTocaReservaAnonima (lancamento-almoco D1): a consulta de
+// reapontamento é pessoaId == <duplicado> e nunca casa "", então a reserva anônima do
+// mesmo evento fica byte a byte igual depois da mesclagem, e só a do duplicado é reapontada.
+func TestIntegration_Merge_NaoTocaReservaAnonima(t *testing.T) {
+	client, svc := setup(t)
+	defer client.Close()
+	ctx := context.Background()
+
+	targetID := seedPessoa(t, client, "Anon Alvo", "+14165550011")
+	duplicateID := seedPessoa(t, client, "Anon Duplicada", "+14165550012")
+	ev := seedEvento(t, client, dataFutura(t, 10))
+	rsvDup := seedReserva(t, client, ev, "Anon R-dup", duplicateID)
+
+	almocoSvc := almoco.NewService(client)
+	anon, err := almocoSvc.CreateReserva(ctx, pessoas.Principal{PessoaID: "uid-almoco", Roles: almocoRoles()}, ev, almoco.ReservaPayload{
+		Items:  []almoco.ReservaItemPayload{{Type: "tradicional", Categoria: "adulto", Quantidade: 1}},
+		WalkIn: true,
+	})
+	if err != nil {
+		t.Fatalf("reserva anônima: %v", err)
+	}
+	anonRef := client.Collection(almoco.EventosCollection).Doc(ev).Collection(almoco.ReservasSubcollection).Doc(anon.ID)
+	antes, err := anonRef.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Merge(ctx, pessoas.Principal{PessoaID: "uid-gestao", Roles: gestaoRoles()}, pessoasmerge.MergePessoasPayload{
+		TargetID: targetID, DuplicateID: duplicateID,
+		Name: pessoasmerge.OrigemTarget, Contact: pessoasmerge.OrigemTarget,
+	}); err != nil {
+		t.Fatalf("Merge: %v", err)
+	}
+
+	depois, err := anonRef.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(antes.Data()) != fmt.Sprint(depois.Data()) || !antes.UpdateTime.Equal(depois.UpdateTime) {
+		t.Errorf("a reserva anônima mudou:\nantes  %v\ndepois %v", antes.Data(), depois.Data())
+	}
+	dup, err := client.Collection(almoco.EventosCollection).Doc(ev).Collection(almoco.ReservasSubcollection).Doc(rsvDup).Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dup.Data()["pessoaId"] != targetID {
+		t.Errorf("a reserva do duplicado deveria apontar para o alvo, veio %v", dup.Data()["pessoaId"])
+	}
+}

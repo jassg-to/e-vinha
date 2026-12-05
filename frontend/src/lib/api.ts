@@ -9,6 +9,9 @@ import type {
   RolesPayload,
   Evento,
   ContaDenominacoes,
+  Compra,
+  Estouro,
+  Payment,
   Produto,
   Reserva,
   SplitReservaResult,
@@ -48,6 +51,8 @@ export type {
   RolesPayload,
   Evento,
   ContaDenominacoes,
+  Compra,
+  Estouro,
   Produto,
   Reserva,
   SplitReservaResult,
@@ -202,8 +207,9 @@ export interface ProductItemPayload {
 
 // CreateReservaPayload é o corpo de POST /almoco/eventos/{id}/reservas.
 // name/contact SAÍRAM (P11) — identidade é derivada por join com pessoas/{id}.
-// pessoaId passa a ser OBRIGATÓRIO (o servidor rejeita ausente/null/"" com
-// 400 "pessoa é obrigatória") — espelha CreateAgendamentoPayload.pessoaId.
+// pessoaId é obrigatório (o servidor rejeita ausente/null/"" com 400 "pessoa é
+// obrigatória"), EXCETO com walkIn: true, onde ausente/"" grava um walk-in anônimo
+// (lancamento-almoco D1).
 export interface CreateReservaPayload {
   items: ReservaItemPayload[];
   productItems: ProductItemPayload[];
@@ -212,9 +218,19 @@ export interface CreateReservaPayload {
   // walkIn: criação pelo Caixa de quem chega sem reserva — nasce presente
   // (checkedInAt = agora). Só createReserva respeita.
   walkIn?: boolean;
-  pessoaId: string;
+  // Obrigatório fora do walk-in; com walkIn pode faltar (reserva anônima).
+  pessoaId?: string;
+  // Pagamentos registrados junto do pedido (D3); omitir = sem pagamento.
+  payments?: Payment[];
   // Obrigatória no tipo (R1-W3): ver SplitSidePayload.anotacao. Até 500 caracteres.
   anotacao: string;
+}
+
+// CompraPayload é o corpo de POST/PATCH /almoco/eventos/{id}/compras[/{compraId}]
+// (substituição completa; valor em centavos CAD, > 0).
+export interface CompraPayload {
+  descricao: string;
+  valor: number;
 }
 
 // UpdateReservaPayload é o corpo de PATCH /almoco/eventos/{id}/reservas/{reservaId}.
@@ -226,14 +242,19 @@ export interface UpdateReservaPayload {
   force: boolean;
   // pessoaId (P10/P11, AD-003): ausente = no-op (preserva o vínculo atual);
   // "<id>" = vincula/troca (resolve cadeia de mesclagem no servidor). `null`
-  // é uma requisição VÁLIDA no wire, mas o servidor sempre devolve 400
-  // "pessoa é obrigatória" (P11 revoga o desvínculo que a P10 entregava —
-  // mesmo padrão de UpdateAgendamentoPayload.pessoaId). `| null` aqui é
+  // é uma requisição VÁLIDA no wire, mas o servidor devolve 400 "pessoa é
+  // obrigatória" em reserva NÃO anônima (P11 revoga o desvínculo que a P10
+  // entregava); em reserva anônima (D1) null/"" é no-op e ela segue anônima. `| null` aqui é
   // deliberado e espelha o que o wire aceita, não o que o cliente deve
   // produzir: tipar `?: string` puro contradiz patchPessoaId ($lib/vinculo.ts),
   // que devolve `string | null | undefined` — `npm run check` derrubaria. O
   // cliente NUNCA deve mandar null aqui; o guard fica na tela.
   pessoaId?: string | null;
+  // Pagamentos feitos junto da edição (D3): o servidor faz APPEND aos existentes.
+  payments?: Payment[];
+  // true só quando a edição vem do Caixa (exceção E, D2): no período de reservas o Caixa
+  // não checa carne/vegana. O servidor decide o resto da fase por data + vagas.
+  caixa?: boolean;
   // Full replace (D3): obrigatória no tipo para que ninguém apague a anotação por
   // esquecimento; quem edita reenvia a anotação atual (R1-W3).
   anotacao: string;
@@ -422,8 +443,11 @@ async function apiFetch<T>(
     const body = await response
       .json()
       .catch(() => ({ error: response.statusText }));
+    // `estouros` (lancamento-almoco D2): só no 409 confirmável do gate de 3 tipos; é o
+    // discriminador que abre a confirmação. Aditivo: demais chamadores ignoram.
     throw Object.assign(new Error(body.error ?? "api error"), {
       status: response.status,
+      estouros: body.estouros as Estouro[] | undefined,
     });
   }
 
@@ -531,8 +555,40 @@ export const api = {
     eventoId: string;
     reservasRemovidas: number;
     produtosRemovidos: number;
+    comprasRemovidas: number;
   }> {
     return apiFetch(`/api/v1/almoco/eventos/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  listCompras(eventoId: string): Promise<Compra[]> {
+    return apiFetch(`/api/v1/almoco/eventos/${eventoId}/compras`);
+  },
+
+  createCompra(eventoId: string, payload: CompraPayload): Promise<Compra> {
+    return apiFetch(`/api/v1/almoco/eventos/${eventoId}/compras`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateCompra(
+    eventoId: string,
+    compraId: string,
+    payload: CompraPayload,
+  ): Promise<Compra> {
+    return apiFetch(`/api/v1/almoco/eventos/${eventoId}/compras/${compraId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteCompra(
+    eventoId: string,
+    compraId: string,
+  ): Promise<{ compraId: string; eventoId: string }> {
+    return apiFetch(`/api/v1/almoco/eventos/${eventoId}/compras/${compraId}`, {
       method: "DELETE",
     });
   },

@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { totaisVespera, naoChegaramPorTipo } from "./cozinhaPreparo";
+import {
+  totaisVespera,
+  naoChegaramPorTipo,
+  naoChegaramPesoPorTipo,
+  faltaServirPorTipo,
+} from "./cozinhaPreparo";
 import type { Reserva } from "./types";
 
 type ItemLike = Reserva["items"][number];
@@ -137,5 +142,70 @@ describe("naoChegaramPorTipo", () => {
       reserva([item("vegana", "infantil", 3)], null),
     ]);
     expect(nc.vegana).toBe(3); // sem peso 0.5 — é contagem bruta de pessoas
+  });
+});
+
+describe("naoChegaramPesoPorTipo (D6)", () => {
+  it("infantil pesa 0,5, adulto 1, só dine-in não chegado", () => {
+    const rs = [
+      reserva([
+        item("tradicional", "adulto", 2),
+        item("vegana", "infantil", 1),
+      ]),
+      reserva([item("tradicional", "infantil", 1)]),
+      reserva([item("tradicional", "adulto", 5)], "2026-12-04T12:00:00Z"), // chegou
+      reserva([item("simples", "pote", 3)]), // take-out
+    ];
+    expect(naoChegaramPesoPorTipo(rs)).toEqual({
+      tradicional: 2.5,
+      simples: 0,
+      vegana: 0.5,
+    });
+    // a contagem exibida não muda
+    expect(naoChegaramPorTipo(rs).tradicional).toBe(3);
+  });
+});
+
+describe("faltaServirPorTipo (D6)", () => {
+  const peso = { tradicional: 3, simples: 0, vegana: 0 };
+  it("null em véspera", () => {
+    expect(
+      faltaServirPorTipo(peso, {
+        tradicionalWalkinRemaining: null,
+        simplesWalkinRemaining: null,
+        veganWalkinRemaining: null,
+      }),
+    ).toBeNull();
+  });
+  it("2 adultos + 1 infantil não chegados (5,5 com pool 3 → 5,5 soma 2,5+3)", () => {
+    const p = naoChegaramPesoPorTipo([
+      reserva([
+        item("tradicional", "adulto", 2),
+        item("tradicional", "infantil", 1),
+      ]),
+    ]);
+    expect(p.tradicional).toBe(2.5);
+    const r = faltaServirPorTipo(p, {
+      tradicionalWalkinRemaining: 3,
+      simplesWalkinRemaining: 0,
+      veganWalkinRemaining: 0,
+    });
+    expect(r?.tradicional).toBe(5.5);
+  });
+  it("pool negativa soma o valor real", () => {
+    const r = faltaServirPorTipo(peso, {
+      tradicionalWalkinRemaining: -2,
+      simplesWalkinRemaining: 1,
+      veganWalkinRemaining: 0,
+    });
+    expect(r).toEqual({ tradicional: 1, simples: 1, vegana: 0 });
+  });
+  it("pool isolada null dá null só naquele tipo", () => {
+    const r = faltaServirPorTipo(peso, {
+      tradicionalWalkinRemaining: 3,
+      simplesWalkinRemaining: null,
+      veganWalkinRemaining: 2,
+    });
+    expect(r).toEqual({ tradicional: 6, simples: null, vegana: 2 });
   });
 });

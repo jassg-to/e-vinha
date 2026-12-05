@@ -63,9 +63,11 @@
       ),
   );
   // Disponibilidade única dos dois "Salvar" (topo e pé).
+  // Reserva anônima (walk-in sem pessoa, lancamento-almoco D1) salva sem pessoa e continua
+  // anônima: o termo de pessoa só vale para as demais.
   let podeSalvar = $derived(
     !submitting &&
-      pessoaId !== "" &&
+      (pessoaId !== "" || reserva?.anonimo === true) &&
       (items.length > 0 || productItems.length > 0),
   );
 
@@ -184,7 +186,8 @@
     // de VinculoPessoaControl) zera pessoaId sempre que o operador digita em
     // vez de selecionar, então o estado inválido é alcançável a qualquer
     // momento.
-    if (pessoaId === "") {
+    // Exceção: reserva anônima (D1) salva sem pessoa e o pessoaId não vai no corpo.
+    if (pessoaId === "" && reserva?.anonimo !== true) {
       snackbarStore.show({
         text: "Selecione ou crie uma pessoa antes de salvar a reserva.",
         severity: "error",

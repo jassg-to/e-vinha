@@ -36,7 +36,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: jdx/mise-action@v5
+    - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
       with:
         install_args: ${{ inputs.tools }}
 
@@ -54,7 +54,7 @@ runs:
 
     - name: Cache Go modules and build
       if: inputs.go-cache == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: |
           ${{ steps.go-env.outputs.modcache }}
@@ -65,7 +65,7 @@ runs:
 
     - name: Cache npm
       if: inputs.npm-cache == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.npm
         key: npm-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}

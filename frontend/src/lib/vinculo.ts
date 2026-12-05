@@ -45,3 +45,18 @@ export function patchPessoaId(
   }
   return atual;
 }
+
+/**
+ * textoSemPessoaEscolhida: true quando o operador digitou algo no PessoaPicker (nome OU
+ * contato — telefone e @usuário vão para `contact` com `name` vazio) sem escolher ninguém
+ * na lista (pessoaId vazio). Usada pelas guardas do walk-in do Caixa e da divisão de
+ * reserva anônima (lancamento-almoco D1, Critic R2-W1): sem ela, o texto digitado seria
+ * descartado em silêncio e viraria um registro anônimo por engano.
+ */
+export function textoSemPessoaEscolhida(
+  pessoaId: string,
+  nome: string,
+  contato: string,
+): boolean {
+  return pessoaId === "" && (nome.trim() !== "" || contato.trim() !== "");
+}

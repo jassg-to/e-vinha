@@ -19,7 +19,7 @@ resumo_persona: >-
 resumo_regras:
   - "Três pools de walk-in por tipo (tradicional_walkin_remaining, simples_walkin_remaining, vegan_walkin_remaining) editáveis pela cozinha; valor null = véspera, 0 = fechado, N = N vagas (BR-ALM-EVT-015 a BR-ALM-EVT-017)"
   - "Ao registrar walk-in dine-in do tipo X, campo {X}_walkin_remaining decrementado em 1 em transação (BR-ALM-EVT-018)"
-  - "Registrar walk-in com pool = 0 aceito — UI avisa mas API decrementa para negativo (BR-ALM-EVT-019)"
+  - "Registrar walk-in com vaga do tipo em 0 pede CONFIRMAÇÃO (409 com estouros, BR-ALM-EVT-019 revisada, lancamento-almoco AD-080); confirmada, a vaga pode ficar negativa"
   - "vegan_remaining (reservas antecipadas) atualizado pela API nas transações de reserva; edição direta pela cozinha PERMITIDA (BR-ALM-EVT-020 revisada 2026-06-10 — proibição anterior era erro de spec)"
   - "Display de pratos muda de semântica: véspera (pools null) mostra totais de todas as reservas por tipo × categoria + total geral por tipo; dia do evento (pools alocadas) mostra não chegaram + vagas walk-in — a separação dine-in/takeout acontece no dia (BR-ALM-CXA-003/004 revisadas 2026-06-10)"
   - "Bebidas padrão copiadas do evento anterior com remaining = -1 (ilimitado); sobremesas criadas pela cozinha no dia com estoque finito (BR-ALM-PRD-002)"
@@ -68,7 +68,7 @@ jornadas:
     etapas:
       - passo: 1
         acao_do_usuario: Abre o painel da cozinha no dia do evento (pools já definidas)
-        expectativa: Painel exibe por tipo — quantidade de não chegaram (reservas presenciais sem check-in) e vagas walk-in abertas
+        expectativa: Painel exibe por tipo — quantidade de não chegaram (reservas presenciais sem check-in), vagas walk-in abertas e "Falta servir" (não chegaram, infantil conta ½, + vagas) em tempo real
         feature_necessaria: Painel da cozinha em modo dia com não chegaram e pools walk-in por tipo
 
   - id: J03

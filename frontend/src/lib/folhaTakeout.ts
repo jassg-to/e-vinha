@@ -13,6 +13,7 @@
  */
 
 import type { ReservaItem } from "$lib/types";
+import { ROTULO_ANONIMO } from "$lib/identidadeReservas";
 
 export type TipoPrato = ReservaItem["type"]; // "tradicional" | "simples" | "vegana"
 
@@ -24,6 +25,10 @@ export interface FolhaReserva {
   items: ReservaItem[];
   /** Anotação da reserva ("" = sem anotação); mostrada sob o nome (D8). */
   anotacao: string;
+  /** Walk-in anônimo (lancamento-almoco D1): mostra ROTULO_ANONIMO e ordena no fim. */
+  anonimo?: boolean;
+  /** Desempate entre anônimos (createdAt crescente). */
+  createdAt?: string;
 }
 
 /** Totais de marmita por tipo de prato (cabeçalho, CXA-008). */
@@ -107,10 +112,17 @@ export function celulaTakeout(reserva: FolhaReserva, type: TipoPrato): string {
 export function linhasFolha(reservas: FolhaReserva[]): LinhaFolha[] {
   return reservas
     .filter(hasTakeout)
-    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+    .sort((a, b) => {
+      // Anônimos no fim (D1), entre si por createdAt crescente.
+      const aAnon = a.anonimo === true;
+      const bAnon = b.anonimo === true;
+      if (aAnon !== bAnon) return aAnon ? 1 : -1;
+      if (aAnon) return (a.createdAt ?? "").localeCompare(b.createdAt ?? "");
+      return a.name.localeCompare(b.name, "pt-BR");
+    })
     .map((reserva) => ({
       id: reserva.id,
-      name: reserva.name,
+      name: reserva.anonimo === true ? ROTULO_ANONIMO : reserva.name,
       contact: reserva.contact,
       anotacao: reserva.anotacao,
       tradicional: celulaTakeout(reserva, "tradicional"),

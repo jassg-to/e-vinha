@@ -131,7 +131,7 @@ type mockVerifier struct {
 	err error
 }
 
-func (m *mockVerifier) VerifyIDToken(_ context.Context, _ string) (string, error) {
+func (m *mockVerifier) VerifyIDTokenAndCheckRevoked(_ context.Context, _ string) (string, error) {
 	return m.uid, m.err
 }
 

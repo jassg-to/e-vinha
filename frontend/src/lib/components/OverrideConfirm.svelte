@@ -4,12 +4,26 @@
 
   type Props = {
     motivo: string;
+    // Textos opcionais (lancamento-almoco D2); os defaults são os de sempre, então as
+    // telas de Reservas ficam visualmente iguais. O Caixa usa "Confirmar mesmo assim?",
+    // pergunta vazia (o <p> some) e "Confirmar e salvar".
+    titulo?: string;
+    pergunta?: string;
+    rotuloConfirmar?: string;
     disabled?: boolean;
     onconfirm?: () => void;
     oncancel?: () => void;
   };
 
-  let { motivo, disabled = false, onconfirm, oncancel }: Props = $props();
+  let {
+    motivo,
+    titulo = "Confirmar forçar?",
+    pergunta = "Deseja forçar a operação mesmo assim?",
+    rotuloConfirmar = "Forçar mesmo assim",
+    disabled = false,
+    onconfirm,
+    oncancel,
+  }: Props = $props();
 
   // bind:this interno para o auto-scroll no onMount
   let el: HTMLElement | undefined;
@@ -25,13 +39,15 @@
 <div bind:this={el}>
   <Card variant="outlined">
     <div class="confirm">
-      <h2 class="confirm-title">Confirmar forçar?</h2>
+      <h2 class="confirm-title">{titulo}</h2>
       <p class="confirm-motivo">{motivo}</p>
-      <p class="confirm-pergunta">Deseja forçar a operação mesmo assim?</p>
+      {#if pergunta !== ""}
+        <p class="confirm-pergunta">{pergunta}</p>
+      {/if}
       <div class="actions">
         <!-- type="button" explícito para não disparar submit de form pai, se houver -->
         <Button variant="filled" type="button" {disabled} onclick={onconfirm}>
-          Forçar mesmo assim
+          {rotuloConfirmar}
         </Button>
         <Button variant="text" type="button" {disabled} onclick={oncancel}>
           Voltar

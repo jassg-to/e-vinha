@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, untrack } from "svelte";
   import { goto, replaceState } from "$app/navigation";
   import { Button } from "m3-svelte";
   import {
@@ -10,18 +10,24 @@
     type ReservaItemPayload,
     type ProductItemPayload,
   } from "$lib/api";
-  import type { Evento, Produto } from "$lib/types";
-  import { todayTorontoISO, formatCAD, classificarAPagar } from "$lib/format";
+  import type { Compra, Estouro, Evento, Produto } from "$lib/types";
+  import {
+    todayTorontoISO,
+    formatCAD,
+    classificarAPagar,
+    idadeRelativa,
+  } from "$lib/format";
   import { snackbarStore } from "$lib/stores/snackbar";
   import { refreshToken } from "$lib/stores/auth";
   import { contactLink, formatarContato } from "$lib/contato";
   import { computeAPagarReserva } from "$lib/apagar";
-  import { MOTIVO_PESSOA_DUPLICADA } from "$lib/vinculoMensagens";
   import {
     filterBySearch,
     filterByStatus,
     sortRows,
     paymentMethods,
+    resumoItensCaixa,
+    totalPago,
     type Linha,
     type StatusFiltro,
     type Coluna,
@@ -30,6 +36,8 @@
   import { subscribeReservas, type RawReserva } from "$lib/realtime/reservas";
   import { subscribeEvento } from "$lib/realtime/evento";
   import { subscribeProdutos } from "$lib/realtime/produtos";
+  import { subscribeCompras } from "$lib/realtime/compras";
+  import { somaCompras } from "$lib/compras";
   import { criarAssinaturaPorEvento } from "$lib/realtime/assinaturaEvento";
   import {
     semearDeReservas,
@@ -44,6 +52,7 @@
   import PaymentBadge from "$lib/components/PaymentBadge.svelte";
   import ReservaItemsEditor from "$lib/components/ReservaItemsEditor.svelte";
   import FundoCaixaPanel from "$lib/components/FundoCaixaPanel.svelte";
+  import ComprasEmergenciaPanel from "$lib/components/ComprasEmergenciaPanel.svelte";
   import SeletorEvento from "$lib/components/SeletorEvento.svelte";
   import {
     MSG_ERRO_EVENTOS,
@@ -63,11 +72,21 @@
     type ReservaDraft,
   } from "$lib/reservaDraft";
   import { somaDinheiro } from "$lib/fundoCaixa";
+  import {
+    RASCUNHO_PAGAMENTO_VAZIO,
+    pagamentosDoRascunho,
+    rascunhoPagamentoValido,
+    rascunhoPagamentoSujo,
+    type RascunhoPagamento,
+  } from "$lib/pagamentoRascunho";
   import PessoaPicker from "$lib/components/pessoas/PessoaPicker.svelte";
   import VinculoPessoaControl from "$lib/components/pessoas/VinculoPessoaControl.svelte";
   import AnotacaoField from "$lib/components/AnotacaoField.svelte";
   import OverrideConfirm from "$lib/components/OverrideConfirm.svelte";
-  import { patchPessoaId } from "$lib/vinculo";
+  import RemoverReservaConfirm from "$lib/components/RemoverReservaConfirm.svelte";
+  import { avisosRemocao } from "$lib/remocaoReserva";
+  import { ROTULO_ANONIMO } from "$lib/identidadeReservas";
+  import { patchPessoaId, textoSemPessoaEscolhida } from "$lib/vinculo";
 
   // ─── Tipos ───────────────────────────────────────────────────────────────
 
@@ -75,7 +94,8 @@
     | null
     | { tipo: "pagamento"; id: string }
     | { tipo: "edicao"; id: string }
-    | { tipo: "walkin" };
+    | { tipo: "walkin" }
+    | { tipo: "remocao"; id: string };
 
   // ─── Estado realtime ──────────────────────────────────────────────────────
 
@@ -108,6 +128,10 @@
   // Escritos pelo FundoCaixaPanel (bind:); usados na guarda de troca.
   let fundoSujo = $state(false);
   let fundoSalvando = $state(false);
+  // Idem para o ComprasEmergenciaPanel (lancamento-almoco D5).
+  let comprasSujo = $state(false);
+  let comprasSalvando = $state(false);
+  let comprasEl = $state<HTMLDivElement | undefined>(undefined);
 
   let opcoes = $derived(opcoesSeletor(eventos, hoje, eventoId));
   let eventoSelecionado = $derived(
@@ -143,6 +167,11 @@
 
   // ─── Estado de interação ─────────────────────────────────────────────────
 
+  // Relógio da célula Nome do walk-in anônimo ("há 3 minutos", lancamento-almoco D1): avança
+  // a cada 30 s. Timer criado no onMount (nunca roda no build) e limpo no onDestroy.
+  let agora = $state(Date.now());
+  let timerAgora: ReturnType<typeof setInterval> | undefined;
+
   // Modos mutuamente exclusivos: busca ↔ filtro (CXA-006)
   let busca = $state("");
   let statusFiltro = $state<StatusFiltro>("todos");
@@ -162,6 +191,8 @@
   // ─── Walk-in (última linha vazia permanente) ──────────────────────────────
 
   let produtos = $state<Produto[]>([]);
+  // Compras de emergência do evento (D5), ao vivo; entram na Diferença do fundo.
+  let compras = $state<Compra[]>([]);
   let salvandoWalkIn = $state(false);
   // Walk-in nasce sem pratos (bug G2-5): operador adiciona explicitamente.
   // O default de tipo "simples" (bug G2-6) vive no ReservaItemsEditor.addItem.
@@ -183,6 +214,9 @@
   let wiExtra = $state(0);
   // Anotação do walk-in (D6/D7): entra no "sujo" via reservaDraftDirty.
   let wiAnotacao = $state("");
+  // Pagamento junto do walk-in (D3, Critic R1-B1): o rascunho mora AQUI, não no PaymentForm,
+  // porque recolher a expansão desmonta o componente mas o rascunho wi* sobrevive.
+  let wiPagamento = $state<RascunhoPagamento>({ ...RASCUNHO_PAGAMENTO_VAZIO });
 
   // Preview de "A pagar" do walk-in em rascunho. ProductItems do payload não têm
   // price — enriquecer com o preço do produto carregado para o cálculo (RSV-009).
@@ -208,24 +242,74 @@
     );
   });
 
+  // Qualquer mudança no rascunho com a confirmação aberta FECHA a confirmação (Critic R1-N7):
+  // confirmar reenvia o corpo atual, que nunca pode ser um estouro diferente do mostrado.
+  $effect(() => {
+    void JSON.stringify([
+      wiItems,
+      wiProductItems,
+      wiExtra,
+      wiAnotacao,
+      wiPessoaId,
+      wiNome,
+      wiContato,
+      wiPagamento,
+    ]);
+    untrack(() => {
+      walkInOverrideMotivo = null;
+    });
+  });
+
+  // Resumo do rascunho do walk-in: mesma lista completa (pratos, produtos, acréscimo) da
+  // tabela (D7). Os produtos do payload não têm nome — enriquece com o produto carregado.
+  let wiResumo = $derived(
+    resumoItensCaixa({
+      items: wiItems,
+      productItems: wiProductItems.map((pi) => ({
+        produtoId: pi.produtoId,
+        name: produtos.find((p) => p.id === pi.produtoId)?.name ?? "",
+        price: 0,
+        quantity: pi.quantity,
+      })),
+      extraCharge: wiExtra,
+    }),
+  );
+
   // ─── Rascunho de edição inline ────────────────────────────────────────────
 
   let edItems = $state<ReservaItemPayload[]>([]);
   let edProductItems = $state<ProductItemPayload[]>([]);
   let edExtra = $state(0);
-  let edForce = $state(false);
   // vínculo com o catálogo de Pessoas (P10) — edPessoaIdOriginal semeado do
   // servidor em abrirEdicao, comparado contra edPessoaId por patchPessoaId.
   let edPessoaId = $state("");
   let edPessoaIdOriginal = $state("");
+  // A reserva aberta é anônima (D1): salvar sem pessoa é válido e ela continua anônima.
+  let edAnonimo = $state(false);
   // Anotação da reserva em edição (D6/D7); semeada em abrirEdicao.
   let edAnotacao = $state("");
+  // Pagamento junto da edição (D3): zerado em abrirEdicao/fecharExpansao.
+  let edPagamento = $state<RascunhoPagamento>({ ...RASCUNHO_PAGAMENTO_VAZIO });
   let edSeed = $state<ReservaDraft | null>(null);
   // fluxo de override de 409 na edição inline (P10, espelha o do walk-in):
   // motivo do 409 de pessoaId duplicado, ou null quando sem confirmação pendente.
   let edicaoOverrideMotivo = $state<string | null>(null);
   let salvandoEdicao = $state(false);
   let pagamentoSujo = $state(false);
+
+  $effect(() => {
+    void JSON.stringify([
+      edItems,
+      edProductItems,
+      edExtra,
+      edAnotacao,
+      edPessoaId,
+      edPagamento,
+    ]);
+    untrack(() => {
+      edicaoOverrideMotivo = null;
+    });
+  });
 
   let edAPagar = $derived.by(() => {
     if (!evento || expansao?.tipo !== "edicao") return 0;
@@ -256,6 +340,7 @@
   // Σ pagamentos em dinheiro de todas as reservas do evento (R4 — fonte da Diferença).
   // Deriva de reservasRaw (reativo) para atualizar a Diferença ao vivo conforme pagamentos mudam.
   let somaDinheiroCents = $derived(somaDinheiro(reservasRaw));
+  let somaComprasCents = $derived(somaCompras(compras));
 
   // Linhas = RawReserva + identidade resolvida (aplicarIdentidade, P11) +
   // aPagar derivado (computeAPagarReserva). aplicarIdentidade NÃO devolve
@@ -340,6 +425,7 @@
   }
 
   onMount(async () => {
+    timerAgora = setInterval(() => (agora = Date.now()), 30_000);
     try {
       eventos = await api.listEventos();
       hoje = todayTorontoISO();
@@ -380,6 +466,7 @@
   });
 
   onDestroy(() => {
+    if (timerAgora) clearInterval(timerAgora);
     assinatura.encerrar();
     for (const timer of timersRetry) clearTimeout(timer);
     timersRetry.clear();
@@ -394,12 +481,17 @@
     // 1. Zera o estado do evento anterior.
     reservasRaw = [];
     produtos = [];
+    // Sem zerar, a Diferença do evento novo somaria as compras do anterior até o primeiro
+    // snapshot (e para sempre se o listener falhar) — Critic R3-W2.
+    compras = [];
     evento = eventos.find((e) => e.id === id) ?? null;
     erroListener = false;
     snapshotChegou = false;
     semeaduraChegou = false;
     fundoSujo = false;
     fundoSalvando = false;
+    comprasSujo = false;
+    comprasSalvando = false;
 
     // 2. Zera a interação se for uma troca (o Recarregar só reconecta).
     if (resetInteracao) {
@@ -468,6 +560,24 @@
           produtos = [];
         },
       ),
+      // Compras NÃO são silenciosas como produtos: sem elas a Diferença fica errada sem aviso
+      // nenhum. Erro → mesmo tratamento do de reservas (snackbar + banner "Recarregar").
+      subscribeCompras(
+        id,
+        (dados) => {
+          if (!vivo()) return;
+          compras = dados;
+        },
+        (err) => {
+          if (!vivo()) return;
+          console.error("compras onSnapshot falhou:", err);
+          snackbarStore.show({
+            text: 'Erro ao receber as compras de emergência em tempo real. Use "Recarregar" para tentar novamente.',
+            severity: "error",
+          });
+          erroListener = true;
+        },
+      ),
     ]);
 
     // 4. Aquece o cache de identidade do evento novo.
@@ -507,14 +617,15 @@
       salvandoEdicao ||
       salvandoWalkIn ||
       emAndamento.size > 0 ||
-      fundoSalvando
+      fundoSalvando ||
+      comprasSalvando
     ) {
       return false;
     }
 
     // Rascunho sujo (Q-A1 = (a)): a troca remonta tudo e descartaria em
     // silêncio. walkInSujo() cobre o walk-in recolhido (R2-B1).
-    if (expansaoAbertaSuja() || walkInSujo() || fundoSujo) {
+    if (expansaoAbertaSuja() || walkInSujo() || fundoSujo || comprasSujo) {
       snackbarStore.show({ text: MSG_TROCA_RECUSADA, severity: "warning" });
       if (expansaoAbertaSuja()) {
         expansaoEl?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -522,6 +633,8 @@
         setTimeout(() => (destacarExpansao = false), 1500);
       } else if (walkInSujo()) {
         walkinRowEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (comprasSujo) {
+        comprasEl?.scrollIntoView({ behavior: "smooth", block: "center" });
       } else {
         fundoEl?.scrollIntoView({ behavior: "smooth", block: "center" });
       }
@@ -541,18 +654,23 @@
     if (!expansao) return false;
     if (expansao.tipo === "edicao") {
       if (!edSeed) return false;
-      return reservaDraftDirty(
-        {
-          items: edItems,
-          productItems: edProductItems,
-          extraCharge: edExtra,
-          pessoaId: edPessoaId,
-          anotacao: edAnotacao,
-        },
-        edSeed,
+      return (
+        reservaDraftDirty(
+          {
+            items: edItems,
+            productItems: edProductItems,
+            extraCharge: edExtra,
+            pessoaId: edPessoaId,
+            anotacao: edAnotacao,
+          },
+          edSeed,
+        ) || rascunhoPagamentoSujo(edPagamento)
       );
     }
     if (expansao.tipo === "walkin") return walkInSujo();
+    // Remoção (D4) não tem rascunho. Sem este ramo cairia no `pagamentoSujo`, que não é zerado
+    // por fecharExpansao e poderia travar a troca de evento ou a abertura de outra expansão.
+    if (expansao.tipo === "remocao") return false;
     return pagamentoSujo;
   }
 
@@ -572,7 +690,9 @@
           anotacao: wiAnotacao,
         },
         SEED_WALKIN_VAZIO,
-      ) || rascunhoIdentidadeSujo(wiNome, wiContato)
+      ) ||
+      rascunhoIdentidadeSujo(wiNome, wiContato) ||
+      rascunhoPagamentoSujo(wiPagamento)
     );
   }
 
@@ -588,10 +708,11 @@
     edItems = [];
     edProductItems = [];
     edExtra = 0;
-    edForce = false;
     edPessoaId = "";
     edPessoaIdOriginal = "";
+    edAnonimo = false;
     edAnotacao = "";
+    edPagamento = { ...RASCUNHO_PAGAMENTO_VAZIO };
     edSeed = null;
     edicaoOverrideMotivo = null;
   }
@@ -609,10 +730,11 @@
       quantity: pi.quantity,
     }));
     edExtra = r.extraCharge;
-    edForce = false;
     edPessoaId = r.pessoaId;
     edPessoaIdOriginal = r.pessoaId;
+    edAnonimo = r.anonimo;
     edAnotacao = r.anotacao;
+    edPagamento = { ...RASCUNHO_PAGAMENTO_VAZIO };
     edSeed = {
       items: edItems.map((i) => ({ ...i })),
       productItems: edProductItems.map((pi) => ({ ...pi })),
@@ -712,6 +834,24 @@
     }
   }
 
+  // Remover reserva (D4): sempre permitido; os avisos (check-in, pagamentos) vêm de
+  // avisosRemocao. O id entra em emAndamento (desabilita a linha e faz escolherEvento recusar a
+  // troca com a remoção em voo). O onSnapshot tira a linha; um 404 concorrente vira snackbar.
+  async function onRemover(r: Linha): Promise<void> {
+    if (!evento || emAndamento.has(r.id)) return;
+    emAndamento = new Set([...emAndamento, r.id]);
+    try {
+      await api.deleteReserva(evento.id, r.id);
+      snackbarStore.show({ text: "Reserva removida.", severity: "info" });
+      // A expansão não pode ficar apontando para uma linha que sumiu (Critic R4-N2).
+      fecharExpansao();
+    } catch (e: unknown) {
+      snackbarStore.show({ text: (e as Error).message, severity: "error" });
+    } finally {
+      emAndamento = new Set([...emAndamento].filter((id) => id !== r.id));
+    }
+  }
+
   async function onRegisterPayment(
     r: Linha,
     payload: RegisterPaymentPayload,
@@ -787,44 +927,66 @@
     // "" é o único valor que patchPessoaId traduz em null, e null na reserva
     // é sempre 400 "pessoa é obrigatória". Bloquear no cliente em vez de
     // deixar o 400 cru acontecer.
-    if (edPessoaId === "") {
+    // Reserva anônima (D1) é exceção: sem pessoa ela continua anônima (pessoaId não vai).
+    if (edPessoaId === "" && !edAnonimo) {
       snackbarStore.show({
         text: "Selecione uma pessoa para a reserva antes de salvar.",
         severity: "error",
       });
       return;
     }
+    if (!rascunhoPagamentoValido(edPagamento)) {
+      snackbarStore.show({
+        text: "Confira o valor do pagamento.",
+        severity: "error",
+      });
+      return;
+    }
     const id = expansao.id;
+    const pagamentos = pagamentosDoRascunho(edPagamento);
     // Limpar confirmação obsoleta no início de cada tentativa (espelha o
     // walk-in em adicionarWalkIn).
     edicaoOverrideMotivo = null;
     salvandoEdicao = true;
     try {
-      // edForce continua sendo dispensa ANTECIPADA (checkbox pré-submit); force
-      // (o parâmetro) é a dispensa REATIVA vinda do OverrideConfirm — os dois
-      // convivem: quem já marcou o checkbox nunca vê o 409 e portanto nunca vê
-      // o override (comportamento aceito, igual aos outros conflitos).
+      // Sempre manda primeiro sem force (a checkbox "Forçar" saiu, lancamento-almoco D2):
+      // um 409 com `estouros` abre a confirmação única; `force` (o parâmetro) vem do
+      // OverrideConfirm e reenvia o MESMO corpo. `caixa: true` é a exceção E (no período de
+      // reservas o Caixa não checa carne/vegana); a fase do gate é decidida no servidor.
       await api.updateReserva(evento.id, id, {
         items: edItems,
         productItems: edProductItems,
         extraCharge: edExtra,
-        force: edForce || force,
+        force,
+        caixa: true,
         pessoaId: patchPessoaId(edPessoaIdOriginal, edPessoaId),
         anotacao: edAnotacao,
+        ...(pagamentos.length > 0 ? { payments: pagamentos } : {}),
       });
-      snackbarStore.show({ text: "Reserva atualizada.", severity: "info" });
+      snackbarStore.show({
+        text:
+          pagamentos.length > 0
+            ? "Reserva atualizada e pagamento registrado."
+            : "Reserva atualizada.",
+        severity: "info",
+      });
       fecharExpansao();
     } catch (e: unknown) {
-      const err = e as { status?: number; message?: string };
-      // Só o 409 de pessoa duplicada ganha override reativo — os demais
-      // (capacidade, estoque, nome, contato) continuam em snackbar (R2-B2,
-      // evita dispensar overbooking por acidente).
+      const err = e as {
+        status?: number;
+        message?: string;
+        estouros?: Estouro[];
+      };
+      // Só o 409 COM `estouros` é confirmável (D2); qualquer outro 409 (ex.: janela de 90
+      // dias) e os demais erros vão para o snackbar — nunca se oferece confirmar o que não
+      // tem saída.
       if (
         err.status === 409 &&
         !force &&
-        err.message === MOTIVO_PESSOA_DUPLICADA
+        err.estouros &&
+        err.estouros.length > 0
       ) {
-        edicaoOverrideMotivo = err.message;
+        edicaoOverrideMotivo = err.message ?? "";
       } else {
         snackbarStore.show({ text: (e as Error).message, severity: "error" });
       }
@@ -840,6 +1002,7 @@
     wiContato = "";
     wiPessoaId = "";
     wiAnotacao = "";
+    wiPagamento = { ...RASCUNHO_PAGAMENTO_VAZIO };
     wiItems = [];
     wiProductItems = [];
     wiExtra = 0;
@@ -848,14 +1011,16 @@
 
   async function adicionarWalkIn(force = false): Promise<void> {
     if (!evento || salvandoWalkIn) return;
-    // Guarda manual (defesa em profundidade — P11, vínculo obrigatório): o
-    // botão já fica disabled sem wiPessoaId, mas o PessoaPicker zera
-    // wiPessoaId sempre que o operador digita em vez de selecionar.
-    if (wiPessoaId === "") {
+    // Walk-in SEM pessoa é válido (lancamento-almoco D1): vira reserva anônima. Para não
+    // criar anônimo por engano, recusa quando o operador digitou algo no picker (nome OU
+    // contato — telefone e @usuário vão para `contact` com `name` vazio) sem escolher
+    // ninguém. O PessoaPicker zera wiPessoaId sempre que se digita em vez de selecionar.
+    if (textoSemPessoaEscolhida(wiPessoaId, wiNome, wiContato)) {
       snackbarStore.show({
-        text: "Selecione ou crie uma pessoa antes de adicionar o pedido.",
+        text: "Escolha a pessoa na lista ou apague o que foi digitado para registrar sem pessoa.",
         severity: "error",
       });
+      if (expansao?.tipo !== "walkin") tentarAbrir({ tipo: "walkin" });
       return;
     }
     if (wiItems.length === 0 && wiProductItems.length === 0) {
@@ -865,6 +1030,17 @@
       });
       return;
     }
+    if (!rascunhoPagamentoValido(wiPagamento)) {
+      snackbarStore.show({
+        text: "Confira o valor do pagamento.",
+        severity: "error",
+      });
+      // O "Adicionar" mora na linha recolhida: abre a expansão para o campo citado ficar à
+      // vista (Critic R3-N1).
+      if (expansao?.tipo !== "walkin") tentarAbrir({ tipo: "walkin" });
+      return;
+    }
+    const pagamentos = pagamentosDoRascunho(wiPagamento);
     walkInOverrideMotivo = null;
     salvandoWalkIn = true;
     try {
@@ -876,22 +1052,32 @@
         extraCharge: wiExtra,
         force,
         walkIn: true,
-        pessoaId: wiPessoaId,
+        // Anônimo: pessoaId nem vai no corpo.
+        ...(wiPessoaId !== "" ? { pessoaId: wiPessoaId } : {}),
         anotacao: wiAnotacao,
+        ...(pagamentos.length > 0 ? { payments: pagamentos } : {}),
       });
       snackbarStore.show({
-        text: "Pedido walk-in adicionado.",
+        text:
+          pagamentos.length > 0
+            ? "Pedido walk-in adicionado e pagamento registrado."
+            : "Pedido walk-in adicionado.",
         severity: "info",
       });
       resetWalkIn();
     } catch (e: unknown) {
-      const err = e as { status?: number; message?: string };
+      const err = e as {
+        status?: number;
+        message?: string;
+        estouros?: Estouro[];
+      };
       if (
         err.status === 409 &&
         !force &&
-        err.message === MOTIVO_PESSOA_DUPLICADA
+        err.estouros &&
+        err.estouros.length > 0
       ) {
-        walkInOverrideMotivo = err.message;
+        walkInOverrideMotivo = err.message ?? "";
       } else {
         snackbarStore.show({ text: (e as Error).message, severity: "error" });
       }
@@ -909,12 +1095,6 @@
   ];
 
   // ─── Formatação ───────────────────────────────────────────────────────────
-
-  function formatResumoItens(r: Linha): string {
-    return r.items
-      .map((i) => `${i.quantidade}× ${i.type} (${i.categoria})`)
-      .join(", ");
-  }
 
   function formatMetodos(r: Linha): string[] {
     return paymentMethods(r);
@@ -988,7 +1168,8 @@
       disabled={salvandoEdicao ||
         salvandoWalkIn ||
         emAndamento.size > 0 ||
-        fundoSalvando}
+        fundoSalvando ||
+        comprasSalvando}
       onescolher={escolherEvento}
     />
   </div>
@@ -1100,17 +1281,29 @@
             {#each visiveis as r (r.id)}
               {@const estado = classificarAPagar(r.aPagar)}
               {@const metodos = formatMetodos(r)}
+              {@const pagoCents = totalPago(r)}
               {@const expandidoEdicao =
                 expansao?.tipo === "edicao" && expansao.id === r.id}
               {@const expandidoPagamento =
                 expansao?.tipo === "pagamento" && expansao.id === r.id}
+              {@const expandidoRemocao =
+                expansao?.tipo === "remocao" && expansao.id === r.id}
               <tr
                 class="tr"
-                class:tr--expandido={expandidoEdicao || expandidoPagamento}
+                class:tr--expandido={expandidoEdicao ||
+                  expandidoPagamento ||
+                  expandidoRemocao}
               >
                 <!-- Nome -->
                 <td class="td td-nome">
-                  <span class="nome-text">{r.name}</span>
+                  {#if r.anonimo}
+                    <!-- Walk-in anônimo (D1): sem nome — idade relativa no lugar -->
+                    <span class="nome-text nome-anonimo"
+                      >{idadeRelativa(r.createdAt, agora)}</span
+                    >
+                  {:else}
+                    <span class="nome-text">{r.name}</span>
+                  {/if}
                   {#if r.contact}
                     {@const link = contactLink(r.contact)}
                     {#if link}
@@ -1176,7 +1369,12 @@
 
                 <!-- Resumo de itens -->
                 <td class="td td-itens">
-                  <span class="itens-text">{formatResumoItens(r)}</span>
+                  <!-- Lista completa (D7): cada item num span que quebra linha, sem corte -->
+                  <div class="itens-lista">
+                    {#each resumoItensCaixa(r) as item, i (i)}
+                      <span class="itens-text">{item}</span>
+                    {/each}
+                  </div>
                 </td>
 
                 <!-- A pagar -->
@@ -1186,18 +1384,17 @@
                       >Doação: {formatCAD(-r.aPagar)}</span
                     >
                   {:else}
-                    {@const totalPago = r.payments.reduce(
-                      (s, p) => s + p.amount,
-                      0,
-                    )}
                     {@const pago = estado !== "devendo"}
-                    {@const parcial = estado === "devendo" && totalPago > 0}
+                    {@const parcial = estado === "devendo" && pagoCents > 0}
                     <PaymentBadge
                       {pago}
                       {parcial}
                       saldo={r.aPagar}
-                      total={totalPago + r.aPagar}
+                      total={pagoCents + r.aPagar}
                     />
+                  {/if}
+                  {#if pagoCents > 0}
+                    <span class="pago-valor">Pago {formatCAD(pagoCents)}</span>
                   {/if}
                 </td>
 
@@ -1238,6 +1435,19 @@
                     >
                       <span class="material-symbols-outlined" aria-hidden="true"
                         >{expandidoPagamento ? "close" : "point_of_sale"}</span
+                      >
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-icone btn-icone--remover"
+                      aria-label={expandidoRemocao
+                        ? "Fechar remoção"
+                        : "Remover reserva"}
+                      disabled={emAndamento.has(r.id)}
+                      onclick={() => tentarAbrir({ tipo: "remocao", id: r.id })}
+                    >
+                      <span class="material-symbols-outlined" aria-hidden="true"
+                        >{expandidoRemocao ? "close" : "delete"}</span
                       >
                     </button>
                     <button
@@ -1294,10 +1504,11 @@
                           <span class="edicao-apagar">
                             A pagar: <strong>{formatCAD(edAPagar)}</strong>
                           </span>
-                          <label class="edicao-force">
-                            <input type="checkbox" bind:checked={edForce} />
-                            Forçar (capacidade/disponibilidade esgotada)
-                          </label>
+                          <PaymentForm
+                            mostrarBotao={false}
+                            disabled={salvandoEdicao}
+                            bind:rascunho={edPagamento}
+                          />
                           <div class="edicao-botoes">
                             <Button
                               variant="text"
@@ -1320,6 +1531,9 @@
                     {#if edicaoOverrideMotivo}
                       <OverrideConfirm
                         motivo={edicaoOverrideMotivo}
+                        titulo="Confirmar mesmo assim?"
+                        pergunta=""
+                        rotuloConfirmar="Confirmar e salvar"
                         disabled={salvandoEdicao}
                         onconfirm={() => salvarEdicao(true)}
                         oncancel={() => (edicaoOverrideMotivo = null)}
@@ -1349,6 +1563,25 @@
                       disabled={emAndamento.has(r.id)}
                       bind:dirty={pagamentoSujo}
                       onsubmit={(payload) => onRegisterPayment(r, payload)}
+                    />
+                  </td>
+                </tr>
+              {/if}
+
+              <!-- Linha de confirmação de remoção (D4) -->
+              {#if expandidoRemocao}
+                <tr
+                  class="tr-pagamento"
+                  bind:this={expansaoEl}
+                  class:expansao--destacar={destacarExpansao}
+                >
+                  <td colspan="6" class="td-pagamento">
+                    <RemoverReservaConfirm
+                      rotulo={r.anonimo ? ROTULO_ANONIMO.toLowerCase() : r.name}
+                      avisos={avisosRemocao(r)}
+                      disabled={emAndamento.has(r.id)}
+                      onconfirm={() => onRemover(r)}
+                      oncancel={fecharExpansao}
                     />
                   </td>
                 </tr>
@@ -1393,9 +1626,13 @@
                   onclick={() => tentarAbrir({ tipo: "walkin" })}
                   aria-expanded={expansao?.tipo === "walkin"}
                 >
-                  {wiItems
-                    .map((i) => `${i.quantidade}× ${i.type} (${i.categoria})`)
-                    .join(", ") || "Sem itens"}
+                  <span class="itens-lista">
+                    {#each wiResumo as item, i (i)}
+                      <span class="itens-text">{item}</span>
+                    {:else}
+                      Sem itens
+                    {/each}
+                  </span>
                   <span
                     class="material-symbols-outlined sort-icon"
                     aria-hidden="true"
@@ -1418,8 +1655,7 @@
                 <div class="acoes-grupo">
                   <Button
                     variant="tonal"
-                    disabled={wiPessoaId === "" ||
-                      salvandoWalkIn ||
+                    disabled={salvandoWalkIn ||
                       (wiItems.length === 0 && wiProductItems.length === 0)}
                     onclick={() => adicionarWalkIn(false)}
                   >
@@ -1436,6 +1672,9 @@
                 <td colspan="6" class="td-pagamento">
                   <OverrideConfirm
                     motivo={walkInOverrideMotivo}
+                    titulo="Confirmar mesmo assim?"
+                    pergunta=""
+                    rotuloConfirmar="Confirmar e salvar"
                     disabled={salvandoWalkIn}
                     onconfirm={() => adicionarWalkIn(true)}
                     oncancel={() => (walkInOverrideMotivo = null)}
@@ -1460,7 +1699,6 @@
                     bind:contact={wiContato}
                     bind:pessoaId={wiPessoaId}
                     contactLabel="Telefone ou usuário do WhatsApp (opcional)"
-                    required
                     requireVinculo
                   />
                   <AnotacaoField bind:value={wiAnotacao} />
@@ -1471,11 +1709,27 @@
                     {produtos}
                     {evento}
                   />
+                  <!-- Pagamento junto (D3): modo embutido, rascunho no Caixa -->
+                  <PaymentForm
+                    mostrarBotao={false}
+                    disabled={salvandoWalkIn}
+                    bind:rascunho={wiPagamento}
+                  />
                 </td>
               </tr>
             {/if}
           </tbody>
         </table>
+      </div>
+
+      <!-- Compras de emergência (D5): acima do fundo, no mesmo {#key} (remonta por evento) -->
+      <div class="fundo-caixa-wrapper" bind:this={comprasEl}>
+        <ComprasEmergenciaPanel
+          eventoId={evento.id}
+          {compras}
+          bind:sujo={comprasSujo}
+          bind:salvando={comprasSalvando}
+        />
       </div>
 
       <!-- Painel de Fundo de Caixa — BR-CXA-012..017 -->
@@ -1484,6 +1738,7 @@
           eventoId={evento.id}
           {evento}
           {somaDinheiroCents}
+          {somaComprasCents}
           bind:sujo={fundoSujo}
           bind:salvando={fundoSalvando}
         />
@@ -1748,7 +2003,19 @@
   .td-itens {
     min-width: 12rem;
   }
+  /* Lista completa (D7): itens que quebram linha, sem ellipsis nem corte. */
+  .itens-lista {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.5rem;
+  }
   .itens-text {
+    color: var(--m3c-on-surface-variant);
+    overflow-wrap: anywhere;
+  }
+  .pago-valor {
+    display: block;
+    font: var(--m3-body-small);
     color: var(--m3c-on-surface-variant);
   }
 
@@ -1805,6 +2072,9 @@
   .btn-icone:hover {
     background: var(--m3c-surface-variant);
   }
+  .btn-icone--remover {
+    color: var(--m3c-error);
+  }
   .btn-icone:disabled {
     opacity: 0.4;
     cursor: not-allowed;
@@ -1847,14 +2117,6 @@
   .edicao-apagar strong {
     font-size: 1.15rem;
     font-variant-numeric: tabular-nums;
-  }
-  .edicao-force {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    font: var(--m3-body-small);
-    color: var(--m3c-on-surface-variant);
-    cursor: pointer;
   }
   .edicao-botoes {
     display: flex;

@@ -74,6 +74,8 @@ export interface ResultadoDiferenca {
   esperado: number;
   /** Σ pagamentos em dinheiro em centavos. */
   somaDinheiroCents: number;
+  /** Σ compras de emergência em centavos (lancamento-almoco D5); 0 quando não há. */
+  somaComprasCents: number;
   /**
    * completo = true quando as contagens exigidas pela flag estão presentes.
    * - incluiInicial=true:  exige inicial E final.
@@ -102,9 +104,16 @@ export function calcularDiferenca(args: {
   inicial: ContaDenominacoes | null;
   final: ContaDenominacoes | null;
   somaDinheiroCents: number;
+  /**
+   * Compras de emergência pagas com dinheiro do fundo (D5). OBRIGATÓRIO de propósito: o
+   * compilador aponta todo chamador (FundoCaixaPanel, resumoFundo). Com 0 o valor é idêntico
+   * ao de antes. Fórmula nas duas variantes: valor = esperado − somaDinheiro + somaCompras.
+   */
+  somaComprasCents: number;
   incluiInicial: boolean;
 }): ResultadoDiferenca {
-  const { inicial, final, somaDinheiroCents, incluiInicial } = args;
+  const { inicial, final, somaDinheiroCents, somaComprasCents, incluiInicial } =
+    args;
 
   if (incluiInicial) {
     // Modo "inclui": exige ambas as contagens (comportamento original).
@@ -114,16 +123,18 @@ export function calcularDiferenca(args: {
         valor: 0,
         esperado: 0,
         somaDinheiroCents,
+        somaComprasCents,
         completo: false,
         direcao: "confere",
       };
     }
     const esperado = totalConta(final) - totalConta(inicial);
-    const valor = esperado - somaDinheiroCents;
+    const valor = esperado - somaDinheiroCents + somaComprasCents;
     return {
       valor,
       esperado,
       somaDinheiroCents,
+      somaComprasCents,
       completo: true,
       direcao: direcaoValor(valor),
     };
@@ -135,16 +146,18 @@ export function calcularDiferenca(args: {
         valor: 0,
         esperado: 0,
         somaDinheiroCents,
+        somaComprasCents,
         completo: false,
         direcao: "confere",
       };
     }
     const esperado = totalConta(final);
-    const valor = esperado - somaDinheiroCents;
+    const valor = esperado - somaDinheiroCents + somaComprasCents;
     return {
       valor,
       esperado,
       somaDinheiroCents,
+      somaComprasCents,
       completo: true,
       direcao: direcaoValor(valor),
     };

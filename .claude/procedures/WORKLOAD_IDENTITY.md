@@ -1,6 +1,6 @@
 # WORKLOAD IDENTITY — deploy do GitHub Actions sem chave de SA
 
-> Status: PENDING
+> Status: **VALIDADO** em 2026-12-03 em test, preview e prod (deploys por WIF verdes; `DEPLOY_SA_KEY` removido e chaves revogadas em 2026-11-16). A confirmar: que o canal `pr-N` some de `hosting:channel:list` após o cleanup (o job `cleanup` roda verde). Provas e links no AD-078 de [specs/STATE.md](../../specs/STATE.md).
 
 Troca o secret `DEPLOY_SA_KEY` (chave JSON de longa duração) por **Workload Identity Federation**: o
 job do GitHub Actions apresenta o token OIDC dele ao GCP, o GCP confere de qual repositório e

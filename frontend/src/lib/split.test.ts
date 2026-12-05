@@ -4,6 +4,7 @@ import {
   aggregatePaymentsByMethod,
   suggestPaymentSplit,
   isDivisible,
+  rotulosDivisao,
   type SplitSideState,
 } from "$lib/split";
 import type { Evento, Reserva } from "$lib/types";
@@ -286,6 +287,7 @@ describe("isDivisible", () => {
       createdBy: "uid1",
       updatedAt: "2026-01-01T00:00:00Z",
       pessoaId: "",
+      anonimo: false,
       anotacao: "",
       ...overrides,
     };
@@ -354,5 +356,36 @@ describe("isDivisible", () => {
       ],
     });
     expect(isDivisible(r)).toBe(false);
+  });
+});
+
+describe("rotulosDivisao (lancamento-almoco D8)", () => {
+  it("fora do Caixa: Original à esquerda, Nova à direita, textos de hoje", () => {
+    const r = rotulosDivisao(false);
+    expect(r.ordem).toEqual(["original", "nova"]);
+    expect(r.titulo).toEqual({ original: "Original", nova: "Nova" });
+    expect(r.anotacao).toEqual({
+      original: "Anotação (original)",
+      nova: "Anotação (nova)",
+    });
+    expect(r.ariaNova).toBe("para a nova reserva");
+    expect(r.textoPagamentos).toBe(
+      "Quanto de cada método vai para a nova reserva (à direita).",
+    );
+    expect(r.setaPagamento).toBe("→");
+    expect(r.avisoSemValor.original).toBe("⚠ Lado esquerdo sem valor efetivo.");
+    expect(r.avisoSemValor.nova).toBe("⚠ Lado direito sem valor efetivo.");
+  });
+
+  it("pelo Caixa: Agora (nova) primeiro, Depois (original) em seguida", () => {
+    const r = rotulosDivisao(true);
+    expect(r.ordem).toEqual(["nova", "original"]);
+    expect(r.titulo).toEqual({ nova: "Agora", original: "Depois" });
+    expect(r.anotacao.nova).toBe("Anotação (agora)");
+    expect(r.ariaNova).toBe("para a reserva de agora");
+    expect(r.textoPagamentos).toContain("reserva de agora (à esquerda)");
+    expect(r.setaPagamento).toBe("←");
+    expect(r.avisoSemValor.nova).toBe("⚠ Agora sem valor efetivo.");
+    expect(r.avisoSemValor.original).toBe("⚠ Depois sem valor efetivo.");
   });
 });

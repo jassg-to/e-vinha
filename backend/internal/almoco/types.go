@@ -116,4 +116,6 @@ type DeleteEventoResult struct {
 	EventoID          string `json:"eventoId"`
 	ReservasRemovidas int    `json:"reservasRemovidas"`
 	ProdutosRemovidos int    `json:"produtosRemovidos"`
+	// ComprasRemovidas: cascata das compras de emergência (lancamento-almoco D5). Aditivo.
+	ComprasRemovidas int `json:"comprasRemovidas"`
 }

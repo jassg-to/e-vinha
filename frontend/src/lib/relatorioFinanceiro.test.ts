@@ -4,12 +4,19 @@ import {
   secoesPagamento,
   totalRecebido,
   pendencias,
-  resumoFundo,
+  resumoFundo as resumoFundoComCompras,
+  secaoCompras,
+  nomeNoRelatorio,
   rotuloDiferenca,
   FORMAS,
 } from "$lib/relatorioFinanceiro";
 import { calcularDiferenca, totalConta } from "$lib/fundoCaixa";
 import type { ContaDenominacoes, Evento, Payment, Reserva } from "$lib/types";
+
+// Os testes anteriores à D5 (compras) não passam compras: o wrapper repassa [] e mantém a
+// intenção de cada caso. Os casos de compras chamam resumoFundoComCompras direto.
+const resumoFundo = (e: Evento, rs: ReadonlyArray<Reserva>) =>
+  resumoFundoComCompras(e, rs, []);
 
 const ZERO: ContaDenominacoes = {
   c100: 0,
@@ -67,6 +74,7 @@ function reserva(p: Partial<Reserva> & { id: string }): Reserva {
     createdBy: "",
     updatedAt: "",
     pessoaId: "",
+    anonimo: false,
     anotacao: "",
     ...p,
   };
@@ -369,8 +377,86 @@ describe("resumoFundo / rotuloDiferenca", () => {
         inicial: null,
         final: e.fundoCaixaFinal,
         somaDinheiroCents: 3500,
+        somaComprasCents: 0,
         incluiInicial: false,
       }),
     );
+  });
+});
+
+describe("walk-in anônimo no relatório (lancamento-almoco D1)", () => {
+  const anon = (id: string, createdAt: string, p: Partial<Reserva> = {}) =>
+    reserva({ id, name: "", anonimo: true, createdAt, ...p });
+
+  it('nome "Walk-in anônimo · HH:mm" em Toronto 24h', () => {
+    expect(
+      nomeNoRelatorio({
+        name: "",
+        anonimo: true,
+        createdAt: "2026-12-04T17:34:00Z",
+      }),
+    ).toBe("Walk-in anônimo · 12:34");
+    expect(
+      nomeNoRelatorio({
+        name: "Ana",
+        anonimo: false,
+        createdAt: "2026-12-04T17:34:00Z",
+      }),
+    ).toBe("Ana");
+  });
+
+  it("secoesPagamento: nomeados (pt-BR) e depois anônimos por createdAt", () => {
+    const rs = [
+      anon("a2", "2026-12-04T18:00:00Z", { payments: [pg("dinheiro", 100)] }),
+      reserva({ id: "z", name: "Zélia", payments: [pg("dinheiro", 200)] }),
+      anon("a1", "2026-12-04T17:00:00Z", { payments: [pg("dinheiro", 300)] }),
+      reserva({ id: "b", name: "Bia", payments: [pg("dinheiro", 400)] }),
+    ];
+    const nomes = secoesPagamento(rs)[0].linhas.map((l) => l.nome);
+    expect(nomes).toEqual([
+      "Bia",
+      "Zélia",
+      "Walk-in anônimo · 12:00",
+      "Walk-in anônimo · 13:00",
+    ]);
+  });
+
+  it("pendencias: anônimos depois dos nomeados", () => {
+    const rs = [
+      anon("a1", "2026-12-04T17:00:00Z", { aPagar: 500 }),
+      reserva({ id: "b", name: "Bia", aPagar: 700 }),
+    ];
+    expect(pendencias(rs).linhas.map((l) => l.chave)).toEqual(["b", "a1"]);
+  });
+});
+
+describe("compras de emergência no relatório (D5)", () => {
+  const compra = (id: string, createdAt: string, valor: number) => ({
+    id,
+    descricao: id,
+    valor,
+    createdAt,
+    createdBy: "p",
+    updatedAt: createdAt,
+  });
+  it("secaoCompras devolve as linhas por createdAt e o total", () => {
+    const s = secaoCompras([
+      compra("b", "2026-12-04T11:00:00Z", 800),
+      compra("a", "2026-12-04T10:00:00Z", 1200),
+    ]);
+    expect(s.linhas.map((l) => l.chave)).toEqual(["a", "b"]);
+    expect(s.total).toBe(2000);
+    expect(secaoCompras([])).toEqual({ linhas: [], total: 0 });
+  });
+  it("resumoFundo repassa a soma e a Diferença a considera", () => {
+    const e = evento({ fundoCaixaFinal: conta({ c20: 3 }) }); // $60
+    const sem = resumoFundoComCompras(e, [], []);
+    const com = resumoFundoComCompras(
+      e,
+      [],
+      [compra("a", "2026-12-04T10:00:00Z", 1200)],
+    );
+    expect(com.somaComprasCents).toBe(1200);
+    expect(com.diferenca.valor).toBe(sem.diferenca.valor + 1200);
   });
 });

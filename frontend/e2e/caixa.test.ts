@@ -242,11 +242,12 @@ test.describe("almoço — fluxo de caixa", () => {
       page.getByRole("button", { name: "Desfazer check-in" }),
     ).toBeVisible({ timeout: 5000 });
 
-    // RSV-015: "Cancelar reserva" some na lista do reservador quando há check-in
+    // RSV-015 REVOGADA (lancamento-almoco D4): "Remover reserva" continua visível na lista do
+    // reservador mesmo com check-in (os avisos aparecem na confirmação)
     await page.goto(`/almoco/eventos/${SEED_EVENTO_ID}/reservas`);
     await expect(
-      page.getByRole("button", { name: "Cancelar reserva" }),
-    ).not.toBeVisible();
+      page.getByRole("button", { name: "Remover reserva" }).first(),
+    ).toBeVisible();
 
     // Volta ao caixa e desfaz check-in (com pagamentos previamente registrados —
     // demonstra independência check-in × pagamento, F5)
@@ -396,7 +397,10 @@ test.describe("almoço — fluxo de caixa", () => {
     await page.getByRole("button", { name: "Salvar", exact: true }).click();
 
     // Aguarda onSnapshot refletir a edição: $20.00 visível na lista
-    await expect(page.getByText("$20.00")).toBeVisible({ timeout: 5000 });
+    // exact: a coluna A pagar agora também mostra "Pago $20.00" (lancamento-almoco D7).
+    await expect(page.getByText("$20.00", { exact: true })).toBeVisible({
+      timeout: 5000,
+    });
 
     // Fecha a área e confirma A pagar = $5.00
     await page.getByRole("button", { name: "Fechar pagamento" }).click();

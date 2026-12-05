@@ -29,7 +29,7 @@ import (
 // admin/handler_test.go.
 type stubVerifier struct{ uid string }
 
-func (s *stubVerifier) VerifyIDToken(_ context.Context, _ string) (*firebaseauth.Token, error) {
+func (s *stubVerifier) VerifyIDTokenAndCheckRevoked(_ context.Context, _ string) (*firebaseauth.Token, error) {
 	return &firebaseauth.Token{UID: s.uid}, nil
 }
 

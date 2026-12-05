@@ -322,6 +322,67 @@ describe("api", () => {
     });
   });
 
+  it("409 com estouros: o erro lançado carrega status e estouros (lancamento-almoco D2)", async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        error: "Sem vaga de walk-in: vegana.",
+        estouros: [{ motivo: "vaga", nome: "vegana" }],
+      }),
+    });
+    await expect(
+      api.updateReserva("ev-1", "r-1", {
+        items: [],
+        productItems: [],
+        extraCharge: 0,
+        force: false,
+        anotacao: "",
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      estouros: [{ motivo: "vaga", nome: "vegana" }],
+    });
+  });
+
+  it("409 sem estouros: estouros fica indefinido", async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        error: "evento fora da janela de edição de 90 dias",
+      }),
+    });
+    const err = await api.deleteReserva("ev-1", "r-1").catch((e) => e);
+    expect(err.status).toBe(409);
+    expect(err.estouros).toBeUndefined();
+  });
+
+  it("compras: list/create/update/delete batem nas rotas certas", async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    });
+    await api.listCompras("ev-1");
+    await api.createCompra("ev-1", { descricao: "Farinha", valor: 1200 });
+    await api.updateCompra("ev-1", "c-1", {
+      descricao: "Farinha",
+      valor: 1000,
+    });
+    await api.deleteCompra("ev-1", "c-1");
+    const calls = mockFetch.mock.calls.map(([u, o]) => [
+      String(u).replace(/^.*\/api/, "/api"),
+      o?.method,
+    ]);
+    expect(calls).toEqual([
+      ["/api/v1/almoco/eventos/ev-1/compras", undefined],
+      ["/api/v1/almoco/eventos/ev-1/compras", "POST"],
+      ["/api/v1/almoco/eventos/ev-1/compras/c-1", "PATCH"],
+      ["/api/v1/almoco/eventos/ev-1/compras/c-1", "DELETE"],
+    ]);
+  });
+
   it("listProdutos hits GET /api/v1/almoco/eventos/{id}/produtos", async () => {
     mockFetch.mockResolvedValue({
       ok: true,

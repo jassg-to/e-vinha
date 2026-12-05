@@ -28,6 +28,13 @@ export function instante(updatedAt: string): number {
 }
 
 function compararNome(a: Reserva, b: Reserva): number {
+  // Anônimo (lancamento-almoco D1, Critic R1-W3): depois das nomeadas e do placeholder de
+  // órfã, entre si por createdAt crescente. Vale nas duas ordens (o desempate de
+  // "atualizacao" também passa por aqui).
+  const aAnon = a.anonimo === true;
+  const bAnon = b.anonimo === true;
+  if (aAnon !== bAnon) return aAnon ? 1 : -1;
+  if (aAnon) return a.createdAt.localeCompare(b.createdAt);
   const aPh = a.name === PLACEHOLDER_IDENTIDADE_AUSENTE;
   const bPh = b.name === PLACEHOLDER_IDENTIDADE_AUSENTE;
   if (aPh !== bPh) return aPh ? -1 : 1;

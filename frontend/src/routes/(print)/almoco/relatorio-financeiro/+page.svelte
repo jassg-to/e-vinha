@@ -14,7 +14,7 @@
   import { api } from "$lib/api";
   import { formatarContato } from "$lib/contato";
   import { tituloAba } from "$lib/ambiente";
-  import type { Evento, Reserva } from "$lib/types";
+  import type { Compra, Evento, Reserva } from "$lib/types";
   import {
     todayTorontoISO,
     formatDateBR,
@@ -28,11 +28,14 @@
     pendencias,
     resumoFundo,
     rotuloDiferenca,
+    secaoCompras,
   } from "$lib/relatorioFinanceiro";
 
   let eventos = $state<Evento[]>([]);
   let eventoId = $state<string | null>(null);
   let reservas = $state<Reserva[]>([]);
+  // Compras de emergência (D5): carregadas junto das reservas, também no "Atualizar".
+  let compras = $state<Compra[]>([]);
   let geradoEm = $state<Date | null>(null);
   let carregando = $state(true);
   let erro = $state(false);
@@ -46,7 +49,8 @@
   let secoes = $derived(secoesPagamento(reservas));
   let totalGeral = $derived(totalRecebido(secoes));
   let pend = $derived(pendencias(reservas));
-  let fundo = $derived(evento ? resumoFundo(evento, reservas) : null);
+  let fundo = $derived(evento ? resumoFundo(evento, reservas, compras) : null);
+  let blocoCompras = $derived(secaoCompras(compras));
   let diferenca = $derived(fundo ? rotuloDiferenca(fundo) : null);
 
   function plural(n: number): string {
@@ -71,10 +75,16 @@
         }
       }
       const alvo = lista.find((e) => e.id === eventoId) ?? null;
-      const rs = alvo ? await api.listReservas(alvo.id) : [];
+      const [rs, cs] = alvo
+        ? await Promise.all([
+            api.listReservas(alvo.id),
+            api.listCompras(alvo.id),
+          ])
+        : [[], []];
       if (minha !== seq) return;
       eventos = lista;
       reservas = rs;
+      compras = cs;
       geradoEm = new Date();
     } catch {
       if (minha !== seq) return;
@@ -92,6 +102,7 @@
     eventoId = id;
     replaceState(`?evento=${encodeURIComponent(id)}`, {});
     reservas = [];
+    compras = [];
     void carregar();
   }
 
@@ -171,12 +182,36 @@
                 <dt>Σ dinheiro</dt>
                 <dd>{formatCAD(fundo.somaDinheiroCents)}</dd>
               </div>
+              {#if fundo.somaComprasCents > 0}
+                <div class="par">
+                  <dt>+ Compras de emergência</dt>
+                  <dd>{formatCAD(fundo.somaComprasCents)}</dd>
+                </div>
+              {/if}
               <div
                 class="par diferenca"
                 class:atencao={diferenca.estado === "atencao"}
               >
                 <dt>Diferença</dt>
                 <dd>{diferenca.texto}</dd>
+              </div>
+            </dl>
+          </section>
+        {/if}
+
+        {#if sec.forma === "dinheiro" && blocoCompras.linhas.length > 0}
+          <section aria-labelledby="h-compras" class="fundo">
+            <h3 id="h-compras">Compras de emergência</h3>
+            <dl>
+              {#each blocoCompras.linhas as c (c.chave)}
+                <div class="par">
+                  <dt>{c.descricao}</dt>
+                  <dd>{formatCAD(c.valor)}</dd>
+                </div>
+              {/each}
+              <div class="par">
+                <dt>Total de compras</dt>
+                <dd>{formatCAD(blocoCompras.total)}</dd>
               </div>
             </dl>
           </section>

@@ -19,6 +19,8 @@ Prefixo: `BR-ALM-RSV`
 
 **BR-ALM-RSV-002** — O campo `contact` é sempre string. String vazia representa ausência de contato — `null` nunca é usado. Reservas walk-in criadas na porta NÃO exigem número de **telefone** — isso não se confunde com exigir uma `Pessoa` (BR-ALM-RSV-027): o vínculo é obrigatório mesmo quando o telefone dessa `Pessoa` fica em branco. Se preenchido, o valor DEVE estar em formato E.164 completo (ex.: `+14165551234`). O backend valida e canoniza o número; a UI oferece uma heurística de país para facilitar a digitação (UI-only, resultado editável pelo usuário antes do envio).
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** O walk-in registrado pelo Caixa pode nascer **sem pessoa**: a reserva anônima grava `anonimo: true` e `pessoaId: ""` (invariante `anonimo ⇒ pessoaId == ""`; ausente = `false`). A Nova reserva e o importador continuam exigindo pessoa. Anônima e órfã legada (`pessoaId ""` com `anonimo` falso) são coisas diferentes e não se confundem.
+
 ---
 
 ## Itens de Prato
@@ -47,7 +49,11 @@ Prefixo: `BR-ALM-RSV`
 
 **BR-ALM-RSV-007** — A API rejeita reservas que fariam `meat_remaining` ou `vegan_remaining` ir abaixo de zero, com exceção do override pelo caixa.
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** O gate de capacidade depende da **fase**: só no período de reservas (`date > hoje`, fuso de Toronto), fora do Caixa, vale o gate de 2 grupos (carne, vegana), e só pede confirmação quando a operação **aumenta** o grupo (`Δ > 0`). Do dia do evento em diante o gate é o de 3 tipos de vaga (BR-ALM-EVT-019). Ver BR-ALM-EVT-012/013 e o §Esquema de contadores (AD-080).
+
 **BR-ALM-RSV-008** — O caixa PODE forçar a criação ou edição de uma reserva mesmo com `remaining = 0` (override via campo `force`). Sob override:
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** O `force` continua dispensando todo gate. O 409 do gate de 3 tipos traz `estouros` estruturados (`vaga`, `estoque`, `pessoa-duplicada`) e uma só confirmação lista tudo; qualquer outro 409 (ex.: janela de 90 dias) não é confirmável. O produto continua com piso em 0 sob `force`.
 - A capacidade de prato (`meat_remaining` / `vegan_remaining`) vai negativa — o valor sinaliza o excesso visualmente na tabela.
 - O `remaining` de **produto** fica com **piso em 0**: nunca vai negativo. O valor `-1` é reservado exclusivamente para produtos ilimitados (Opção C, decisão 2026-06-05).
 - Vender produto com `remaining = 0` via `force` constitui uma **venda a descoberto**: ao cancelar essa reserva, o `remaining` do produto sobe de 0 para `+quantity` (reembolso de venda a descoberto — ver BR-ALM-RSV-017).
@@ -99,6 +105,8 @@ _(Antes desta revisão, a redação restringia o significado à presença do con
 
 **BR-ALM-RSV-015** — Reservas com check-in feito NÃO PODEM ser canceladas. O botão de cancelamento NÃO é exibido para essas reservas.
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** **REVOGADA em 2026-12-04 (lancamento-almoco, AD-080).** Motivo: a operadora precisa poder remover uma reserva já com check-in (ex.: pessoa que saiu, lançamento errado). Hoje a remoção é sempre permitida; a UI avisa do check-in e dos pagamentos na confirmação, e o audit registra `"; tinha check-in"` e os pagamentos removidos. Texto antigo preservado acima: "Reservas com check-in feito NÃO PODEM ser canceladas. O botão de cancelamento NÃO é exibido para essas reservas."
+
 **BR-ALM-RSV-016** _(revisado 2026-09-04)_ — `checked_in_at` é o sinal que a visão da cozinha usa para calcular pratos "não chegaram". Reservas cujos itens são todos de categorias takeout (`pote`, `takeout-completo`) contribuem 0 para esse contador — a cozinha mede demanda de panela, e take-out não ocupa panela. Isso é sobre o contador da cozinha, não sobre o check-in em si: toda reserva, dine-in ou take-out, tem check-in acionável no caixa (BR-ALM-CXA-005). A invisibilidade do take-out para a cozinha é **por desenho** (a cozinha não precisa desse dado), não por ausência de check-in.
 
 _(Antes desta revisão, este item também enunciava que, por contribuir 0 para o contador da cozinha, reservas só-takeout não tinham check-in na tela de caixa — inferência que caiu. O que contribui 0 para a cozinha permanece verdadeiro; o que não tinha check-in nunca deveria ter sido a conclusão. Erro de planejamento corrigido a pedido da dona do domínio, `caixa-checkin-takeout`/AD-050.)_
@@ -108,6 +116,8 @@ _(Antes desta revisão, este item também enunciava que, por contribuir 0 para o
 ## Cancelamento
 
 **BR-ALM-RSV-017** — Ao cancelar uma reserva, a API restaura em transação:
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** Vocabulário: "remover" (não "cancelar"). Com check-in, a remoção em modo dia devolve o peso dine-in à vaga de walk-in. O audit é `"reserva removida em evento X: <nome | walk-in anônimo>"` mais, quando houver, `"; tinha check-in"` e `"; pagamentos removidos: total N centavos (dinheiro A, …)"`, na mesma transação.
 - `meat_remaining` e `vegan_remaining` do evento pelo delta float64 (`Σ quantidade × peso(categoria)`) dos itens cancelados
 - Em modo dia (`tradicionalWalkinRemaining != null`): as pools de walk-in do tipo correspondente são restauradas pelo mesmo delta dine-in (`+= Σ quantidade × peso(categoria)`) na **mesma transação** — ver BR-ALM-EVT-018/019.
 - `remaining` de cada produto com `remaining ≥ 0` que estava em `product_items` (incrementado em `quantity`)
@@ -117,6 +127,8 @@ O gate `remaining ≥ 0` permanece correto: sob Opção C, produto nunca é nega
 
 **BR-ALM-RSV-018** — Cancelamento DEVE exibir diálogo de confirmação antes de prosseguir.
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** A confirmação de remoção lista **avisos**: check-in feito ("a pessoa pode já estar no salão") e pagamentos que deixam de aparecer no Relatório financeiro e na conta do fundo (Σ dinheiro). Mesmo componente no Caixa e em Reservas.
+
 ---
 
 ## Divisão de Reserva
@@ -124,6 +136,8 @@ O gate `remaining ≥ 0` permanece correto: sob Opção C, produto nunca é nega
 **BR-ALM-RSV-019** — Uma reserva PODE ser dividida em duas pelo caixa durante o check-in, para acomodar um grupo que chega em ondas separadas.
 
 **BR-ALM-RSV-020** — A divisão usa uma interface de duas colunas. O usuário escolhe explicitamente o que vai para cada lado: `items`, `product_items` e `extra_charge`. A divisão é **por quantidade**: cada item de prato `(type, categoria)` e cada `product_item` tem sua quantidade repartida entre os dois lados (soma das duas metades = quantidade original; cada metade ≥ 0), e `extra_charge` é repartido em centavos (soma = original; cada lado ≥ 0). A capacidade do evento (`meat_remaining`/`vegan_remaining`) e o estoque de produto (`remaining`) são **conservados** — a divisão só reatribui itens entre as duas reservas, sem novo decremento nem incremento. Cada lado DEVE ter ao menos um valor efetivo não-zero — um item de prato com quantidade > 0, OU um `product_item` com quantidade > 0, OU `extra_charge > 0` — divisão que deixe um lado sem nenhum valor efetivo é rejeitada (pagamentos sozinhos não tornam um lado efetivo).
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** A divisão de reserva **anônima** aceita lado sem pessoa (nasce anônimo); lado com pessoa vincula. Pelo Caixa a ordem das colunas é "Agora" (a nova) à esquerda e "Depois" (a original) à direita; fora do Caixa continua "Original" / "Nova". O payload da API não muda.
 
 **BR-ALM-RSV-021** — Os pagamentos existentes são distribuídos automaticamente para a nova reserva pela regra "encaixa tudo se couber", apresentada como sugestão editável:
 
@@ -160,6 +174,8 @@ A sugestão é editável pelo caixa, mas os pagamentos são **conservados**: a s
 
 **BR-ALM-RSV-024** — Ao adicionar um item de prato a uma reserva existente, `meat_remaining` ou `vegan_remaining` é decrementado em transação. Em modo dia, a pool de walk-in do tipo correspondente é decrementada pelo delta dine-in na mesma transação (BR-ALM-EVT-018). Se a capacidade estiver esgotada, a UI exibe aviso; na visão de caixa, DEVE oferecer opção de forçar a adição.
 
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** Na visão de caixa o gate de capacidade segue a fase (BR-ALM-EVT-012/013/019): o Caixa nunca usa os 2 grupos (carne/vegana); no período de reservas não checa prato, e do dia do evento em diante checa as 3 vagas, com confirmação.
+
 **BR-ALM-RSV-025** — Ao remover um item de prato, `meat_remaining` ou `vegan_remaining` é restaurado em transação conforme o tipo. Em modo dia, a pool de walk-in do tipo correspondente é restaurada pelo delta dine-in na mesma transação (BR-ALM-EVT-018).
 
 **BR-ALM-RSV-026** — Ao remover um product item de um produto com `remaining ≥ 0`, o `remaining` do produto é incrementado em `quantity` em transação. Produtos com `remaining = -1` (ilimitado) não são alterados. A restauração é **aditiva**: um produto em `remaining = 0` que foi vendido a descoberto via `force` sobe para `+quantity` ao ser removido da reserva (reembolso de venda a descoberto). Se o doc do produto foi deletado após a reserva, a restauração é pulada sem erro — a edição prossegue normalmente (200).
@@ -169,6 +185,8 @@ A sugestão é editável pelo caixa, mas os pagamentos são **conservados**: a s
 ## Vínculo com o catálogo de Pessoas
 
 **BR-ALM-RSV-027** — Desde a P11 (`vinculo-editavel-almoco-obrigatorio`), uma reserva DEVE ter um vínculo (`pessoa_id`) com o catálogo de Pessoas (`catalogo-pessoas`) — string vazia/ausente não é mais um estado alcançável; walk-in na porta sem **telefone** continua válido (BR-ALM-RSV-002), mas exige uma `Pessoa` (ainda que só com nome).
+
+> **Nota (lancamento-almoco, 2026-12-04, AD-080):** Não se aplica à reserva anônima: ela não lê `pessoas`, não dispara a checagem de pessoa duplicada, e o PATCH com `pessoaId` null/"" mantém a anônima anônima (vincular com um id grava `anonimo: false`). A mesclagem de pessoas nunca toca a anônima.
 
 - **Setável em três momentos:** criação (POST, corpo `pessoaId`), divisão (POST `.../divisao`, cada lado independentemente) e edição (PATCH, desde a P10 — `vinculo-editavel`). Na criação, ausente/`""` → 400 (vínculo obrigatório); na divisão, ausente/`""` em um lado = **herda o `pessoaId` da reserva original** nesse lado; na edição, ausente = *no-op* (preserva o vínculo atual), `""`/`null` → 400 (fim do desvínculo por PATCH, ver próximo bullet).
 - **Mutável via PATCH desde a P10, com semântica de três estados (AD-003) — sem mais o estado de desvínculo (P11):** chave `pessoaId` ausente no corpo = *no-op*, o vínculo atual é preservado (editar itens/valores de uma reserva vinculada nunca zera o vínculo por omissão); `null` ou `""` presente → **400 "pessoa é obrigatória", sem escrita** (o desvínculo que a P10 tinha aberto foi fechado — vínculo obrigatório não convive com uma ação que o remove); um id válido = vincula/troca — resolve a cadeia de mesclagem antes de gravar (próximo bullet), nunca grava um tombstone. A troca entra no mesmo `audit` da edição (AD-002); omissão não menciona pessoa no audit.

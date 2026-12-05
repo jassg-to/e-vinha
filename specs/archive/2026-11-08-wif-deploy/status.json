@@ -4,7 +4,7 @@
   "phase": 5,
   "scope": "Medium",
   "branch": "develop",
-  "current_step": "19",
+  "current_step": "23",
   "total_steps": 25,
   "completed_steps": [
     "1",
@@ -26,7 +26,12 @@
     "16",
     "17",
     "17b",
-    "18"
+    "18",
+    "19",
+    "20",
+    "21",
+    "22",
+    "23"
   ],
   "errors": [],
   "notes": "Fase 2 aprovada pela Liz em 2026-11-08. action-hosting-deploy@v0 exige JSON (sem suporte a federação): Hosting passa a usar a firebase CLI. Q1=manter comentário do preview no PR (gh pr comment). Q2=política contra chave de SA não incluída agora (D6 registra a verificação). Próximo: sdd-critico (min 1 round, opus). Critic round 1 (2026-11-08): 1B/5W/6N aplicados, 0 decisões abertas, veredito Blockers corrigidos, verificar na próxima rodada. Critic round 2 (2026-11-08): 0B/2W/5N aplicados (1 N pulada), 0 decisões abertas, veredito Aprovado. Fase 5 (sdd-avaliador, 2026-11-09): PASS, 0 itens a corrigir; O1–O4 aceitos (preview/prod/cleanup provados nos Passos 19–20 da dona). Arquivada em specs/archive/2026-11-08-wif-deploy/."

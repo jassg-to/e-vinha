@@ -110,19 +110,21 @@ O nome do repo (`evinha`) e a região são os mesmos que `deploy.yaml` deriva em
 ### Passo 8 — SAs de deploy `evinha-deploy@<PROJECT>` e de runtime `evinha-api@<PROJECT>`
 
 Duas SAs, privilégio mínimo (enxugado em 2026-10-29, auditoria de abertura do código —
-AD-077). A de **runtime** é a identidade do backend no Cloud Run e só toca o Firestore;
-a de **deploy** só publica. Nenhuma das duas tem `firebase.admin` (acesso total aos dados
+AD-077). A de **runtime** é a identidade do backend no Cloud Run e só toca o Firestore e lê
+usuários do Auth (para checar revogação de token); a de **deploy** só publica. Nenhuma das duas tem `firebase.admin` (acesso total aos dados
 do Firestore e do Auth), `serviceAccountTokenCreator` (assumir qualquer SA do projeto) ou
 `serviceAccountUser` em nível de projeto. O `deploy.yaml` passa `--service-account
 evinha-api@…` explicitamente — sem a SA de runtime o deploy falha.
 
 ```bash
-# Runtime: só Firestore
+# Runtime: Firestore + leitura de usuários do Auth (revogação de token)
 gcloud iam service-accounts create evinha-api \
   --display-name="API (runtime do Cloud Run)" --project <PROJECT>
 API=evinha-api@<PROJECT>.iam.gserviceaccount.com
-gcloud projects add-iam-policy-binding <PROJECT> \
-  --member="serviceAccount:$API" --role=roles/datastore.user
+for ROLE in roles/datastore.user roles/firebaseauth.viewer ; do
+  gcloud projects add-iam-policy-binding <PROJECT> \
+    --member="serviceAccount:$API" --role="$ROLE"
+done
 
 # Deploy
 gcloud iam service-accounts create evinha-deploy \
@@ -144,12 +146,14 @@ gcloud iam service-accounts add-iam-policy-binding "$API" \
 ```
 
 ```powershell
-# Runtime: só Firestore
+# Runtime: Firestore + leitura de usuários do Auth (revogação de token)
 gcloud iam service-accounts create evinha-api `
   --display-name="API (runtime do Cloud Run)" --project <PROJECT>
 $API = 'evinha-api@<PROJECT>.iam.gserviceaccount.com'
-gcloud projects add-iam-policy-binding <PROJECT> `
-  --member="serviceAccount:$API" --role=roles/datastore.user
+foreach ($role in @('roles/datastore.user', 'roles/firebaseauth.viewer')) {
+  gcloud projects add-iam-policy-binding <PROJECT> `
+    --member="serviceAccount:$API" --role="$role"
+}
 
 # Deploy
 gcloud iam service-accounts create evinha-deploy `
@@ -171,6 +175,13 @@ foreach ($role in $roles) {
 gcloud iam service-accounts add-iam-policy-binding $API `
   --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser --project <PROJECT>
 ```
+**`roles/firebaseauth.viewer` na SA de runtime é pré-requisito do deploy do código**
+(2026-12-04, emenda do AD-077): o backend usa `VerifyIDTokenAndCheckRevoked`, que
+consulta o Firebase Auth a cada request (`getAccountInfo`). Sem o papel, **toda
+requisição autenticada devolve 401** (o erro de permissão vira "token inválido").
+Conceder nos dois projetos **antes** de publicar a revisão que traz o código. Custo:
+uma ida ao Auth a mais por request.
+
 **Sem chave de SA** (AD-078): o GitHub Actions entra como esta SA por Workload Identity
 Federation. Criar o pool, o provedor e o binding seguindo
 [WORKLOAD_IDENTITY.md](WORKLOAD_IDENTITY.md); **não** rodar `keys create`. `run.admin` (e não `run.developer`) porque o `--allow-unauthenticated` do

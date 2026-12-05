@@ -224,9 +224,10 @@
       </Button>
     </div>
   {:else if pessoaId === ""}
-    <!-- Estado só alcançável por dado ANTERIOR à obrigatoriedade do vínculo
-         (P11, AD-046) — desde então CreateReserva/CreateAgendamento exigem
-         pessoaId, então nenhum registro NOVO nasce sem vínculo (F8). -->
+    <!-- Estado alcançável por dado ANTERIOR à obrigatoriedade do vínculo (P11, AD-046)
+         e, desde lancamento-almoco (D1), pelo walk-in anônimo do Caixa (pessoaId "" com
+         anonimo true). O rótulo e o "Vincular" servem aos dois casos. Fora o walk-in
+         anônimo, CreateReserva/CreateAgendamento exigem pessoaId (F8). -->
     <div class="estado-orfa">
       <span class="rotulo">Sem vínculo com o catálogo</span>
       <Button variant="tonal" type="button" onclick={abrirPicker}>

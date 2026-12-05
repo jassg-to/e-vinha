@@ -170,7 +170,10 @@ export interface Reserva {
   createdAt: string;
   createdBy: string;
   updatedAt: string;
-  pessoaId: string; // vínculo com o catálogo de Pessoas; "" = sem vínculo — mutável via PATCH (P10)
+  pessoaId: string; // vínculo com o catálogo de Pessoas; "" = anônimo (anonimo true) ou órfã legada — mutável via PATCH (P10)
+  // Walk-in registrado pelo Caixa sem pessoa (lancamento-almoco D1). Invariante:
+  // anonimo ⇒ pessoaId "". Ausente no servidor = false; distingue o anônimo da órfã legada.
+  anonimo: boolean;
   // Texto livre opcional (até 500 caracteres depois do trim); "" = sem anotação.
   // Substitui o antigo items[].notes (reservas-anotacao-vagas, D1/D5).
   anotacao: string;
@@ -610,4 +613,22 @@ export interface InscricaoView {
   appointmentId: string;
   createdAt: string;
   createdBy: string;
+}
+
+// Estouro espelha almoco.Estouro (lancamento-almoco D2): motivo estruturado do 409 de
+// confirmação do gate de 3 tipos. motivo ∈ vaga | estoque | pessoa-duplicada; nome = tipo de
+// vaga, nome do produto ou "".
+export interface Estouro {
+  motivo: "vaga" | "estoque" | "pessoa-duplicada";
+  nome: string;
+}
+
+// Compra espelha almoco.Compra: compra de emergência paga com o fundo de caixa (D5).
+export interface Compra {
+  id: string;
+  descricao: string;
+  valor: number; // centavos CAD, > 0
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
 }

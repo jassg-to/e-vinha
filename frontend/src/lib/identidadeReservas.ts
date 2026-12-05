@@ -33,6 +33,12 @@ export interface IdentidadePessoa {
 export const PLACEHOLDER_IDENTIDADE_AUSENTE = "(pessoa não encontrada)";
 
 /**
+ * Rótulo fixo do walk-in anônimo (lancamento-almoco D1) nas telas que mostram nome:
+ * Reservas, Folha de takeout e Relatório financeiro. O Caixa mostra a idade relativa.
+ */
+export const ROTULO_ANONIMO = "Walk-in anônimo";
+
+/**
  * semearDeReservas extrai pessoaId → identidade de uma resposta de
  * api.listReservas — aquecimento em lote do cache: o backend já entrega
  * name/contact resolvidos na listagem, então não há chamada HTTP nova aqui,
@@ -140,6 +146,8 @@ export function aplicarIdentidade(
   cache: Record<string, IdentidadePessoa>,
 ): Omit<Reserva, "aPagar">[] {
   return raws.map((r) => {
+    // Anônimo (D1): identidade vazia sem consultar o cache; o rótulo é da tela.
+    if (r.anonimo) return { ...r, name: "", contact: "" };
     const identidade = cache[r.pessoaId];
     return {
       ...r,

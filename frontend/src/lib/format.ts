@@ -137,3 +137,32 @@ export function formatDiaMesHoraBR(d: Date): string {
     parts.find((p) => p.type === type)?.value ?? "";
   return `${get("day")}/${get("month")} ${get("hour")}:${get("minute")}`;
 }
+
+// idadeRelativa descreve há quanto tempo uma reserva foi criada (lancamento-almoco D1):
+// a célula Nome do walk-in anônimo no Caixa. Função pura: `agoraMs` vem do chamador, que o
+// avança a cada 30 s. < 60 s (ou relógio adiantado, futuro) → "há menos de 1 minuto";
+// 1 min → "há 1 minuto"; N < 60 → "há N minutos"; ≥ 60 → "há H h MM min".
+export function idadeRelativa(createdAtISO: string, agoraMs: number): string {
+  const t = new Date(createdAtISO).getTime();
+  const minutos = Math.floor((agoraMs - t) / 60000);
+  if (!Number.isFinite(minutos) || minutos < 1) return "há menos de 1 minuto";
+  if (minutos === 1) return "há 1 minuto";
+  if (minutos < 60) return `há ${minutos} minutos`;
+  const h = Math.floor(minutos / 60);
+  const m = String(minutos % 60).padStart(2, "0");
+  return `há ${h} h ${m} min`;
+}
+
+// formatHoraBR formata um instante como "HH:mm" em America/Toronto, 24h (h23, mesmo
+// motivo de formatDateTimeBR).
+export function formatHoraBR(d: Date): string {
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: TORONTO_TZ,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(d);
+  const get = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("hour")}:${get("minute")}`;
+}

@@ -77,7 +77,7 @@ func Authenticator(verifier fbclient.TokenVerifier) func(http.Handler) http.Hand
 			}
 
 			idToken := strings.TrimPrefix(authHeader, "Bearer ")
-			token, err := verifier.VerifyIDToken(r.Context(), idToken)
+			token, err := verifier.VerifyIDTokenAndCheckRevoked(r.Context(), idToken)
 			if err != nil {
 				writeUnauthorized(w, "invalid or expired token")
 				return

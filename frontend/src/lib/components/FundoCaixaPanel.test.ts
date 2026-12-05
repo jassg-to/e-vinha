@@ -152,3 +152,47 @@ describe("FundoCaixaPanel — saídas sujo e salvando", () => {
     await waitFor(() => expect(saida("sujo")).toBe("false"));
   });
 });
+
+describe("FundoCaixaPanel — compras de emergência (lancamento-almoco D5)", () => {
+  const eventoComFinal = () =>
+    evento({ fundoCaixaFinal: { ...ZEROS, c20: 5 } }); // $100
+
+  it("com 0, o DOM da tabela da Diferença fica igual ao de antes (sem a linha)", () => {
+    const { container } = render(FundoCaixaPanel, {
+      props: {
+        eventoId: "e1",
+        evento: eventoComFinal(),
+        somaDinheiroCents: 3000,
+      },
+    });
+    const antes = container.querySelector(".diferenca-componentes")!.innerHTML;
+    expect(antes).not.toContain("Compras de emergência");
+    const { container: c2 } = render(FundoCaixaPanel, {
+      props: {
+        eventoId: "e1",
+        evento: eventoComFinal(),
+        somaDinheiroCents: 3000,
+        somaComprasCents: 0,
+      },
+    });
+    expect(c2.querySelector(".diferenca-componentes")!.innerHTML).toBe(antes);
+  });
+
+  it("com 1200, a linha aparece e a Diferença soma", () => {
+    const { container } = render(FundoCaixaPanel, {
+      props: {
+        eventoId: "e1",
+        evento: eventoComFinal(),
+        somaDinheiroCents: 3000,
+        somaComprasCents: 1200,
+      },
+    });
+    const tabela = container.querySelector(".diferenca-componentes")!;
+    expect(tabela.textContent).toContain("+ Compras de emergência");
+    expect(tabela.textContent).toContain("$12.00");
+    // 10000 - 3000 + 1200 = 8200
+    expect(tabela.querySelector(".diferenca-liquida")!.textContent).toContain(
+      "$82.00",
+    );
+  });
+});

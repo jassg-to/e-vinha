@@ -67,6 +67,10 @@ var DescritoresPorFonte = map[Fonte][]DescritorColecao{
 		{Caminho: "eventos/{id}", Colecao: almoco.EventosCollection, EntityType: "evento"},
 		{Caminho: "eventos/{id}/reservas/{id}", Colecao: almoco.ReservasSubcollection, CollectionGroup: true, EntityType: "reserva"},
 		{Caminho: "eventos/{id}/produtos/{id}", Colecao: almoco.ProdutosSubcollection, CollectionGroup: true, EntityType: "produto"},
+		// Compras de emergência (lancamento-almoco D5, Critic R2-B2): sem este descritor o reset
+		// do Almoço deixaria eventos/{id}/compras órfãs. Nenhuma outra subcoleção se chama
+		// "compras", então o collection group é seguro.
+		{Caminho: "eventos/{id}/compras/{id}", Colecao: almoco.ComprasSubcollection, CollectionGroup: true, EntityType: "compra"},
 	},
 	FonteAtendimento: {
 		{Caminho: "agendamentos/{id}", Colecao: atendimento.Collection, EntityType: "agendamento"},

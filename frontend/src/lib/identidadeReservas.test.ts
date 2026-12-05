@@ -6,6 +6,7 @@ import {
   idsFalhados,
   aplicarIdentidade,
   PLACEHOLDER_IDENTIDADE_AUSENTE,
+  ROTULO_ANONIMO,
   type IdentidadePessoa,
 } from "./identidadeReservas";
 import type { Reserva } from "$lib/types";
@@ -28,6 +29,7 @@ function makeReserva(overrides: Partial<Reserva> = {}): Reserva {
     createdBy: "uid1",
     updatedAt: "2026-06-01T00:00:00Z",
     pessoaId: "pessoa-1",
+    anonimo: false,
     anotacao: "",
     ...overrides,
   };
@@ -45,6 +47,7 @@ function makeRawReserva(overrides: Partial<RawReserva> = {}): RawReserva {
     createdBy: "uid1",
     updatedAt: "2026-06-01T00:00:00Z",
     pessoaId: "pessoa-1",
+    anonimo: false,
     anotacao: "",
     ...overrides,
   };
@@ -58,12 +61,14 @@ describe("semearDeReservas", () => {
       makeReserva({
         id: "r1",
         pessoaId: "pessoa-1",
+        anonimo: false,
         name: "Ana",
         contact: "+1",
       }),
       makeReserva({
         id: "r2",
         pessoaId: "pessoa-2",
+        anonimo: false,
         name: "Beto",
         contact: "",
       }),
@@ -249,5 +254,26 @@ describe("aplicarIdentidade", () => {
     )[0];
     expect(linha2.name).toBe("Dono Novo");
     expect(linha2.name).not.toBe("Dono Antigo");
+  });
+});
+
+describe("aplicarIdentidade — anônimo (lancamento-almoco D1)", () => {
+  it("devolve name e contact vazios para anonimo, sem consultar o cache", () => {
+    const raw = { ...makeRawReserva(), pessoaId: "", anonimo: true };
+    const [out] = aplicarIdentidade([raw], {
+      "": { name: "NÃO USAR", contact: "x" },
+    });
+    expect(out.name).toBe("");
+    expect(out.contact).toBe("");
+  });
+
+  it("órfã legada (pessoaId vazio, anonimo false) mantém o comportamento atual", () => {
+    const raw = { ...makeRawReserva(), pessoaId: "", anonimo: false };
+    const [out] = aplicarIdentidade([raw], {});
+    expect(out.name).toBe("");
+  });
+
+  it("ROTULO_ANONIMO", () => {
+    expect(ROTULO_ANONIMO).toBe("Walk-in anônimo");
   });
 });
