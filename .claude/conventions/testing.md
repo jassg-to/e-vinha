@@ -33,7 +33,7 @@ Esse padrão (`emulator-skip-everywhere`) apareceu em 4 rounds de eval e custou 
 
 ```go
 type mockVerifier struct{ uid string; err error }
-func (m *mockVerifier) VerifyIDToken(ctx context.Context, token string) (string, error) {
+func (m *mockVerifier) VerifyIDTokenAndCheckRevoked(ctx context.Context, token string) (string, error) {
     return m.uid, m.err
 }
 ```

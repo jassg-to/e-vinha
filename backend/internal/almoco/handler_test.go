@@ -29,14 +29,14 @@ import (
 // stubVerifier sempre valida e devolve o UID dado.
 type stubVerifier struct{ uid string }
 
-func (s *stubVerifier) VerifyIDToken(_ context.Context, _ string) (*firebaseauth.Token, error) {
+func (s *stubVerifier) VerifyIDTokenAndCheckRevoked(_ context.Context, _ string) (*firebaseauth.Token, error) {
 	return &firebaseauth.Token{UID: s.uid}, nil
 }
 
 // failVerifier sempre falha — simula token inválido.
 type failVerifier struct{}
 
-func (f *failVerifier) VerifyIDToken(_ context.Context, _ string) (*firebaseauth.Token, error) {
+func (f *failVerifier) VerifyIDTokenAndCheckRevoked(_ context.Context, _ string) (*firebaseauth.Token, error) {
 	return nil, errors.New("invalid token")
 }
 

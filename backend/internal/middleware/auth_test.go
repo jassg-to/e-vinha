@@ -19,7 +19,7 @@ type mockVerifier struct {
 	err   error
 }
 
-func (m *mockVerifier) VerifyIDToken(_ context.Context, _ string) (*auth.Token, error) {
+func (m *mockVerifier) VerifyIDTokenAndCheckRevoked(_ context.Context, _ string) (*auth.Token, error) {
 	return m.token, m.err
 }
 
@@ -55,6 +55,29 @@ func TestAuthenticator_MalformedToken(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("expected 401, got %d", rec.Code)
+	}
+}
+
+// Token revogado (revokeRefreshTokens): o SDK devolve erro de ID token revogado
+// e o middleware precisa responder 401.
+func TestAuthenticator_RevokedToken(t *testing.T) {
+	mw := middleware.Authenticator(&mockVerifier{err: errors.New("ID token has been revoked")})
+	nextCalled := false
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		nextCalled = true
+		okHandler(w, r)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer revoked-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("expected 401, got %d", rec.Code)
+	}
+	if nextCalled {
+		t.Error("handler seguinte não deveria rodar com token revogado")
 	}
 }
 

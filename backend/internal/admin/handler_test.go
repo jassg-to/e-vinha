@@ -29,14 +29,14 @@ type stubVerifier struct {
 	claims  map[string]interface{}
 }
 
-func (s *stubVerifier) VerifyIDToken(_ context.Context, _ string) (*firebaseauth.Token, error) {
+func (s *stubVerifier) VerifyIDTokenAndCheckRevoked(_ context.Context, _ string) (*firebaseauth.Token, error) {
 	return &firebaseauth.Token{UID: s.uid, Expires: s.expires, Claims: s.claims}, nil
 }
 
 // failVerifier always returns an error.
 type failVerifier struct{}
 
-func (f *failVerifier) VerifyIDToken(_ context.Context, _ string) (*firebaseauth.Token, error) {
+func (f *failVerifier) VerifyIDTokenAndCheckRevoked(_ context.Context, _ string) (*firebaseauth.Token, error) {
 	return nil, errors.New("invalid token")
 }
 
