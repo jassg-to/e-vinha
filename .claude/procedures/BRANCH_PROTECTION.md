@@ -6,10 +6,10 @@
 > 1. **Lefthook** (local) — `pre-commit`: gofmt/prettier/eslint (fix-mode), gitleaks, marcadores de conflito; `pre-push`: archive sem STATE.md, go vet, npm check
 > 2. **GitHub Actions PR gate** (`preview.yaml`) — 5 status checks (`Archive gate`, `Secrets`, `Backend`, `Frontend`, `E2E`) ficam visíveis como red/green no PR, mas merge não é bloqueado pelo GitHub
 >
-> Ritual humano substitui o gate automático: revisar os checks antes de clicar "Merge". Esta procedure fica pronta para quando o repo virar público OU a conta subir para Pro+ — aí basta executar as seções abaixo.
+> Repo público desde 2026-12-05: a proteção abaixo foi **aplicada nessa data** com o JSON da seção 3 (com dois desvios do plano original, explicados lá). Com ela, o GitHub bloqueia o merge enquanto os 5 checks não passarem.
 >
 > Runbook one-time. Aplicar com token de admin do repo `jassg-to/e-vinha`.
-> Status: DEFERRED (não aplicável no tier atual; quando aplicável → atualizar para `COMPLETED em YYYY-MM-DD`)
+> Status: APLICADA em 2026-12-05 (desvios: `strict: false` e `required_linear_history: false`, ver §3). Para reaplicar, usar o JSON da seção 3, não o do histórico.
 
 ---
 
@@ -74,13 +74,20 @@ if ($LASTEXITCODE -ne 0) { Remove-Item main-protection-backup.json -ErrorAction 
 
 ## 3. Aplicar proteção em `main`
 
+**Aplicada em 2026-12-05** com o JSON abaixo (`gh` devolveu os 5 checks vinculados ao app_id 15368, GitHub Actions). Dois valores diferem do plano original, por decisão da Liz:
+
+- **`required_linear_history: false`** (plano original: `true`). As promoções `test`→`main` são PR com merge commit (como nos PRs #1–#3). Com squash ou rebase, `main` divergiria de `test` a cada promoção.
+- **`strict: false`** (plano original: `true`). Com promoção por merge commit, `main` sempre tem um merge commit que `test` não tem. Com `strict: true`, todo PR de promoção ficaria desatualizado e exigiria mergear `main` em `test`, o que dispara redeploy de `test`.
+
+O JSON abaixo é o aplicado. Ele é a fonte da verdade para reaplicar.
+
 ### bash / git-bash
 
 ```bash
 gh api -X PUT /repos/jassg-to/e-vinha/branches/main/protection --input - << 'EOF'
 {
   "required_status_checks": {
-    "strict": true,
+    "strict": false,
     "contexts": ["Archive gate", "Secrets", "Backend", "Frontend", "E2E"]
   },
   "required_pull_request_reviews": {
@@ -90,7 +97,7 @@ gh api -X PUT /repos/jassg-to/e-vinha/branches/main/protection --input - << 'EOF
   },
   "enforce_admins": false,
   "restrictions": null,
-  "required_linear_history": true,
+  "required_linear_history": false,
   "allow_force_pushes": false,
   "allow_deletions": false
 }
@@ -103,7 +110,7 @@ EOF
 $body = @'
 {
   "required_status_checks": {
-    "strict": true,
+    "strict": false,
     "contexts": ["Archive gate", "Secrets", "Backend", "Frontend", "E2E"]
   },
   "required_pull_request_reviews": {
@@ -113,12 +120,20 @@ $body = @'
   },
   "enforce_admins": false,
   "restrictions": null,
-  "required_linear_history": true,
+  "required_linear_history": false,
   "allow_force_pushes": false,
   "allow_deletions": false
 }
 '@
 $body | gh api -X PUT /repos/jassg-to/e-vinha/branches/main/protection --input -
+```
+
+### fish (Linux, shell primário da Liz)
+
+Here-doc não existe em fish. Mesmo JSON, em uma linha, via `printf`:
+
+```fish
+printf '%s' '{"required_status_checks":{"strict":false,"contexts":["Archive gate","Secrets","Backend","Frontend","E2E"]},"required_pull_request_reviews":{"required_approving_review_count":0,"dismiss_stale_reviews":false,"require_code_owner_reviews":false},"enforce_admins":false,"restrictions":null,"required_linear_history":false,"allow_force_pushes":false,"allow_deletions":false}' | gh api -X PUT /repos/jassg-to/e-vinha/branches/main/protection --input -
 ```
 
 > Alternativa cross-shell (sem here-doc): salvar o JSON em `main-protection.json` e usar `gh api -X PUT /repos/jassg-to/e-vinha/branches/main/protection --input main-protection.json`.
@@ -149,6 +164,9 @@ Se nunca houve proteção, o DELETE retorna 404 — comportamento esperado.
 # main deve mostrar os 5 contexts + required_pull_request_reviews objeto presente
 gh api /repos/jassg-to/e-vinha/branches/main/protection
 
+# Verificação somente leitura (fish ou bash): resumo dos campos que importam
+gh api /repos/jassg-to/e-vinha/branches/main/protection --jq '{contexts: .required_status_checks.contexts, strict: .required_status_checks.strict, app_ids: [.required_status_checks.checks[].app_id], linear: .required_linear_history.enabled, force_push: .allow_force_pushes.enabled, deletions: .allow_deletions.enabled, enforce_admins: .enforce_admins.enabled}'
+
 # develop e test devem retornar 404 (sem proteção)
 gh api /repos/jassg-to/e-vinha/branches/develop/protection
 gh api /repos/jassg-to/e-vinha/branches/test/protection
@@ -156,10 +174,10 @@ gh api /repos/jassg-to/e-vinha/branches/test/protection
 
 Checklist visual no console:
 - `required_status_checks.contexts` contém `Archive gate`, `Secrets`, `Backend`, `Frontend`, `E2E`
-- `required_status_checks.strict` é `true`
+- `required_status_checks.strict` é `false` (desvio aplicado, ver §3)
 - `required_pull_request_reviews` é um objeto (não `null`)
 - `enforce_admins.enabled` é `false`
-- `required_linear_history.enabled` é `true`
+- `required_linear_history.enabled` é `false` (desvio aplicado, ver §3)
 - `allow_force_pushes.enabled` é `false`
 - `allow_deletions.enabled` é `false`
 

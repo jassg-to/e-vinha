@@ -1467,6 +1467,8 @@ não contra o relatório anterior, que expôs os dois relatórios errados de uma
 
 - 2026-12-04 — Rota pública `GET /health` (200 `ok`, fora de `/api/v1`, sem auth e sem Firestore/Auth) em `backend/cmd/server/main.go`, com `TestHealth` em `main_test.go`. Renomeada de `/healthz`: o Cloud Run reserva paths terminados em `z` (404 no front do Google), então o path é `/health`. Resolve o item de liveness pendente; as flags de probe do Cloud Run nos workflows ficam fora deste commit.
 
+- 2026-12-05 — Branch protection de `main` aplicada (repo público): 5 required checks (`Archive gate`, `Secrets`, `Backend`, `Frontend`, `E2E`, app_id 15368), PR obrigatório, `enforce_admins: false`, force-push e deleção bloqueados. Desvios decididos pela Liz: `required_linear_history: false` (promoção `test`→`main` por PR com merge commit) e `strict: false` (com merge commit em `main`, `strict` deixaria toda promoção desatualizada e forçaria merge de `main` em `test`). `BRANCH_PROTECTION.md` §3 e §5 atualizados; `git-workflow.md` deixa de dizer DEFERRED.
+
 - 2026-12-04 — Fecha o resíduo do AD-078 (canal `pr-N` some no cleanup, provado no PR #4; evidências no próprio AD-078) e registra `lancamento-almoco` (AD-080, arquivada, Fase 5 PASS) na tabela Almoço de "Mordidas concluídas".
 
 - 2026-12-04 — Actions do CI pinadas por SHA de commit (com `# vN` ao lado), em `.github/workflows/*.yaml` e `.github/actions/mise-toolchain/action.yml`: `actions/{checkout,upload-artifact,download-artifact,cache}`, `google-github-actions/{auth,setup-gcloud}` e `jdx/mise-action`. Mesmas versões de antes (sem bump); SHA resolvido pela tag via `gh api` (todas apontavam direto para commit, sem tag anotada). Atualizar uma action agora é trocar SHA e comentário juntos.

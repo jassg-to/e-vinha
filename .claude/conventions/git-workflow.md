@@ -11,7 +11,7 @@
 | `main` | `prod` | `evinha-6fc89` | evinha.jassg.ca | `prod.yaml` → `deploy.yaml` |
 | PR → `main` | `test` | `test-evinha` | preview channel `pr-N` | `preview.yaml` |
 
-Três estágios: **`develop`** (playground — push não dispara nada), **`test`** (gate de staging), **`main`** (prod). Promoção canônica linear `develop → test → main`; `develop` e `test` aceitam push direto, `main` é o único PR-gated (enforcement DEFERRED — [BRANCH_PROTECTION.md](../procedures/BRANCH_PROTECTION.md)).
+Três estágios: **`develop`** (playground — push não dispara nada), **`test`** (gate de staging), **`main`** (prod). Promoção canônica linear `develop → test → main`; `develop` e `test` aceitam push direto, `main` é o único PR-gated (proteção aplicada em 2026-12-05, 5 required checks, sem linear history e com `strict` off — desvios explicados em [BRANCH_PROTECTION.md](../procedures/BRANCH_PROTECTION.md) §3).
 
 Cada branch é dona exclusiva do seu environment. **Não fazer deploy cross-branch** (AD-012). Não existe branch `dev` nem projeto `evinha-dev` — aposentados na migração AD-025 (eram a branch de trabalho + staging anteriores).
 
