@@ -8,6 +8,12 @@ Cloud Run.
 Convenções do projeto e caminho de desenvolvimento local: [CLAUDE.md](CLAUDE.md) e
 [.claude/procedures/LOCAL_DEV.md](.claude/procedures/LOCAL_DEV.md).
 
+## Contribuindo
+
+Este projeto é mantido para a casa Joanna de Angelis Spiritist Study Group, e issues e pull
+requests são restritos a colaboradores. Outras casas são bem-vindas a fazer fork. Detalhes em
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Créditos
 
 Configuração do Claude Code e do fluxo de agentes (`.claude/`, `CLAUDE.md`) concebida por
